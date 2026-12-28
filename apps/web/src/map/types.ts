@@ -1,0 +1,174 @@
+/** Contrato del mapa con las pantallas. El mapa solo dibuja: no pide datos ni guarda estado compartido. */
+import type { Ref } from 'react';
+import type { GpsState, IsoTime, LinkState, PlaceKind, PointVerdict, StopKind, TrackGap, Uuid } from '@alas/core/types';
+
+/** Qué modelo se dibuja. No interviene en las tarifas. */
+export type TruckSize = 'CHICO' | 'GRANDE';
+
+/** Elemento de GET /live y de /live/stream (docs/CONTRATOS.md). */
+export interface LiveTruck {
+  truckId: Uuid;
+  plate: string;
+  /** Si falta, se dibuja el grande. */
+  size?: TruckSize | undefined;
+  providerId: Uuid;
+  providerName: string;
+  driverName: string | null;
+  tripId: Uuid | null;
+  tripCode: string | null;
+  originName: string | null;
+  destinationName: string | null;
+  destinationLat?: number | null | undefined;
+  destinationLon?: number | null | undefined;
+  lat: number | null;
+  lon: number | null;
+  headingDeg: number | null;
+  speedMps: number | null;
+  accuracyM: number | null;
+  batteryPct: number | null;
+  distanceM: number;
+  startedAt: IsoTime | null;
+  /** Hora del último punto GPS (reloj del dispositivo). */
+  gpsTime: IsoTime | null;
+  /** Última comunicación con el servidor. No es lo mismo que gpsTime. */
+  lastContact: IsoTime | null;
+  pendingCount: number;
+  gpsState: GpsState;
+  linkState: LinkState;
+  stopped: boolean;
+  /** Desde cuándo está parado. null si anda. */
+  stoppedAt?: IsoTime | null | undefined;
+}
+
+export interface Place {
+  id: Uuid;
+  name: string;
+  kind: PlaceKind;
+  lat: number;
+  lon: number;
+  radiusM: number;
+  active?: boolean;
+}
+
+/** Elemento de `points` en GET /trips/:id/track. `verdict` null = todavía sin procesar: no se dibuja como recorrido. */
+export interface TrackPoint {
+  id: Uuid;
+  lat: number;
+  lon: number;
+  t: IsoTime;
+  speedMps: number | null;
+  accuracyM: number | null;
+  verdict: PointVerdict | null;
+  /** Metros acumulados; null en los puntos descartados. */
+  cumM: number | null;
+}
+
+export interface Track {
+  points: TrackPoint[];
+  gaps: TrackGap[];
+}
+
+/** Elemento de GET /live/tracks: recorrido de un viaje en curso. Cada línea termina donde hubo un hueco de señal: no se unen. */
+export interface Trail {
+  truckId: Uuid;
+  tripId: Uuid;
+  /** [lon, lat] */
+  lines: [number, number][][];
+}
+
+export type PoiKind = 'COMBUSTIBLE' | 'TALLER' | 'SALUD' | 'POLICIA' | 'COMIDA';
+export interface PoiPoint { kind: PoiKind; name: string; detail: string; lat: number; lon: number }
+
+export interface Stop {
+  id?: Uuid;
+  lat: number;
+  lon: number;
+  startedAt: IsoTime;
+  /** null = sigue detenido. */
+  endedAt: IsoTime | null;
+  durationS: number;
+  kind: StopKind;
+  alert?: boolean;
+}
+
+export type MapStyleId = 'estandar' | 'oscuro' | 'navegacion' | 'satelital';
+
+export interface MapStyleOption {
+  id: MapStyleId;
+  label: string;
+  available: boolean;
+  /** Por qué no está disponible, para mostrarlo tal cual. */
+  reason?: string;
+}
+
+/** Lo que la barra de la pantalla le puede pedir al mapa. No hace nada hasta que el mapa existe. */
+export interface FleetMapHandle {
+  zoomIn(): void;
+  zoomOut(): void;
+  /** Suma grados al giro actual. Positivo = horario. */
+  rotate(deg: number): void;
+  resetNorth(): void;
+  /** Encuadra Paraguay. */
+  home(): void;
+  /** Encuadra todos los camiones con posición; si no hay ninguno, Paraguay. */
+  fitTrucks(): void;
+  flyTo(lat: number, lon: number, zoom?: number): void;
+}
+
+/** Píxeles tapados por los paneles de la pantalla. */
+export interface MapPadding { top: number; right: number; bottom: number; left: number; }
+
+export interface MapViewState {
+  /** Oeste, sur, este, norte. Con el mapa girado es la caja que contiene lo que se ve. */
+  bounds: [number, number, number, number];
+  bearing: number;
+}
+
+export interface FleetMapProps {
+  trucks: LiveTruck[];
+  selectedTruckId: string | null;
+  onSelectTruck: (id: string | null) => void;
+  places: Place[];
+  track: Track | null;
+  stops: Stop[];
+  styleId: MapStyleId;
+  threeD: boolean;
+  /** Índice dentro de `track.points`. null = se muestra el recorrido completo, sin reproducción. */
+  playbackAt: number | null;
+  /** Modelo que se mueve en la reproducción. Por defecto GRANDE. */
+  playbackSize?: TruckSize | undefined;
+  /** Recorridos de todos los camiones en viaje. El elegido muestra `track` en lugar del suyo. */
+  trails?: Trail[] | undefined;
+  /** Si está definido, un clic en el mapa elige una ubicación en vez de seleccionar camiones. */
+  onPickLocation?: ((lat: number, lon: number) => void) | undefined;
+  /** Fichas sobre los camiones en viaje. Por defecto true. */
+  tags?: boolean | undefined;
+  /** Puntos útiles para el conductor. Se ven desde cerca y se ralean solos. */
+  pois?: PoiPoint[] | undefined;
+  onPickPoi?: ((p: PoiPoint) => void) | undefined;
+  /** Destino buscado. */
+  pin?: { lat: number; lon: number } | null | undefined;
+  padding?: MapPadding | undefined;
+  /** La cámara acompaña al camión elegido. */
+  follow?: boolean | undefined;
+  /** Arrastrar el mapa deja de seguir. */
+  onFollowEnd?: (() => void) | undefined;
+  /** Avisa qué se está viendo, como mucho 10 veces por segundo. Guardalo cerca del minimapa, no en la pantalla entera. */
+  onView?: ((view: MapViewState) => void) | undefined;
+  className?: string | undefined;
+  ref?: Ref<FleetMapHandle> | undefined;
+}
+
+export interface MiniMapProps {
+  trucks: LiveTruck[];
+  selectedTruckId: string | null;
+  view: MapViewState | null;
+  onPick: (lat: number, lon: number) => void;
+  className?: string | undefined;
+}
+
+/** Miniatura quieta del modelo, para elegir el tamaño. */
+export interface TruckPreviewProps { size: TruckSize; className?: string | undefined; }
+
+/** Estado visual de un camión. GPS e internet son cosas distintas y se muestran por separado. */
+export type TruckStatus = 'EN_MOVIMIENTO' | 'DETENIDO' | 'SIN_SENAL_GPS' | 'SIN_CONEXION';

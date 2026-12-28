@@ -1,0 +1,102 @@
+/** Respuestas de la API que usa el panel (docs/CONTRATOS.md). Lo que el contrato no detalla sigue los nombres del esquema en camelCase. */
+import type {
+  Currency, DistanceValidation, DriverEventKind, ExtraKind, IsoTime, LinkState, PlaceKind, Role, StopKind, TariffLevel, TripStatus, Uuid, VehicleType,
+} from '@alas/core/types';
+
+import type { TruckSize } from '../map/types.ts';
+export type { LiveTruck, Track, TrackPoint, Trail, TruckSize, PoiKind, PoiPoint } from '../map/types.ts';
+/** Las columnas numeric pueden llegar como texto para no perder decimales. */
+export type Numeric = number | string;
+
+export interface Page<T> { items: T[]; nextCursor: string | null }
+export interface Me { id: Uuid; username: string; fullName: string; role: Role; driverId?: Uuid | null; providerId?: Uuid | null; privacyAcceptedAt: IsoTime | null }
+export interface Session { token: string; expiresAt: IsoTime; user: Me }
+
+/** GET /trips/start-options. `tripId` = en viaje, no se puede elegir. */
+export interface StartTruck { id: Uuid; plate: string; size: TruckSize; providerId: Uuid; providerName: string; driverId: Uuid | null; tripId: Uuid | null; tripCode: string | null; tripDriver: string | null; tripStartedAt: IsoTime | null; mine: boolean; /** Iniciado desde el mapa: otro teléfono lo puede seguir. */ fromMap: boolean; odometerKm: number | null; lastDestinationId: Uuid | null }
+export interface StartOptions {
+  trucks: StartTruck[]; drivers: { id: Uuid; fullName: string; providerId: Uuid; busyPlate: string | null }[];
+  planned: { id: Uuid; code: string; truckId: Uuid; driverId: Uuid; destinationPlaceId: Uuid | null; destinationName: string | null; scheduledFor: IsoTime | null }[];
+}
+
+export interface Dashboard {
+  activeTrucks: number; tripsInProgress: number; stoppedTrucks: number; longStops: number; tripsFinished: number; distanceM: number; activeProviders: number;
+  estimatedMinor: Partial<Record<Currency, string>>; /** Viajes que quedaron fuera del estimado por no tener tarifa vigente. */ tripsWithoutTariff?: number; openAlerts: number; pendingSync: number; generatedAt: IsoTime; /** Minutos sin comunicarse para dar a un camión por desconectado. */ offlineAfterMin?: number;
+}
+
+export interface Trip {
+  id: Uuid; code: string; status: TripStatus; linkState: LinkState | null; providerId: Uuid; providerName: string; truckId: Uuid; plate: string; driverId: Uuid; driverName: string;
+  routeId: Uuid | null; originName: string | null; destinationName: string | null; scheduledFor: IsoTime | null; startedAt: IsoTime | null; finishedAt: IsoTime | null; durationS: number | null;
+  odometerStartKm: Numeric | null; odometerEndKm: Numeric | null; gpsM: number; coverage: Numeric | null; routeM: number | null; recognizedM: number | null; stopCount: number; conflictWith: Uuid | null;
+  /** Cerrado desde la oficina. */ closedByName?: string | null; closeReason?: string | null; destinationLat?: number | null; destinationLon?: number | null; reviewReasons: string[]; vehicleType: VehicleType; gpsSource: 'APP' | 'DISPOSITIVO' | null; recognizedSource: 'SUGERIDO' | 'AJUSTE' | null; originPlaceId: Uuid | null; destinationPlaceId: Uuid | null; notes: string | null; operatorNotes: string | null; voidReason: string | null;
+}
+export interface TripStop {
+  id: Uuid; lat: number; lon: number; startedAt: IsoTime; endedAt: IsoTime | null; durationS: number; kind: StopKind; placeId: Uuid | null; placeName?: string | null; alert: boolean;
+  driverNote: string | null; operatorNote: string | null;
+}
+export interface TripEvent { id: Uuid; kind: DriverEventKind; occurredAt: IsoTime; receivedAt?: IsoTime; lat: number | null; lon: number | null; note: string | null }
+export interface KmAdjustment { id: Uuid; previousM: number | null; correctedM: number; reason: string; userId: Uuid; userName?: string | null; createdAt: IsoTime }
+export interface TripExtra { id: Uuid; kind: ExtraKind; amountMinor: string; currency: Currency; reason: string; createdAt: IsoTime; userName?: string | null; settlementItemId?: Uuid | null }
+export interface TripDetail extends Trip { stops: TripStop[]; events: TripEvent[]; adjustments: KmAdjustment[]; extras: TripExtra[]; validation: DistanceValidation | null }
+
+export type SettlementStatus = 'BORRADOR' | 'APROBADA' | 'PAGADA' | 'ANULADA';
+export interface Settlement {
+  id: Uuid; code: string; providerId: Uuid; providerName: string; periodFrom: string; periodTo: string; currency: Currency; status: SettlementStatus; totalMinor: string;
+  createdBy: Uuid; createdByName?: string | null; createdAt: IsoTime; approvedBy?: Uuid | null; approvedByName?: string | null; approvedAt: IsoTime | null; voidReason: string | null; itemCount?: number; ruc?: string;
+}
+/** Cuánto hay en cada paso. Lo pagado es solo del mes pedido. */
+export interface SettlementSummary { status: SettlementStatus; currency: Currency; count: number; totalMinor: string }
+export interface SettlementItem {
+  id: Uuid; tripId: Uuid; tripCode?: string; plate?: string; startedAt?: IsoTime | null; gpsM: number; odometerM: number | null; recognizedM: number | null;
+  tariffLevel: TariffLevel; pricePerKm: string | null; fixedMinor: string | null; currency: Currency; baseMinor: string; extrasMinor: string; totalMinor: string; voided: boolean; originName?: string | null; destinationName?: string | null; extras?: { id: Uuid; kind: ExtraKind; amountMinor: string; currency: Currency; reason: string }[];
+}
+export interface Payment { id?: Uuid; paidOn: string; method: string; reference: string; amountMinor: string; currency: Currency; registeredByName?: string | null; registeredAt?: IsoTime }
+export interface SettlementDetail extends Settlement { items: SettlementItem[]; payment?: Payment | null; /** Solo al crear: viajes que quedaron afuera y por qué. */ skipped?: { tripCode: string; reason: string }[] }
+
+export interface Provider { id: Uuid; legalName: string; ruc: string; contact: string | null; phone: string | null; email: string | null; notes: string | null; paymentTerms: string | null; active: boolean }
+export interface Driver { id: Uuid; userId: Uuid | null; providerId: Uuid; providerName?: string | null; fullName: string; phone: string | null; active: boolean }
+export interface Truck {
+  /** Con qué modelo se dibuja en el mapa. No interviene en las tarifas. */ size?: TruckSize;
+  id: Uuid; plate: string; brand: string | null; model: string | null; year: number | null; providerId: Uuid; providerName?: string | null; vehicleType: VehicleType; capacityKg: Numeric | null; odometerRefKm: Numeric | null;
+  status: 'ACTIVO' | 'MANTENIMIENTO' | 'INACTIVO'; driverId?: Uuid | null; driverName?: string | null;
+}
+export interface Assignment { id: Uuid; providerId: Uuid; providerName?: string | null; driverId: Uuid | null; driverName?: string | null; validFrom: IsoTime; validTo: IsoTime | null; assignedByName?: string | null }
+export interface PlaceRow { id: Uuid; name: string; kind: PlaceKind; lat: number; lon: number; radiusM: number; address: string | null; active: boolean }
+export interface RouteRow { id: Uuid; name: string; originPlaceId: Uuid; destinationPlaceId: Uuid; plannedM: number | null; plannedSource: string | null; active: boolean }
+export interface TariffRow {
+  id: Uuid; truckId: Uuid | null; providerId: Uuid | null; vehicleType: VehicleType | null; routeId: Uuid | null; pricePerKm: string | null; fixedMinor: string | null; currency: Currency; validFrom: string; validTo: string | null; active: boolean; notes?: string | null;
+}
+export interface UserRow { id: Uuid; username: string; fullName: string; role: Role; providerId?: Uuid | null; active: boolean }
+export interface DeviceRow { id: Uuid; imei: string; truckId: Uuid | null; model: string | null; simIccid: string | null; active: boolean; lastContact: IsoTime | null }
+
+export type AlertKind = 'PARADA_PROLONGADA' | 'PERDIDA_GPS' | 'SIN_SINCRONIZAR' | 'DESVIO_RUTA' | 'VIAJE_PROLONGADO' | 'KM_INCONSISTENTE' | 'SIN_MOVIMIENTO' | 'FINALIZACION_PENDIENTE' | 'CONFLICTO_VIAJE' | 'REPORTE';
+export type ReportKind = 'ACCIDENTE' | 'AVERIA' | 'DEMORA' | 'OTRO';
+export type MessageKind = 'TEXTO' | ReportKind;
+/** Una conversación por proveedor. */
+export interface ChatRow { providerId: Uuid; providerName: string; lastKind: MessageKind | null; lastBody: string | null; lastAt: IsoTime | null; lastFromOffice: boolean | null; lastSeq: number; onTrip: number; unread: number; unreadReports: number }
+export interface Message { id: Uuid; seq: number; providerId: Uuid; fromOffice: boolean; kind: MessageKind; body: string; tripId: Uuid | null; tripCode: string | null; truckId: Uuid | null; plate: string | null; lat: number | null; lon: number | null; sentAt: IsoTime; createdAt: IsoTime; senderName: string; resolved: boolean }
+/** `seenSeq`: hasta dónde leyó el otro lado. */
+export interface Thread { items: Message[]; nextCursor: string | null; seenSeq: number }
+export type ActivityKind = 'INICIO' | 'PARADA' | 'LLEGADA' | 'FIN' | 'REPORTE' | 'ALERTA';
+export interface ActivityRow {
+  id: string; kind: ActivityKind; at: IsoTime; endedAt: IsoTime | null; tripId: Uuid | null; tripCode: string | null; tripStatus: TripStatus | null; truckId: Uuid | null; plate: string | null; providerId: Uuid | null; providerName: string | null; driverName: string | null;
+  detail: string | null; /** Clase de parada, de aviso o de alerta. */ sub: string | null; lat: number | null; lon: number | null; resolvedAt: IsoTime | null; originName: string | null; destinationName: string | null; startedAt: IsoTime | null; finishedAt: IsoTime | null; distanceM: number | null;
+}
+export interface AlertRow {
+  id: Uuid; kind: AlertKind; tripId: Uuid | null; tripCode?: string | null; truckId: Uuid | null; plate?: string | null; providerId: Uuid | null; providerName?: string | null; detail: string;
+  createdAt: IsoTime; resolvedAt: IsoTime | null; resolvedByName?: string | null; resolution: string | null;
+}
+export interface AuditRow { id: string | number; at: IsoTime; userId: Uuid | null; userName?: string | null; action: string; entity: string; entityId: string | null; before: unknown; after: unknown; ip: string | null }
+export interface MonthlyRow {
+  providerId: Uuid; providerName: string; trips: number; gpsM: number | null; odometerM: number | null; recognizedM: number | null;
+  pendingTrips: number; reviewTrips: number; settledMinor: Record<Currency, string>; paidMinor: Record<Currency, string>;
+}
+export type Settings = Record<string, Record<string, unknown>>;
+
+/** Un viaje terminado con su precio. `note` dice por qué no lo tiene. */
+export interface TripReportRow {
+  id: Uuid; code: string; status: TripStatus; providerId: Uuid; providerName: string; truckId: Uuid; plate: string; driverName: string; originName: string | null; destinationName: string | null;
+  startedAt: IsoTime | null; finishedAt: IsoTime | null; durationS: number | null; stopCount: number; gpsM: number; recognizedM: number | null;
+  price: { currency: Currency; pricePerKm: string | null; fixedMinor: string | null; baseMinor: string; extrasMinor: string; totalMinor: string; final: boolean } | null; note: string | null;
+}
+export interface TripReport { items: TripReportRow[]; /** El rol ve importes. */ prices: boolean; more: boolean; totals: { trips: number; distanceM: number; unpriced: number; amountMinor: Record<Currency, string> } }

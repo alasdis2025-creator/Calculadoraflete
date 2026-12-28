@@ -1,0 +1,35 @@
+{
+  "name": "@alas/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env src/server.ts",
+    "test": "node --test --test-concurrency=2 \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p .",
+    "bench": "node bench/bench.ts",
+    "demo": "node src/seed-demo.ts",
+    "build-geo": "node src/geo-build.ts",
+    "create-admin": "node src/create-admin.ts",
+    "start": "node --env-file-if-exists=.env src/server.ts"
+  },
+  "dependencies": {
+    "@alas/core": "*",
+    "@alas/routing": "*",
+    "fastify": "^5.12.10",
+    "@fastify/rate-limit": "^11.3.1",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/cors": "^11.4.3",
+    "pg": "^8.23.1",
+    "exceljs": "^4.4.0",
+    "pdfkit": "^0.21.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/pg": "^8.23.1",
+    "@types/pdfkit": "^0.17.7",
+    "@types/node": "^24.0.0",
+    "typescript": "^7.1.2"
+  }
+}

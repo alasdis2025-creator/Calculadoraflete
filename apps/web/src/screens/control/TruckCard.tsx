@@ -1,0 +1,90 @@
+import { useMemo, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { BatteryMedium, Building2, ChevronDown, ChevronLeft, ChevronRight, CirclePause, MessageCircle, Clock3, Gauge, MapPin, Satellite, TriangleAlert, UserRound, Wifi, type LucideIcon } from 'lucide-react';
+import { openChat } from '../../lib/chat.ts';
+import { sizeOf } from '../../lib/fleet.ts';
+import { ago, dateTime, dec, duration, int, km, money, NO_DATA, price, speed, timeS } from '../../lib/format.ts';
+import { GPS_STATE, LINK_STATE, type Tone } from '../../lib/labels.ts';
+import { estimateTrip } from '../../lib/estimate.ts';
+import { useCatalog, useSaveSize } from '../../lib/queries.ts';
+import { useMe } from '../../lib/session.tsx';
+import type { LiveTruck, TripDetail } from '../../lib/types.ts';
+import { statusText, TRUCK_STATUS, truckStatus } from '../../map/truck-status.ts';
+import { TruckLive } from '../../map/TruckPreview.tsx';
+import { buttonClass, cx, Dot, ErrorState, Fact, useNow } from '../../ui/kit.tsx';
+import { Num } from '../../ui/motion.tsx';
+import { SizePicker } from '../../ui/SizePicker.tsx';
+
+const PILL = { EN_MOVIMIENTO: 'bg-emerald-50 text-emerald-800', DETENIDO: 'bg-amber-50 text-amber-900', SIN_SENAL_GPS: 'bg-red-50 text-red-700', SIN_CONEXION: 'bg-ink-100 text-ink-700' } as const;
+export const Dots = () => <span aria-hidden className="alas-dots"><i /><i /><i /></span>;
+export function StatusPill({ t }: { t: LiveTruck }) {
+  const s = truckStatus(t), now = useNow(15_000);
+  if (!t.tripId) return <span className="inline-flex h-7 items-center rounded-full bg-ink-100 px-3 text-meta font-semibold text-ink-600">Sin viaje</span>;
+  return <span className={cx('inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-meta font-semibold', PILL[s])}><i aria-hidden className="h-2 w-2 rounded-full" style={{ background: TRUCK_STATUS[s].color }} />{statusText(t, now)}{s === 'EN_MOVIMIENTO' && <Dots />}</span>;
+}
+
+const PYG = (v: number | null | undefined) => money(Math.round(v ?? 0), 'PYG'), USD = (v: number | null | undefined) => money(Math.round(v ?? 0), 'USD');
+/** Lo que va sumando el viaje con los km de ahora, con la misma cuenta que el pago. El definitivo sale de los km reconocidos. */
+function Price({ t, trip }: { t: LiveTruck; trip: TripDetail }) {
+  const tariffs = useCatalog('tariffs'), e = useMemo(() => (tariffs.data ? estimateTrip({ ...trip, recognizedM: trip.recognizedM ?? t.distanceM }, tariffs.data) : null), [trip, t.distanceM, tariffs.data]);
+  if (tariffs.error) return <div className="mt-4"><ErrorState compact error={tariffs.error} retry={tariffs.refetch} /></div>;
+  if (!e) return null;
+  if (!e.ok) return <p data-a className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-amber-50 px-3.5 py-3 text-meta font-medium text-amber-900">{e.message}{e.tariff && <Link to="/ajustes/tarifas" className="font-semibold underline">Ver tarifas</Link>}</p>;
+  const fixed = e.line.fixedMinor !== null;
+  return (
+    <section data-a aria-label="Precio del viaje" title={fixed ? undefined : 'Estimado con los km de ahora. El definitivo se fija al armar el pago.'} className="mt-4 flex items-end justify-between gap-4 rounded-xl bg-brand-600 px-4 py-3 text-white">
+      <p className="min-w-0"><span className="block text-caption text-white/75">{fixed ? 'Precio por viaje' : 'Va sumando'}</span><span className="block text-[24px] font-light leading-tight tracking-[-.02em]"><Num intro value={Number(e.line.totalMinor)} format={e.currency === 'USD' ? USD : PYG} /></span></p>
+      {!fixed && <p className="shrink-0 text-right"><span className="block text-caption text-white/75">Por km</span><span className="block text-body font-semibold tabular-nums leading-6">{price(e.line.pricePerKm, e.currency)}</span></p>}
+    </section>
+  );
+}
+
+const Tile = ({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: ReactNode }) => (
+  <div data-a className="min-w-0 rounded-xl bg-tint px-3 py-2.5"><dt className="flex items-center gap-1.5 text-caption font-medium text-ink-500"><Icon size={13} aria-hidden />{label}</dt><dd className="mt-0.5 truncate text-[17px] font-medium tabular-nums tracking-[-.01em] text-ink-900">{children}</dd></div>
+);
+const Person = ({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: ReactNode }) => (
+  <div data-a className="flex items-center gap-3"><span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-700"><Icon size={16} /></span><div className="min-w-0"><dt className="label">{label}</dt><dd className="truncate text-body font-semibold text-ink-900">{children}</dd></div></div>
+);
+/** GPS e internet van siempre por separado: perder uno no es perder el otro. */
+function Signal({ icon: Icon, title, meta, when, now }: { icon: LucideIcon; title: string; meta: { label: string; tone: Tone }; when: string | null; now: number }) {
+  return <div data-a title={when ? `${title}: último dato ${timeS(when)}` : title} className="min-w-0 flex-1 rounded-xl px-3 py-2 ring-1 ring-inset ring-ink-200"><p className="flex items-center gap-1.5 text-meta font-semibold text-ink-800"><Icon size={14} aria-hidden className="text-ink-500" />{title}<span className="ml-auto"><Dot tone={meta.tone} /></span></p><p className="truncate text-caption tabular-nums text-ink-500">{meta.label}{when && ` · ${ago(when, now)}`}</p></div>;
+}
+function ModelControl({ t }: { t: LiveTruck }) {
+  const save = useSaveSize();
+  return <details className="group mt-3 border-t border-ink-100 pt-2"><summary className="flex min-h-8 cursor-pointer list-none items-center justify-between text-body font-medium text-ink-600 hover:text-brand-700 [&::-webkit-details-marker]:hidden">Modelo en el mapa<ChevronDown size={15} aria-hidden className="transition-transform group-open:rotate-180" /></summary>
+    <div className="space-y-2 pb-2 pt-1"><SizePicker value={sizeOf(t)} onChange={(size) => save.mutate({ id: t.truckId, size })} />{save.error && <ErrorState compact error={save.error} />}</div></details>;
+}
+
+/** Ficha en vivo del camión elegido. `trip`: undefined mientras no llegó su detalle. */
+export function TruckCard({ t, trip, now, open, fold, onBack }: { t: LiveTruck; trip: TripDetail | undefined; now: number; open: boolean; fold: ReactNode; onBack: () => void }) {
+  const me = useMe(), stops = trip?.stops, seconds = t.startedAt ? Math.max(0, (now - Date.parse(t.startedAt)) / 1000) : null;
+  const stopped = stops?.reduce((sum, s) => sum + s.durationS, 0);
+  return (
+    <>
+      <div className="relative -mx-5 -mt-5 bg-linear-to-b from-brand-600/12 to-transparent px-5 pt-3">
+        <header className="flex items-center justify-between gap-2"><button type="button" onClick={onBack} aria-label="Volver al resumen" className="-ml-2 grid h-9 w-9 place-items-center rounded-xl text-ink-600 transition-colors hover:bg-white hover:text-brand-700"><ChevronLeft size={18} aria-hidden /></button><StatusPill t={t} />{fold}</header>
+        <div className={cx('flex justify-center', !open && 'angosto:hidden')}><TruckLive key={t.truckId + sizeOf(t)} size={sizeOf(t)} speedMps={t.tripId && truckStatus(t) === 'EN_MOVIMIENTO' ? Math.max(1, t.speedMps ?? 1) : 0} off={!!t.tripId && ['SIN_CONEXION', 'SIN_SENAL_GPS'].includes(truckStatus(t))} className="h-[110px] w-auto" /></div>
+        <div data-a className="flex items-end justify-between gap-3">
+          <div className="min-w-0"><h2 className="figure text-[30px]">{t.plate}</h2>{t.tripCode && <p className="text-meta text-ink-500">{t.tripCode}</p>}</div>
+          {t.tripId && <p className="text-right"><span className="figure block text-[30px] text-brand-700"><Num intro value={t.gpsTime ? t.distanceM : null} format={km} /></span><span className="flex items-center justify-end gap-1.5 text-meta text-ink-500">{t.linkState === 'EN_LINEA' && <Dot tone="green" live />}recorridos</span></p>}
+        </div>
+      </div>
+      <div className={cx(!open && 'angosto:hidden')}>
+        {t.tripId && trip && me.can('prices.view') && <Price t={t} trip={trip} />}
+        {t.tripId && <dl data-a className="mt-4 grid grid-cols-2 gap-3"><Fact label="Conductor"><b className="font-semibold">{t.driverName ?? NO_DATA}</b></Fact><Fact label="Proveedor"><b className="font-semibold">{t.providerName}</b></Fact></dl>}
+        {t.tripId && <dl className="mt-4 grid grid-cols-2 gap-2">
+          <Tile icon={Gauge} label="Velocidad"><Num intro value={t.speedMps} format={speed} /></Tile>
+          <Tile icon={Clock3} label="En viaje">{seconds === null ? NO_DATA : duration(seconds)}</Tile>
+          <Tile icon={CirclePause} label="Paradas">{stops ? <>{int(stops.length)}{!!stopped && <span className="text-meta text-ink-500"> · {duration(stopped)}</span>}</> : NO_DATA}</Tile>
+          <Tile icon={BatteryMedium} label="Batería">{t.batteryPct === null ? NO_DATA : `${dec(t.batteryPct)} %`}</Tile>
+        </dl>}
+        {!t.tripId && <dl className="mt-4 space-y-2.5"><Person icon={UserRound} label="Conductor">{t.driverName ?? NO_DATA}</Person><Person icon={Building2} label="Proveedor">{t.providerName}</Person><Person icon={MapPin} label="Última posición">{dateTime(t.gpsTime)}</Person></dl>}
+        {t.tripId && <div className="mt-4 flex gap-2"><Signal icon={Satellite} title="GPS" meta={GPS_STATE[t.gpsState]} when={t.gpsTime} now={now} /><Signal icon={Wifi} title="Internet" meta={LINK_STATE[t.linkState]} when={t.lastContact} now={now} /></div>}
+        {t.pendingCount > 0 && <p className="mt-3 flex gap-2 text-meta text-amber-800"><TriangleAlert size={15} aria-hidden className="mt-px shrink-0" />{int(t.pendingCount)} {t.pendingCount === 1 ? 'dato' : 'datos'} por llegar</p>}
+        {me.can('catalog.edit') && <ModelControl key={t.truckId} t={t} />}
+        {/* Siempre a la vista, aunque la ficha no entre entera. */}
+        {t.tripId && me.can('trips.view') && <div className="sticky -bottom-5 -mx-5 -mb-5 flex gap-2 bg-linear-to-t from-white from-70% to-transparent px-5 pb-5 pt-3"><Link to={`/viajes/${t.tripId}`} className={cx(buttonClass('primary'), 'flex-1')}>Ver viaje<ChevronRight size={15} aria-hidden /></Link>{me.can('alerts.view') && <button type="button" aria-label="Escribir al proveedor" title="Mensaje" onClick={() => openChat(t.providerId)} className={cx(buttonClass(), '!px-3')}><MessageCircle size={17} aria-hidden /></button>}</div>}
+      </div>
+    </>
+  );
+}

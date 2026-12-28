@@ -1,0 +1,80 @@
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Link, NavLink, useLocation } from 'react-router';
+import { Bell, FileText, LogOut, Map as MapIcon, ScrollText, Settings, Truck } from 'lucide-react';
+import { Chat, ChatButton } from '../chat/Chat.tsx';
+import { useNotices } from '../chat/useNotices.tsx';
+import { useOutboxRunner } from '../lib/chat.ts';
+import { initials } from '../lib/format.ts';
+import { ROLE } from '../lib/labels.ts';
+import { useMapPref } from '../lib/mapview.ts';
+import type { Action } from '../lib/perms.ts';
+import { useDashboard } from '../lib/queries.ts';
+import { logout, useMe } from '../lib/session.tsx';
+import { Button, cx, Popover } from '../ui/kit.tsx';
+import { gsap, reduced, useGSAP, useIntro } from '../ui/motion.tsx';
+
+const MENU: { to: string; label: string; need: Action; icon: typeof Bell }[] = [
+  { to: '/', label: 'Centro de control', need: 'live.view', icon: MapIcon }, { to: '/viajes', label: 'Viajes', need: 'trips.view', icon: Truck },
+  { to: '/reportes', label: 'Reportes', need: 'reports.view', icon: FileText }, { to: '/alertas', label: 'Alertas', need: 'alerts.view', icon: Bell },
+  { to: '/auditoria', label: 'Auditoría', need: 'audit.view', icon: ScrollText }, { to: '/ajustes', label: 'Ajustes', need: 'catalog.view', icon: Settings },
+];
+
+function Nav() {
+  const me = useMe(), { pathname } = useLocation(), alerts = useDashboard(me.can('alerts.view')).data?.openAlerts;
+  const box = useRef<HTMLElement>(null), placed = useRef(false);
+  const section = `/${pathname.split('/')[1] ?? ''}`;
+  const move = (animate: boolean) => {
+    const on = box.current?.querySelector<HTMLElement>('[aria-current="page"]'), pill = box.current?.querySelector<HTMLElement>('[data-pill]');
+    if (!pill) return;
+    if (!on) { gsap.set(pill, { autoAlpha: 0 }); return; }
+    const to = { x: on.offsetLeft, width: on.offsetWidth, autoAlpha: 1 };
+    if (animate && placed.current && !reduced()) gsap.to(pill, { ...to, duration: 0.5, ease: 'back.out(1.15)', overwrite: true }); else gsap.set(pill, { ...to, overwrite: true });
+    placed.current = true;
+  };
+  useGSAP(() => move(true), { dependencies: [section] });
+  useEffect(() => { const ro = new ResizeObserver(() => move(false)); if (box.current) ro.observe(box.current); return () => ro.disconnect(); }, []);
+  const items = MENU.filter((m) => me.can(m.need));
+  if (items.length < 2) return null;
+  return (
+    <nav ref={box} aria-label="Secciones" className="panel glass relative flex items-center p-1.5">
+      <span data-pill aria-hidden className="invisible absolute bottom-1.5 left-0 top-1.5 rounded-xl bg-brand-600 shadow-pill" />
+      {items.map(({ to, label, icon: Icon }) => (
+        <NavLink key={to} to={to} end={to === '/'} title={label} className={({ isActive }) => cx('relative flex h-9 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-body font-semibold transition-colors angosto:px-3 max-[480px]:!px-1.5', isActive ? 'text-white' : 'text-ink-600 hover:text-brand-700')}>
+          <Icon size={17} aria-hidden /><span className="angosto:sr-only">{label}</span>
+          {to === '/alertas' && !!alerts && <span className="rounded-full bg-red-600 px-1.5 text-caption font-bold tabular-nums text-white ring-1 ring-white/60">{alerts > 99 ? '99+' : alerts}<span className="sr-only"> sin resolver</span></span>}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+function UserMenu() {
+  const me = useMe();
+  return (
+    <Popover label="Tu cuenta" align="right" className="w-60 p-4" button={({ props }) => <button type="button" {...props} aria-label={`Tu cuenta: ${me.fullName}`} title={me.fullName} className="panel grid h-10 w-10 place-items-center rounded-full max-[480px]:h-9 max-[480px]:w-9 text-meta font-semibold text-brand-700 hover:bg-brand-50">{initials(me.fullName)}</button>}>
+      {() => <><p className="break-words text-sm font-semibold text-ink-900">{me.fullName}</p><p className="mb-3 text-meta text-ink-500">{ROLE[me.role]}</p><Button className="w-full" icon={<LogOut size={15} aria-hidden />} onClick={() => { void logout(); }}>Salir</Button></>}
+    </Popover>
+  );
+}
+
+export function Shell({ children }: { children: ReactNode }) {
+  const onMap = useLocation().pathname === '/', { dark } = useMapPref(), head = useRef<HTMLElement>(null);
+  useIntro(head); useOutboxRunner(); useNotices();
+  return (
+    <div className={cx('relative h-dvh overflow-hidden', onMap && dark && 'noche')}>
+      <a href="#contenido" className="sr-only z-50 rounded-xl bg-white px-3 py-2 font-semibold focus:not-sr-only focus:absolute focus:left-3 focus:top-3">Ir al contenido</a>
+      {/* Lo que se desplaza se desvanece antes de llegar al encabezado. */}
+      {!onMap && <div aria-hidden className="pointer-events-none absolute left-0 right-2.5 top-0 z-10 h-[92px] bg-linear-to-b from-page from-80% to-transparent" />}
+      <header ref={head} className="pointer-events-none absolute inset-x-8 top-5 z-20 grid grid-cols-[1fr_auto_1fr] items-center gap-3 max-[480px]:gap-2 angosto:inset-x-4 angosto:top-4 [&>*]:pointer-events-auto">
+        <Link data-in="down" to="/" aria-label="ALAS Fleet, inicio" className={cx('flex items-center gap-3 justify-self-start rounded-lg transition-colors', onMap && dark ? 'text-white' : 'text-brand-700')}>
+          <img src="/logo-alas.png" alt="" width={315} height={100} className={cx('h-[30px] w-auto max-[480px]:h-[17px]', onMap && dark && 'brightness-0 invert')} />
+          <i aria-hidden className="h-6 w-px bg-current opacity-25 max-md:hidden" /><span className="text-[26px] font-light leading-none tracking-[-.01em] max-md:hidden">Fleet</span>
+        </Link>
+        <div data-in="down"><Nav /></div>
+        <div data-in="down" className="flex items-center gap-2 justify-self-end max-[480px]:gap-1.5"><ChatButton /><UserMenu /></div>
+      </header>
+      <main id="contenido" tabIndex={-1} className={cx('absolute inset-0 isolate outline-none', !onMap && 'overflow-y-auto pt-[92px]')}>{children}</main>
+      <Chat />
+    </div>
+  );
+}

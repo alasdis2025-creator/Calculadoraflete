@@ -1,0 +1,82 @@
+/* Fichas de los camiones. Medidas iguales a TAG_SIZE y STEM_PX de tag-layout.ts. Sin backdrop-blur. */
+.alas-tags { position: absolute; inset: 0; pointer-events: none; --stem: 24px; font-family: 'Inter Variable', Inter, system-ui, sans-serif; }
+/* `left/top` y no `inset`: el origen de la ficha es el punto exacto del camión. */
+.alas-tag { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; --tone: #10B981; }
+.alas-tag:hover, .alas-tag:focus-within { z-index: 2; }
+.alas-tag-selected { z-index: 1; }
+.alas-tag > * { pointer-events: auto; }
+.alas-tag > span { animation: alas-tag-in .4s cubic-bezier(.16, 1, .3, 1) backwards; }
+@keyframes alas-tag-in { from { opacity: 0; translate: 0 8px; } }
+.alas-tag[data-status='DETENIDO'], .alas-chip[data-status='DETENIDO'] { --tone: #F59E0B; }
+.alas-tag[data-status='SIN_SENAL_GPS'], .alas-chip[data-status='SIN_SENAL_GPS'] { --tone: #EF4444; }
+.alas-tag[data-status='SIN_CONEXION'], .alas-chip[data-status='SIN_CONEXION'] { --tone: #8A99A8; }
+
+.alas-tag-dot { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 3px #fff, 0 2px 8px rgba(11, 58, 85, .5); cursor: pointer; }
+/* Zona cómoda para el puntero alrededor del punto. */
+.alas-tag-dot::before { content: ''; position: absolute; inset: -8px; border-radius: 50%; }
+.alas-tag-selected .alas-tag-dot { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #0D5B83, 0 2px 8px rgba(11, 58, 85, .5); }
+.alas-tag-stem { position: absolute; left: -.75px; bottom: 6px; width: 1.5px; height: calc(var(--stem) - 4px); background: #fff; pointer-events: none !important; }
+.alas-tag-below .alas-tag-stem { bottom: auto; top: 6px; }
+/* Con modelo 3D: el vástago nace arriba del camión y el punto no se dibuja (el estado va en la base). */
+.alas-tags-3d .alas-tag-dot { display: none; }
+.alas-tags-3d .alas-tag-stem { bottom: calc(var(--stem) * .58); height: calc(var(--stem) * .42 + 2px); }
+.alas-tags-3d .alas-tag-below .alas-tag-stem { bottom: auto; top: calc(var(--stem) * .52); height: calc(var(--stem) * .48 + 2px); }
+
+.alas-tag-card {
+  position: absolute; left: calc(var(--dx, 0px) - 98px); bottom: var(--stem); width: 196px; height: 78px; box-sizing: border-box; padding: 10px 14px;
+  display: flex; flex-direction: column; text-align: left; white-space: nowrap; border: 0; border-radius: 14px; background: #fff; color: #132437; font-family: inherit;
+  box-shadow: 0 0 0 .5px rgba(19, 36, 55, .1), 0 14px 28px -12px rgba(11, 58, 85, .4); cursor: pointer;
+}
+.alas-tag-below .alas-tag-card { bottom: auto; top: var(--stem); }
+.alas-tag-card:focus-visible { outline: 2px solid #17729E; outline-offset: 2px; }
+.alas-tag-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 20px; }
+.alas-tag-plate { font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+.alas-tag-provider, .alas-tag-trip { overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; line-height: 17px; color: #5B6B7C; }
+.alas-tag-provider { margin-top: 3px; }
+.alas-tag-trip { font-weight: 500; font-variant-numeric: tabular-nums; color: #0B4A6B; }
+.alas-tag-chips { display: flex; gap: 6px; }
+
+/* Estado: solo punto y texto, sin pastilla. */
+.alas-chip { --tone: #10B981; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: #05704F; }
+.alas-chip > i { width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
+.alas-chip[data-status='DETENIDO'] { color: #92400E; }
+.alas-chip[data-status='SIN_SENAL_GPS'] { color: #B42318; }
+.alas-chip[data-status='SIN_CONEXION'] { color: #4A5B6C; }
+/* Con dos fallas a la vez no entran los dos textos junto a la chapa: queda el primero y el punto del otro. */
+.alas-chip + .alas-chip { font-size: 0; gap: 0; }
+
+/* Destino buscado: cae sobre el punto y deja una onda. */
+.alas-pin { width: 0; height: 0; pointer-events: none; }
+.alas-pin b { position: absolute; left: -13px; bottom: 3px; width: 26px; height: 26px; border-radius: 50% 50% 50% 0; rotate: -45deg; background: #0D5B83; box-shadow: 0 0 0 2.5px #fff, -6px 6px 14px rgba(11, 58, 85, .45); animation: alas-pin-in .5s cubic-bezier(.34, 1.4, .64, 1) both; }
+.alas-pin b::after { content: ''; position: absolute; inset: 8px; border-radius: 50%; background: #fff; }
+.alas-pin i { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; background: #17729E; animation: alas-pin-wave 1.8s cubic-bezier(0, 0, .2, 1) .35s infinite both; }
+@keyframes alas-pin-in { from { opacity: 0; translate: 0 -36px; } }
+@keyframes alas-pin-wave { from { scale: .2; opacity: .5; } 80%, to { scale: 1.9; opacity: 0; } }
+
+/* Foto del mapa anterior mientras se funde con el nuevo. */
+.alas-veil { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+/* De noche. */
+.noche .alas-tag-card { background: #12223C; color: #EDF3FB; box-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 14px 28px -12px rgba(0, 0, 0, .7); }
+.noche .alas-tag-provider { color: #9DAEC3; }
+.noche .alas-tag-trip { color: #A9D7F1; }
+.noche .alas-tag-stem { background: rgba(255, 255, 255, .55); }
+.noche .alas-chip { color: #6EE0B6; }
+.noche .alas-chip[data-status='DETENIDO'] { color: #FCD48A; }
+.noche .alas-chip[data-status='SIN_SENAL_GPS'] { color: #FF9C94; }
+.noche .alas-chip[data-status='SIN_CONEXION'] { color: #B4C2D3; }
+.noche .alas-map .maplibregl-popup-content { background: #12223C; color: #EDF3FB; }
+.noche .alas-map .maplibregl-popup-tip { border-top-color: #12223C; border-bottom-color: #12223C; }
+
+/* Crédito de OpenStreetMap: obligatorio y siempre a la vista, en chico. */
+.alas-map .maplibregl-ctrl-bottom-right { right: var(--map-pad-right, 0px); }
+.alas-map .maplibregl-ctrl-attrib { margin: 0; padding: 1px 8px; border-radius: 8px 0 0 0; background: rgba(238, 242, 249, .85); font: 10px/16px 'Inter Variable', Inter, system-ui, sans-serif; }
+.alas-map .maplibregl-ctrl-attrib a { color: #4A5B6C; }
+.alas-map .maplibregl-popup-content { padding: 12px 14px; border-radius: 16px; font: 12px/1.6 'Inter Variable', Inter, system-ui, sans-serif; box-shadow: 0 0 0 .5px rgba(19, 36, 55, .12), 0 18px 32px -14px rgba(11, 58, 85, .42); }
+
+@media (prefers-reduced-motion: reduce) {
+  .alas-tag > span, .alas-pin b { animation: none; }
+  .alas-pin i { display: none; }
+}
+.noche .alas-map .maplibregl-ctrl-attrib { background: rgba(11, 24, 43, .8); color: #9DAEC3; }
+.noche .alas-map .maplibregl-ctrl-attrib a { color: #ABBACD; }

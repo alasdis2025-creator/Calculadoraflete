@@ -1,0 +1,66 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Building2, FileText, Truck as TruckIcon } from 'lucide-react';
+import { dateTime, duration, int, km, money, NO_DATA, price } from '../lib/format.ts';
+import { useCatalog, useOptions } from '../lib/queries.ts';
+import { useTripSheet } from '../lib/report.ts';
+import { api, useMe } from '../lib/session.tsx';
+import type { LiveTruck, TripReport, TripReportRow } from '../lib/types.ts';
+import { Button, Empty, ErrorState, Loading, Page, useMedia, Val } from '../ui/kit.tsx';
+import { FilterBar, Pick, PickPeriod, useFilters } from '../ui/FilterBar.tsx';
+import { DataTable, type Column } from '../ui/table.tsx';
+
+const Two = ({ top, under }: { top: string; under: string }) => <span title={`${top} · ${under}`}><b className="block truncate font-semibold">{top}</b><span className="block truncate text-meta text-ink-500">{under}</span></span>;
+
+/** Viajes terminados: el proveedor ve los de su flota; la oficina, los de todas. */
+export function Reports() {
+  const me = useMe(), navigate = useNavigate(), office = me.can('trips.view'), f = useFilters('mes'), sheet = useTripSheet(), [printing, setPrinting] = useState(false), [failed, setFailed] = useState<unknown>(null);
+  const { q: word, from, to, providerId, truckId } = f.values, filters = { q: word, from, to, providerId, truckId };
+  const q = useQuery({ queryKey: ['/trips', 'reporte', filters], placeholderData: keepPreviousData, queryFn: ({ signal }) => api.get<TripReport>('/reports/trips', filters, signal) }), r = q.data;
+  const providers = useOptions(useCatalog('providers', office).data, (p) => p.legalName), catalog = useCatalog('trucks', office).data;
+  // El proveedor no entra a los maestros: sus camiones salen del mapa.
+  const own = useQuery({ queryKey: ['live', 'flota'], enabled: !office, queryFn: ({ signal }) => api.get<{ items: LiveTruck[] }>('/live', undefined, signal).then((x) => x.items) }).data;
+  const trucks = useMemo(() => (office ? (catalog ?? []).filter((t) => !providerId || t.providerId === providerId).map((t) => ({ value: t.id, label: t.plate })) : (own ?? []).map((t) => ({ value: t.truckId, label: t.plate }))), [office, catalog, own, providerId]);
+  const print = async () => { setPrinting(true); setFailed(null); try { const p = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)); await api.download(`/reports/trips.pdf?${p}`, 'Reporte.pdf'); } catch (e) { setFailed(e); } finally { setPrinting(false); } };
+  const columns = useMemo((): Column<TripReportRow>[] => [
+    { key: 'plate', head: 'Camión', w: 'minmax(130px,1fr)', cell: (t) => <Two top={t.plate} under={t.driverName} /> },
+    ...(office ? [{ key: 'provider', head: 'Proveedor', w: 'minmax(130px,1.1fr)', cell: (t: TripReportRow) => <span className="block truncate">{t.providerName}</span> }] : []),
+    { key: 'path', head: 'Recorrido', w: 'minmax(160px,1.5fr)', cell: (t) => <Two top={t.destinationName ?? NO_DATA} under={`Desde ${t.originName ?? NO_DATA}`} /> },
+    { key: 'start', head: 'Salida', w: '136px', cell: (t) => <Val>{dateTime(t.startedAt)}</Val> },
+    { key: 'time', head: 'Duración', w: '96px', right: true, cell: (t) => <Val>{duration(t.durationS)}</Val> },
+    { key: 'km', head: 'Km', w: '96px', right: true, cell: (t) => (t.recognizedM === null ? <span title="GPS, sin confirmar" className="text-ink-500">{km(t.gpsM)}</span> : <Val strong>{km(t.recognizedM)}</Val>) },
+    ...(r?.prices === false ? [] : [
+      { key: 'rate', head: 'Por km', w: '92px', right: true, cell: (t: TripReportRow) => <Val>{t.price ? (t.price.fixedMinor ? 'Por viaje' : price(t.price.pricePerKm, t.price.currency)) : null}</Val> },
+      { key: 'total', head: 'Total', w: '128px', right: true, cell: (t: TripReportRow) => (t.price ? <span title={t.price.final ? undefined : 'Estimado'}><b className="block font-semibold tabular-nums">{money(t.price.totalMinor, t.price.currency)}</b>{!t.price.final && <span className="block text-caption text-ink-500">Estimado</span>}</span> : <span className="text-meta text-ink-500">{t.note ?? NO_DATA}</span>) },
+    ]),
+    { key: 'pdf', head: '', w: '136px', right: true, cell: (t) => <Button small kind="primary" aria-label={`Reporte PDF del viaje ${t.code}`} icon={<FileText size={14} aria-hidden />} busy={sheet.busy === t.id} disabled={!!sheet.busy} onClick={(e) => { e.stopPropagation(); void sheet.run(t); }}>Reporte PDF</Button> },
+  ], [office, r?.prices, sheet.busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  const phone = useMedia('(max-width: 767px)'), none = <Empty icon={<FileText size={20} />} title="Sin viajes terminados">{f.count > 0 && <Button small onClick={f.clear}>Limpiar filtros</Button>}</Empty>;
+  const error = failed ?? sheet.error, amounts = r && (['PYG', 'USD'] as const).filter((c) => r.totals.amountMinor[c] !== '0').map((c) => money(r.totals.amountMinor[c], c)).join(' + ');
+  return (
+    <Page title="Reportes" right={<Button kind="primary" icon={<FileText size={16} aria-hidden />} busy={printing} disabled={printing || !r?.items.length} onClick={() => { void print(); }}>PDF de la lista</Button>}>
+      <FilterBar f={f} placeholder={office ? 'Viaje, chapa, conductor o proveedor' : 'Viaje, chapa o conductor'}>
+        {office && <Pick label="Proveedor" all="Toda la flota" icon={Building2} value={providerId} options={providers} onChange={(v) => f.set({ proveedor: v, camion: '' })} />}
+        <Pick label="Camión" all="Todos los camiones" icon={TruckIcon} value={truckId} options={trucks} onChange={(v) => f.set({ camion: v })} />
+        <PickPeriod f={f} initial="mes" />
+      </FilterBar>
+      {!!error && <ErrorState compact error={error} />}
+      {phone ? <>
+        <ul aria-label="Viajes terminados" className="-mx-1 min-h-0 flex-1 space-y-2 overflow-y-auto px-1 pb-1">
+          {q.error && !r ? <li><ErrorState error={q.error} retry={q.refetch} /></li> : !r ? <li><Loading /></li> : !r.items.length ? <li>{none}</li> : r.items.map((t) => (
+            <li key={t.id} className="rounded-2xl bg-white p-4 shadow-e1">
+              <div className="flex items-baseline justify-between gap-3"><b className="text-sm font-semibold text-ink-900">{t.plate}</b><span className="text-meta tabular-nums text-ink-500">{dateTime(t.startedAt)}</span></div>
+              <p className="truncate text-meta text-ink-500">{t.driverName}{office && ` · ${t.providerName}`}</p>
+              <p className="mt-1 truncate text-body text-ink-800">{t.destinationName ?? NO_DATA}</p>
+              <div className="mt-3 flex items-end justify-between gap-3"><span className="flex min-w-0 flex-wrap items-baseline gap-x-4"><b className="text-[17px] font-medium tabular-nums text-ink-900">{km(t.recognizedM ?? t.gpsM)}</b>{r.prices && <span className="text-body tabular-nums text-ink-700">{t.price ? `${money(t.price.totalMinor, t.price.currency)}${t.price.final ? '' : ' est.'}` : t.note}</span>}</span>
+                <Button small kind="primary" aria-label={`Reporte PDF del viaje ${t.code}`} icon={<FileText size={14} aria-hidden />} busy={sheet.busy === t.id} disabled={!!sheet.busy} onClick={() => { void sheet.run(t); }}>Reporte PDF</Button></div>
+            </li>))}
+        </ul>
+        {r && r.items.length > 0 && <p className="flex shrink-0 justify-between gap-3 text-body font-semibold tabular-nums text-ink-900"><span>{int(r.totals.trips)} {r.totals.trips === 1 ? 'viaje' : 'viajes'} · {km(r.totals.distanceM)}</span>{r.prices && <span>{amounts}</span>}</p>}
+      </> : <DataTable label="Viajes terminados" rows={r?.items} columns={columns} rowKey={(t) => t.id} rowHeight={62} minHeight={240} error={q.error} retry={q.refetch} {...(office ? { onRow: (t: TripReportRow) => { void navigate(`/viajes/${t.id}`); } } : {})}
+        empty={none}
+        foot={r && r.items.length > 0 && <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-1 text-body text-ink-600">{r.more && <span className="mr-auto text-amber-900">Hay más viajes: acortá las fechas</span>}<span><b className="font-semibold tabular-nums text-ink-900">{int(r.totals.trips)}</b> {r.totals.trips === 1 ? 'viaje' : 'viajes'}</span><b className="font-semibold tabular-nums text-ink-900">{km(r.totals.distanceM)}</b>{r.prices && amounts && <b className="text-[15px] font-semibold tabular-nums text-ink-900">{amounts}</b>}</div>} />}
+    </Page>
+  );
+}

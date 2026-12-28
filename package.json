@@ -1,0 +1,22 @@
+{
+  "name": "alas-fleet",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test:core": "npm test -w @alas/core",
+    "test:api": "npm test -w @alas/api",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "dev:api": "npm run dev -w @alas/api",
+    "dev:web": "npm run dev -w @alas/web",
+    "build:web": "npm run build -w @alas/web",
+    "demo": "npm run demo -w @alas/api"
+  }
+}

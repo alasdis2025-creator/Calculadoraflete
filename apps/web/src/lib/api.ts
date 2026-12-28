@@ -1,0 +1,112 @@
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) { super(message); this.name = 'ApiError'; this.status = status; this.code = code; }
+}
+export type Params = Record<string, string | number | boolean | null | undefined>;
+
+const BY_STATUS: Record<number, string> = {
+  400: 'Hay datos que no son válidos.',
+  401: 'Tu sesión venció.',
+  403: 'No tenés permiso.',
+  404: 'No se encontró.',
+  409: 'Los datos cambiaron. Actualizá la pantalla.',
+  413: 'Envío demasiado grande.',
+  429: 'Demasiados intentos. Esperá un momento.',
+};
+export const NO_NETWORK = 'Sin conexión con el servidor.';
+export const TIMEOUT = 'El servidor no respondió a tiempo.';
+
+/** Mensaje para mostrar de cualquier error. Nunca deja pasar textos internos en inglés. */
+export const errorText = (e: unknown): string => (e instanceof ApiError ? e.message : 'Algo salió mal.');
+
+export async function toApiError(res: Response): Promise<ApiError> {
+  const body = await res.json().catch(() => null) as { error?: { code?: unknown; message?: unknown } } | null;
+  const code = typeof body?.error?.code === 'string' ? body.error.code : `HTTP_${res.status}`;
+  // En un 5xx el detalle es interno: se muestra siempre el texto propio.
+  const own = BY_STATUS[res.status] ?? (res.status >= 500 ? 'El servidor tuvo un problema.' : 'No se pudo completar.');
+  // DATO_INVALIDO trae nombres de campos del sistema ("reason: ..."): tampoco es para mostrar.
+  const message = res.status < 500 && code !== 'DATO_INVALIDO' && typeof body?.error?.message === 'string' && body.error.message ? body.error.message : own;
+  return new ApiError(res.status, code, message);
+}
+
+export function buildUrl(path: string, params?: Params): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params ?? {})) if (v !== null && v !== undefined && v !== '') q.set(k, String(v));
+  const s = q.toString();
+  return `/v1${path}${s ? `?${s}` : ''}`;
+}
+
+export interface ApiDeps {
+  getToken: () => string | null;
+  onUnauthorized: () => void;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+}
+export function createApi(deps: ApiDeps) {
+  const doFetch: typeof fetch = (i, o) => (deps.fetch ?? fetch)(i, o);
+  /** Diferencia entre el reloj del servidor y el de esta computadora, para que "hace 5 min" sea cierto aunque la PC esté mal de hora. */
+  let clockOffset = 0;
+
+  async function raw(method: string, path: string, o: { params?: Params | undefined; body?: unknown; signal?: AbortSignal | undefined; timeoutMs?: number | null } = {}): Promise<Response> {
+    const token = deps.getToken();
+    const limit = o.timeoutMs === null ? null : AbortSignal.timeout(o.timeoutMs ?? deps.timeoutMs ?? 30_000);
+    const signals = [o.signal, limit].filter((s): s is AbortSignal => !!s);
+    let res: Response;
+    try {
+      res = await doFetch(buildUrl(path, o.params), {
+        method, cache: 'no-store',
+        headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(o.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+        ...(o.body !== undefined ? { body: JSON.stringify(o.body) } : {}),
+        ...(signals.length ? { signal: AbortSignal.any(signals) } : {}),
+      });
+    } catch (e) {
+      if (o.signal?.aborted) throw e;
+      throw limit?.aborted ? new ApiError(0, 'TIEMPO', TIMEOUT) : new ApiError(0, 'SIN_RED', NO_NETWORK);
+    }
+    const d = Date.parse(res.headers.get('date') ?? '');
+    if (!Number.isNaN(d) && Math.abs(d - Date.now()) > 2_000) clockOffset = d - Date.now(); else if (!Number.isNaN(d)) clockOffset = 0;
+    if (!res.ok) {
+      const err = await toApiError(res);
+      // Un 401 con sesión abierta es sesión vencida; en el ingreso es una clave equivocada.
+      if (res.status === 401 && token) deps.onUnauthorized();
+      throw err;
+    }
+    return res;
+  }
+  async function json<T>(method: string, path: string, o?: Parameters<typeof raw>[2]): Promise<T> {
+    const res = await raw(method, path, o);
+    const text = await res.text();
+    if (!text) return undefined as T;
+    try { return JSON.parse(text) as T; } catch { throw new ApiError(res.status, 'RESPUESTA_INVALIDA', 'Respuesta no válida del servidor.'); }
+  }
+  return {
+    now: () => Date.now() + clockOffset,
+    get: <T>(path: string, params?: Params, signal?: AbortSignal) => json<T>('GET', path, { params, signal }),
+    post: <T>(path: string, body: unknown = {}) => json<T>('POST', path, { body }),
+    patch: <T>(path: string, body: unknown) => json<T>('PATCH', path, { body }),
+    put: <T>(path: string, body: unknown) => json<T>('PUT', path, { body }),
+    stream: (path: string, signal: AbortSignal) => raw('GET', path, { signal, timeoutMs: null }),
+    /** Recorre todas las páginas. Para listas cortas (proveedores, camiones): corta en 25 páginas de 200. */
+    async all<T>(path: string, params?: Params, signal?: AbortSignal): Promise<T[]> {
+      const out: T[] = [];
+      let cursor: string | null = null;
+      for (let i = 0; i < 25; i++) {
+        const page: { items: T[]; nextCursor?: string | null } = await json('GET', path, { params: { ...params, limit: 200, cursor }, signal });
+        out.push(...page.items);
+        cursor = page.nextCursor ?? null;
+        if (!cursor) return out;
+      }
+      throw new ApiError(0, 'DEMASIADOS', 'Demasiados resultados. Achicá el período.');
+    },
+    async download(path: string, fallbackName: string, body?: unknown): Promise<void> {
+      const res = await raw(body === undefined ? 'GET' : 'POST', path, { timeoutMs: 120_000, ...(body === undefined ? {} : { body }) });
+      const name = /filename="?([^";]+)"?/i.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url; a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    },
+  };
+}
+export type Api = ReturnType<typeof createApi>;

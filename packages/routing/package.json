@@ -1,0 +1,2 @@
+{ "name": "@alas/routing", "version": "0.1.0", "private": true, "type": "module", "exports": { ".": "./src/index.ts" },
+  "scripts": { "test": "node --test \"test/**/*.test.ts\"", "typecheck": "tsc -p ." }, "devDependencies": { "typescript": "^7.1.2", "@types/node": "^24.0.0" } }

@@ -1,0 +1,66 @@
+# Estado del proyecto
+
+Al 28/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado en esta PC, con datos de demostración. Nada se probó todavía en un camión, un teléfono ni un servidor de producción.
+
+## Qué funciona y cómo se comprobó
+
+| Módulo | Estado | Comprobación |
+|---|---|---|
+| Motor GPS (`packages/core/src/gps`) | Hecho | Tests con recorridos simulados |
+| Liquidaciones (`packages/core/src/settlement`) | Hecho | Tests de tarifas, redondeo y diferencias |
+| API y base de datos (`services/api`) | Hecho | Tests de sincronización, dinero, permisos y QA, sobre PGlite |
+| Teléfono contra API | Hecho | Prueba de punta a punta de 120 km con cortes de red, respuestas perdidas y app cerrada: sin duplicados ni faltantes |
+| Panel web (`apps/web`) | Hecho | Tests y revisión en navegador con la demo: mapa con camiones 3D, viajes, reconocer km, crear liquidación, Excel y PDF |
+| Viajes desde el mapa con usuario de proveedor | Hecho | Navegador en tamaño teléfono y GPS simulado: iniciar, seguir y finalizar. **Sin probar en un teléfono real**; pide HTTPS y la pantalla prendida |
+| Reportes en PDF | Hecho | Tests de permisos y precios; PDF de lista y de viaje revisados |
+| Actividad y mensajes con proveedores | Hecho | Tests de permisos, repetición y envío sin señal; navegador: aviso de accidente del proveedor al administrador. Se consulta cada pocos segundos: **no llega con el navegador cerrado** |
+| Modo noche automático | Hecho | Salida y puesta del sol en Asunción, con tests |
+| App del conductor (`apps/mobile`) | Código completo | Typecheck y tests en PC. **Sin compilar el APK y sin probar en teléfono** |
+| Ajuste a rutas (`packages/routing`) | Hecho | Tests con respuestas simuladas. **Sin motor real instalado** |
+| Rastreadores con SIM (Traccar) | Entrada de datos hecha | **Sin equipo ni servidor Traccar real** |
+
+Errores posibles del GPS en simulación: ±0,2 % en ruta y hasta −3 % en ciudad con un punto cada 10 segundos. En la calle hay que medirlo.
+
+## Qué falta antes de pagar con estos kilómetros
+
+1. **Compilar el APK y hacer el protocolo de 16 pruebas** de [apps/mobile/README.md](../apps/mobile/README.md) en teléfonos y camiones reales. Hasta entonces el seguimiento no se puede llamar continuo.
+2. **PostgreSQL real.** La demo usa una base embebida.
+3. **Servidor con HTTPS**, copias de seguridad diarias y una restauración probada.
+4. **Valhalla con el mapa de Paraguay**, si quieren comparar contra la ruta teórica. Sin eso el sistema mide igual, por GPS y odómetro.
+5. **Validación del aviso de privacidad** que ve el conductor. El texto actual es un borrador.
+
+## Límites conocidos
+
+- **Reinicio del teléfono:** la app no retoma sola. Avisa al conductor y sigue cuando la abre. El tramo queda como hueco y el viaje va a revisión.
+- **Teléfono perdido o roto en viaje:** la oficina lo cierra con "Cerrar viaje" (hora, odómetro si lo tiene y motivo). Queda para revisar. Si después el teléfono vuelve a comunicarse, su cierre reemplaza al de la oficina, salvo que ya se hayan ajustado los km o aprobado el viaje. Lo que no se había enviado se pierde solo si el equipo no vuelve.
+- **Conductor dado de baja con datos sin enviar:** no puede sincronizar hasta que se lo reactive.
+- **Aviso de privacidad:** la app exige aceptarlo, pero el servidor no lo controla.
+- **Huawei sin servicios de Google:** no se espera que registre en segundo plano.
+- **Satelital:** el sistema acepta esos datos, pero no hay proveedor contratado.
+- **Un solo proceso de API.** Para usar varios hace falta compartir los avisos en vivo entre ellos.
+- **Hora de Paraguay:** el servidor necesita datos de zona horaria 2024b o posteriores (Paraguay quedó fijo en UTC−3).
+- **Teléfonos Xiaomi, Huawei y Samsung:** la oficina tiene que configurar la batería antes de entregarlos. Pasos en [apps/mobile/README.md](../apps/mobile/README.md), "Preparar cada teléfono".
+- **Recorrido en vivo:** el mapa dibuja solo puntos GPS válidos. Donde no hubo señal la línea se corta.
+- **Dependencias:** `npm audit` avisa sobre `exceljs` (`unzipper` y `uuid`). El fallo es al descomprimir archivos y el sistema solo genera Excel, no los lee. Revisarlo si algún día se importan planillas.
+- **Capacidad:** un proceso de API alcanza para unos 100 camiones con viajes largos; estimación en [RENDIMIENTO.md](RENDIMIENTO.md).
+- **Mapa 3D con 100 camiones:** 60 cuadros por segundo al mover el mapa, en plano y en 3D (GeForce GT 710, 1416 × 808). Detalle en [RENDIMIENTO.md](RENDIMIENTO.md). En pantallas más grandes no se midió.
+- **Camión en el mapa:** se mueve hasta 12 segundos detrás del último dato, nunca adelante.
+- **Estilo de mapa propio:** se configura con `VITE_MAP_STYLE_URL`; el ajuste `map.styleUrl` del servidor no tiene efecto.
+- **Carpetas con ruta muy larga (Windows):** `npm run build:web` puede fallar en el paso `tsc`. Usar una ruta corta.
+- **EAS y Git:** hay un repositorio Git en la carpeta personal del usuario. Creá uno propio en la carpeta del proyecto antes de compilar, o la herramienta podría subir la carpeta personal completa.
+
+## Decisiones de ALAS
+
+Lo que está puesto hoy es una propuesta. Los valores se cambian en Ajustes, salvo donde se indica.
+
+| Tema | Hoy | Por qué importa |
+|---|---|---|
+| Camiones a precio fijo | Se paga por viaje, sin importar los km. Confirmado por ALAS el 28/12/2026 | Antes de cargar tarifas, revisar los precios raros de la planilla: varios fijos con valor 1 y uno por km de 5.500.000 |
+| Kilómetros que se pagan | Los del odómetro, si el GPS los confirma. Si no, decide una persona | Define cuánto se paga |
+| Tolerancia entre GPS y odómetro | 5 % o 10 km | Más baja, más viajes a revisión |
+| Redondeo | Por viaje, en la unidad mínima de la moneda | Puede variar unos guaraníes frente a redondear el total |
+| Aprobación | Aprueba una persona distinta de la que creó la liquidación | Hacen falta dos usuarios. Está en el código |
+| Prioridad de tarifas por ruta y tipo de camión | Supuesto nuestro | Validar con los contratos |
+| Intervalo de GPS | Se ajusta en Ajustes | Más frecuente mide mejor en ciudad y gasta más datos |
+| Google Maps y Waze | Botones que abren el destino, solo en la app del conductor, sin costo. Calculan ruta para auto, no para camión | Ver tráfico dentro del panel requiere cuenta de facturación. Opciones en [MAPAS.md](MAPAS.md) |
+| Identificador de la app | `com.alas.fleet.conductor` | No se puede cambiar después de instalarla |

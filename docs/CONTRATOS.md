@@ -1,0 +1,142 @@
+# Contratos entre módulos
+
+Fuente de verdad de tipos: `packages/core/src/types.ts`. De datos: `services/api/migrations/001_schema.sql`.
+Solo el arquitecto edita esos dos archivos y este documento. Si un contrato no alcanza, el agente lo informa en su entrega; no lo cambia.
+
+## Propiedad de archivos
+
+| Agente | Carpeta propia |
+|---|---|
+| 1 Arquitecto (principal) | `docs/`, `services/api/`, `packages/core/src/types.ts`, `package.json` raíz |
+| 2 GIS | `apps/web/src/map/`, `packages/routing/` |
+| 3 GPS | `packages/core/src/gps/`, `packages/core/test/gps*` |
+| 4 Móvil | `apps/mobile/` |
+| 5 Finanzas | `packages/core/src/settlement/`, `packages/core/test/settlement*` |
+| 6 UI | `apps/web/` salvo `src/map/` |
+| 7 Rendimiento / 8 QA y seguridad | segunda ronda, sobre lo integrado |
+
+## Reglas técnicas
+
+- Node 24 ejecuta TypeScript directo: sin `enum`, sin `namespace`, sin propiedades en el constructor, imports con extensión `.ts`, `import type` para tipos.
+- `packages/core` no tiene dependencias, no usa APIs de Node ni del navegador (corre también en React Native) y no lee el reloj: la hora entra por parámetro.
+- Tests con `node:test` y `node:assert/strict`.
+- Textos de interfaz en español de Paraguay (voseo). Hora mostrada en `America/Asuncion`; guardada en UTC.
+- Un dato que no existe se muestra como "Sin dato" o "No disponible", nunca como 0 ni inventado.
+- Los datos de prueba viven solo en tests o en `services/api/src/seed-demo.ts`.
+
+## `@alas/core/gps`
+
+```ts
+haversineM(a: {lat,lon}, b: {lat,lon}): number
+processTrack(points: GpsPoint[], cfg: TrackingConfig): TrackResult      // ordena por deviceTime+seq; determinista e idempotente
+class TrackAccumulator { constructor(cfg, restored?); push(p: GpsPoint): PointVerdict; get distanceM(): number; snapshot(): unknown }  // en vivo, móvil
+detectStops(points: GpsPoint[], geofences: Geofence[], cfg: TrackingConfig, now: IsoTime | null): DetectedStop[]  // now=null si el viaje terminó
+nextIntervalS(s: { speedKmh: number | null; accuracyM: number | null; batteryPct: number | null; charging: boolean }, cfg): number
+retryDelayS(attempt: number, cfg, rand: number): number                  // exponencial con jitter; rand en [0,1)
+simplify(points: {lat,lon}[], toleranceM: number): {lat,lon}[]           // solo para dibujar, nunca para medir
+```
+
+## `@alas/core/settlement`
+
+```ts
+resolveTariff(q: TariffQuery, tariffs: Tariff[]): { tariff: Tariff; level: TariffLevel } | { error: 'SIN_TARIFA' | 'TARIFA_AMBIGUA'; candidates: Uuid[] }
+validateDistance(input: DistanceInput, cfg: ValidationConfig): DistanceValidation
+computeLine(i: { recognizedM: number | null; pricePerKm: string | null; fixedMinor: bigint | string | null; currency: Currency; extras: SettlementLine['extras'] }): SettlementLine  // un solo precio: por km o fijo por viaje. bigint, mitad hacia arriba, una sola vez
+formatMinor(v: bigint, c: Currency): string                               // "Gs. 1.234.567" / "US$ 1.234,56"
+canTransition(from: TripStatus, to: TripStatus): boolean
+```
+
+Prioridad de tarifas: camión → proveedor (primero la específica por ruta, después por tipo, después la general del proveedor) → sistema (ruta → tipo → general). Dos vigentes en el mismo nivel = `TARIFA_AMBIGUA`: no se elige una en silencio.
+
+## API HTTP (`/v1`, JSON, camelCase)
+
+`Authorization: Bearer <token>`. Errores: `{ error: { code, message } }`. Listas: `{ items, nextCursor }`, `?limit=` (máx. 200) y `?cursor=`. Importes como texto en unidad mínima (`totalMinor: "1234567"`). Distancias en metros.
+
+| Método y ruta | Roles | Notas |
+|---|---|---|
+| POST `/auth/login` `{username,password,deviceId?}` | — | `{ token, expiresAt, user:{id,username,fullName,role,driverId?,privacyAcceptedAt} }` |
+| POST `/auth/logout`, GET `/auth/me`, POST `/auth/privacy-accept` | todos | |
+| GET `/driver/bootstrap` | CONDUCTOR | `{ driver, trucks[], places[], plannedTrips[], activeTrip|null, config }` solo lo asignado. `trucks`: id, plate, brand, model, vehicleType, odometerRefKm. `places`: id, name, kind, lat, lon, radiusM. `plannedTrips` y `activeTrip`: `Trip` |
+| POST `/sync` `SyncBatch` | CONDUCTOR | responde `SyncAck`; idempotente; máx. 500 puntos |
+| GET `/driver/trips` | CONDUCTOR | solo los propios |
+| GET `/dashboard` | A O F | `{ activeTrucks, tripsInProgress, stoppedTrucks, longStops, tripsFinished, distanceM, activeProviders, estimatedMinor:{PYG,USD}, openAlerts, pendingSync, tripsWithoutTariff, offlineAfterMin, generatedAt }` del mes en curso |
+| GET `/live` | A O | `{ items: LiveTruck[] }` |
+| GET `/live/tracks` | A O | `{ items: [{ truckId, tripId, lines: [lon,lat][][] }] }` de los viajes en curso; cada tramo entre huecos es una línea aparte |
+| GET `/geo/search?q=&limit=&lat=&lon=` | A O | `{ ready, items: [{ id, name, kind, detail, lat, lon }] }`. `lat`/`lon` acercan los resultados a esa zona. `ready: false` = falta la base de lugares |
+| GET `/geo/pois` | A O | `{ ready, items: { COMBUSTIBLE, TALLER, SALUD, POLICIA, COMIDA: [lon, lat, nombre, detalle][] } }` |
+| GET `/live/stream` | A O | Server-Sent Events, `event: truck`, dato `LiveTruck` (usar fetch con Bearer, no EventSource) |
+| GET `/trips` `?status&providerId&truckId&from&to&q` | A O F | |
+| POST `/trips` | A O | crea PROGRAMADO |
+| GET `/trips/start-options` `?deviceId` | A O Proveedor | camiones, conductores y viajes programados para salir; cada camión dice si está en viaje |
+| POST `/trips/start` | A O Proveedor | inicia desde el mapa. Un camión o conductor en viaje no se puede usar hasta que se libere |
+| POST `/trips/:id/points` · POST `/trips/:id/take` | Proveedor | puntos GPS del teléfono que sigue el viaje, y pasar el seguimiento a otro teléfono |
+| POST `/trips/:id/finish` | A O Proveedor | finaliza el viaje |
+| GET `/trips/:id` | A O F | `Trip` + `stops[]`, `events[]`, `adjustments[]`, `extras[]`, `validation`. FINANZAS los recibe sin coordenadas ni lugares |
+| GET `/trips/:id/track` | A O | `{ points:[{id,lat,lon,t,speedMps,accuracyM,verdict,cumM}], gaps[] }`. Más de 2.000 puntos: manda los que dan forma, las puntas de cada hueco y uno por minuto; `cumM` se calcula con todos |
+| GET `/trips/:id/cities` | A O Proveedor | `{ ready, distanceM, items:[{name,detail,atM,at}] }`: ciudades a menos de 3,5 km del recorrido, con los metros por GPS al pasar |
+| POST `/trips/:id/adjust-km` `{correctedM,reason}` | A | motivo ≥ 10 caracteres |
+| POST `/trips/:id/approve` | A | exige tarifa resuelta y, si es por km, `recognizedM` |
+| POST `/trips/:id/close` `{finishedAt,odometerEndKm|null,reason}` | A O | solo EN_CURSO; motivo ≥ 10 caracteres. Queda en revisión y sin km reconocidos. Si después llega el cierre del teléfono, lo reemplaza, salvo que haya ajuste de km o aprobación; las dos cosas quedan en la auditoría |
+| POST `/trips/:id/void` `{reason}` · POST `/trips/:id/notes` `{operatorNotes}` · POST `/stops/:id/notes` `{operatorNote}` | A O | |
+| POST `/trips/:id/extras` `{kind,amountMinor,currency,reason}` | A F | antes de liquidar; en la moneda de la tarifa |
+| GET/POST `/providers`, PATCH `/providers/:id` | leer A O F · escribir A | igual para `/trucks`, `/drivers`, `/places`, `/routes`, `/tariffs`, `/users` (solo A), `/devices` (solo A) |
+| POST `/trucks/:id/assign` `{driverId|null,providerId}` · GET `/trucks/:id/assignments` | A | historial |
+| POST `/tariffs/:id/close` `{validTo}` | A | no se editan precios. Al crear va `pricePerKm` o `fixedMinor` (por viaje, unidad mínima como texto): uno solo |
+| GET `/settlements`, GET `/settlements/:id` | A F | con líneas congeladas. La lista filtra por `status`, `providerId` y `paidIn=YYYY-MM` (mes en que se pagó) |
+| GET `/settlements/summary?month=YYYY-MM` | A F | cantidad e importe por estado y moneda; de lo pagado, solo ese mes. En el panel la sección se llama **Pagos** |
+| POST `/settlements` `{providerId,from,to,currency}` | A F | toma viajes APROBADO del período, crea BORRADOR; devuelve `skipped[]` con lo que quedó afuera y por qué |
+| POST `/settlements/:id/approve` | A | otra persona que quien la creó |
+| POST `/settlements/:id/pay` `{paidOn,method,reference}` | F A | solo APROBADA |
+| POST `/settlements/:id/void` `{reason}` | A | no si está PAGADA |
+| GET `/settlements/:id/export.xlsx`, `/settlements/:id/export.pdf` | A F | |
+| GET `/reports/monthly?month=YYYY-MM` | A F | por proveedor: viajes, km GPS, km odómetro, km reconocidos, importes, pendientes |
+| GET `/reports/trips`, GET `/reports/trips.pdf` | A O F Proveedor | viajes finalizados con km y precio, y la lista en PDF. El proveedor solo recibe los suyos; el operador, sin importes |
+| POST `/reports/trips/:id/pdf` `{map}` | A O F Proveedor | ficha del viaje para imprimir. `map`: foto JPEG en base64 (máx. 4 MB); sin ella se dibuja solo el trazo. Finanzas la recibe sin mapa |
+| GET `/alerts` `?open&kind&q&providerId&truckId&from&to`, POST `/alerts/:id/resolve` `{resolution}` | A O | |
+| GET `/activity` `?kind&providerId&truckId&q&from&to` | A O | lo que pasó en la flota, de lo último a lo primero: `INICIO`, `PARADA`, `LLEGADA`, `FIN`, `REPORTE`, `ALERTA`. Sale de los datos de los viajes; `endedAt: null` en una parada = sigue detenido |
+| GET `/chats` | A O Proveedor | una conversación por proveedor, con `unread` y `unreadReports` del usuario. El proveedor recibe solo la suya |
+| GET `/chats/:providerId/messages` `?limit&before` | A O Proveedor | `{ items, nextCursor, seenSeq }`, del más viejo al más nuevo. `seenSeq`: hasta dónde leyó el otro lado |
+| POST `/chats/:providerId/messages` `{id,kind,body,tripId?,lat?,lon?,sentAt?}` | A O Proveedor | idempotente por `id`. `ACCIDENTE`, `AVERIA`, `DEMORA` y `OTRO` los manda solo el proveedor y abren una alerta `REPORTE` |
+| POST `/chats/:providerId/read` `{seq}` | A O Proveedor | leído hasta ese mensaje, por usuario |
+| GET `/settings`, PUT `/settings/:key` | leer A O · escribir A | claves `tracking`, `validation`, `alerts`, `map`, `retention` |
+| GET `/audit` | A | |
+| POST `/telematics/traccar` | clave de gateway `X-Gateway-Key` | rastreadores dedicados vía Traccar |
+
+```ts
+LiveTruck = { truckId, plate, providerId, providerName, driverName|null, tripId|null, tripCode|null, originName|null, destinationName|null, destinationLat|null, destinationLon|null,
+  lat|null, lon|null, headingDeg|null, speedMps|null, accuracyM|null, batteryPct|null, distanceM, startedAt|null,
+  gpsTime|null, lastContact|null, pendingCount, gpsState: GpsState, linkState: LinkState, stopped: boolean, stoppedAt|null }
+Trip = { id, code, status, linkState|null, providerId, providerName, truckId, plate, driverId, driverName, routeId|null, originName|null, destinationName|null,
+  scheduledFor|null, startedAt|null, finishedAt|null, durationS|null, odometerStartKm|null, odometerEndKm|null,
+  gpsM, coverage|null, routeM|null, recognizedM|null, stopCount, conflictWith|null, reviewReasons: string[], notes|null, operatorNotes|null, voidReason|null,
+  closedByName|null, closeReason|null, destinationLat|null, destinationLon|null }
+```
+
+## Mapa web (`apps/web/src/map/index.ts`, Agente 2 → Agente 6)
+
+```tsx
+<FleetMap trucks={LiveTruck[]} selectedTruckId={string|null} onSelectTruck={(id|null)=>void}
+  places={Place[]} track={Track|null} stops={Stop[]} styleId="estandar|oscuro|navegacion|satelital" threeD={boolean}
+  playbackAt={number|null /* índice del punto */} onPickLocation={(lat,lon)=>void | undefined} className? />
+MAP_STYLES: { id, label, available: boolean, reason?: string }[]
+```
+
+La pantalla decide datos y paneles; el mapa solo dibuja. Sin estado global compartido.
+
+## Motivos de revisión (`reviewReasons`)
+
+Del motor de distancia: los códigos de `DistanceIssue`. De la API: `CAMION_NO_ASIGNADO_AL_SALIR`, `RELOJ_DEL_TELEFONO_ADELANTADO`, `HORA_DE_SALIDA_NO_COINCIDE_CON_GPS`, `FECHA_DE_FIN_FUTURA`, `ODOMETRO_MENOR_AL_DE_REFERENCIA`, `VIAJE_SIMULTANEO`, `SE_SUPERPONE_CON_OTRO_VIAJE`, `FALTAN_PUNTOS_POR_SINCRONIZAR`, `CERRADO_DESDE_LA_OFICINA`.
+
+## Comunicación
+
+`lastContact`, `pendingCount` y `linkState` hablan del teléfono. Un dato del rastreador mueve la posición, pero no cuenta como comunicación del teléfono.
+
+## Tamaño del camión
+
+`size` (`CHICO` o `GRANDE`) en `/trucks` y `/live` define el modelo 3D del mapa. Si no se eligió, sale de `vehicleType`. No interviene en las tarifas.
+
+## Aclaraciones de sincronización
+
+- **Reenvío:** el mismo `batchId` con registros idénticos es válido aunque cambien `sentAt` y `pendingAfter`. La identidad es el `id` de cada registro.
+- **`lastSeq`:** cantidad de puntos que el teléfono tenía al cerrar. Si llegan más, no es error; si faltan, el viaje queda en revisión.
+- **Cambio de teléfono en pleno viaje:** la numeración vuelve a empezar, así que `lastSeq` no detecta faltantes. Lo que se perdió se ve como hueco de tiempo.

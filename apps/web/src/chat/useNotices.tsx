@@ -1,0 +1,48 @@
+import { useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CircleCheck, CirclePause, Flag, MessageCircle, Play } from 'lucide-react';
+import { mapLink, noticeKey, tell, worthTelling } from '../lib/activity.ts';
+import { openChat, useChats, useChatView } from '../lib/chat.ts';
+import { api, useMe } from '../lib/session.tsx';
+import type { ActivityRow, Page, ReportKind } from '../lib/types.ts';
+import { clearNotices, notify } from '../ui/toast.tsx';
+import { REPORT_ICON } from './Chat.tsx';
+
+const ICON = { INICIO: Play, PARADA: CirclePause, LLEGADA: Flag, FIN: CircleCheck } as const;
+/** Avisa en el momento lo que va pasando. Lo que ya estaba al entrar no se avisa. */
+export function useNotices() {
+  const me = useMe(), go = useNavigate(), qc = useQueryClient(), view = useChatView(), chats = useChats().data;
+  const recent = useQuery({ queryKey: ['activity-now'], enabled: me.can('alerts.view'), refetchInterval: 12_000, queryFn: ({ signal }) => api.get<Page<ActivityRow>>('/activity', { limit: 30 }, signal).then((r) => r.items) }).data;
+  const known = useRef<Set<string> | null>(null), unread = useRef<Map<string, number> | null>(null), reports = useRef(0);
+  useEffect(() => {
+    if (!recent) return;
+    const first = !known.current, had = known.current ??= new Set(), fresh = recent.filter((a) => !had.has(noticeKey(a)));
+    for (const a of recent) had.add(noticeKey(a));
+    if (first || !fresh.length) return;
+    void qc.invalidateQueries({ queryKey: ['/activity'] });
+    if (fresh.some((a) => a.kind === 'REPORTE' || a.kind === 'ALERTA')) { void qc.invalidateQueries({ queryKey: ['dashboard'] }); void qc.invalidateQueries({ queryKey: ['/alerts'] }); }
+    for (const a of fresh.filter(worthTelling).toReversed()) {
+      const s = tell(a, api.now()), Icon = a.kind === 'REPORTE' ? REPORT_ICON[a.sub as ReportKind] : ICON[a.kind as keyof typeof ICON], link = mapLink(a, s.title);
+      notify({ id: noticeKey(a), icon: <Icon size={18} />, title: [a.plate ?? a.providerName, s.title].filter(Boolean).join(' · '), text: s.detail || (a.driverName ?? a.providerName ?? ''), urgent: s.urgent,
+        go: () => { if (a.kind === 'REPORTE') openChat(a.providerId); if (link) void go(link); else if (a.kind !== 'REPORTE' && a.tripId) void go(`/viajes/${a.tripId}`); } });
+    }
+  }, [recent, qc, go]);
+  useEffect(() => {
+    if (!chats) return;
+    const before = unread.current;
+    unread.current = new Map(chats.map((c) => [c.providerId, c.unread]));
+    // Un aviso nuevo no espera la próxima vuelta de la actividad.
+    const alarms = chats.reduce((n, c) => n + c.unreadReports, 0), more = alarms > reports.current;
+    reports.current = alarms;
+    if (!before) return;
+    if (more) void qc.invalidateQueries({ queryKey: ['activity-now'] });
+    for (const c of chats) {
+      const looking = view.open && !document.hidden && (me.role === 'PROVEEDOR' || view.providerId === c.providerId);
+      // Los avisos ya salen por la actividad.
+      if (c.unread > (before.get(c.providerId) ?? 0) && c.lastKind === 'TEXTO' && !c.lastFromOffice === (me.role !== 'PROVEEDOR') && !looking)
+        notify({ id: `chat:${c.providerId}`, icon: <MessageCircle size={18} />, title: me.role === 'PROVEEDOR' ? 'Administración' : c.providerName, text: c.lastBody ?? '', go: () => openChat(c.providerId) });
+    }
+  }, [chats, view, me.role, qc]);
+  useEffect(() => clearNotices, []);
+}

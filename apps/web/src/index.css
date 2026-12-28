@@ -1,0 +1,117 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+/* Mismos tokens que WareTrack. Los paneles del mapa son translúcidos pero sin backdrop-blur: sobre el mapa baja los FPS en las placas de la empresa. */
+:root {
+  --e1: 0 1px 2px rgba(19, 36, 55, .06), 0 4px 14px -4px rgba(19, 36, 55, .08);
+  --e2: 0 1px 2px rgba(19, 36, 55, .08), 0 10px 26px -10px rgba(19, 36, 55, .24);
+  --e3: 0 2px 6px rgba(19, 36, 55, .08), 0 24px 52px -16px rgba(19, 36, 55, .32);
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  --accent: #0D5B83;
+}
+@theme {
+  --font-sans: 'Inter Variable', Inter, system-ui, sans-serif;
+  --color-brand-50: #EBF4F8; --color-brand-100: #D4E8F1; --color-brand-200: #A9D0E3; --color-brand-300: #73B1CF; --color-brand-400: #3A8DB5;
+  --color-brand-500: #17729E; --color-brand-600: #0D5B83; --color-brand-700: #0B4A6B; --color-brand-800: #083B55; --color-brand-900: #062F44;
+  --color-ink-900: #132437; --color-ink-800: #22364B; --color-ink-700: #34495E; --color-ink-600: #4A5B6C; --color-ink-500: #5B6B7C;
+  --color-ink-400: #8A99A8; --color-ink-300: #CBD5E1; --color-ink-200: #E2E8F0; --color-ink-100: #F1F5F9; --color-ink-50: #F8FAFC;
+  --color-page: #DCE3F4; --color-tint: #F5F8FB;
+  --text-caption: 11px; --text-caption--line-height: 1.45;
+  --text-meta: 12px; --text-meta--line-height: 1.5;
+  --text-body: 13px; --text-body--line-height: 1.5;
+  --radius-lg: 8px; --radius-xl: 12px; --radius-2xl: 16px;
+  --shadow-e1: var(--e1); --shadow-e2: var(--e2); --shadow-e3: var(--e3);
+  --shadow-pill: 0 6px 16px -4px rgba(13, 91, 131, .32);
+}
+/* Desde acá la tarjeta del centro de control entra al costado del mapa; por debajo va al pie. */
+@custom-variant ancho (@media (min-width: 1100px));
+@custom-variant angosto (@media (max-width: 1099px));
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body { font-family: var(--font-sans); font-size: 13px; line-height: 1.5; color: #132437; -webkit-font-smoothing: antialiased; background: #DCE3F4; }
+  :focus-visible { outline: 2px solid #17729E; outline-offset: 2px; }
+  button:not(:disabled), select:not(:disabled), summary { cursor: pointer; }
+  dialog { color: inherit; }
+}
+@layer components {
+  /* Superficie de todo lo que flota sobre el mapa: opaca, con el borde como sombra. */
+  .panel { background: #fff; border-radius: 16px; box-shadow: 0 0 0 1px rgba(19, 36, 55, .05), var(--e2); }
+  /* Sobre el mapa: vidrio claro. Los fondos de adentro también dejan pasar y los grises de texto se oscurecen para leerse igual. */
+  .glass { --color-tint: rgba(255, 255, 255, .6); --color-brand-50: rgba(13, 91, 131, .1); --color-ink-100: rgba(19, 36, 55, .07); --color-ink-200: rgba(19, 36, 55, .11); --color-ink-500: #465667; --color-ink-600: #3A4A5B; }
+  .glass .panel, .panel.glass { background: linear-gradient(165deg, rgba(255, 255, 255, .92), rgba(248, 251, 255, .85)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .85), 0 0 0 .5px rgba(19, 36, 55, .1), var(--e2); }
+  .glass .panel[role='dialog'] { background: #fff; }
+  /* Botón redondo del mapa: solo transform y opacity, para que no se trabe. */
+  .ronda-cara { transition: transform 260ms cubic-bezier(.22, 1, .36, 1); }
+  .ronda:enabled:hover .ronda-cara { transform: scale(1.05); }
+  .ronda:enabled:active .ronda-cara { transform: scale(.94); transition-duration: 90ms; }
+  .onda { opacity: 0; animation: onda 2.8s cubic-bezier(.16, 1, .3, 1) infinite; will-change: transform, opacity; }
+  .onda-ya { animation-duration: 1.4s; }
+  @keyframes onda { from { transform: scale(1); opacity: .38; } to { transform: scale(1.42); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .onda { animation: none; } .ronda-cara { transition: none; } }
+  .card { background: #fff; border-radius: 16px; box-shadow: var(--e1); }
+  .label { font-size: 11px; line-height: 1.45; font-weight: 500; color: #5B6B7C; }
+  .eyebrow { font-size: 11px; line-height: 1.45; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #4A5B6C; }
+  /* Títulos y cifras: grandes y finos, como en WareTrack. */
+  .title { font-weight: 300; letter-spacing: -.01em; color: #0B4A6B; }
+  .figure { font-weight: 300; letter-spacing: -.02em; line-height: 1.1; color: #132437; font-variant-numeric: tabular-nums; }
+  .control { width: 100%; min-height: 36px; border-radius: 12px; background: #fff; padding: 6px 12px; font-size: 13px; color: #132437; box-shadow: inset 0 0 0 1px #D5DDE8; transition: box-shadow 120ms; }
+  .control:hover:not(:disabled) { box-shadow: inset 0 0 0 1px #73B1CF; }
+  .control:disabled { background: #F1F5F9; color: #5B6B7C; }
+  .control::placeholder { color: #5B6B7C; opacity: 1; }
+  .control[aria-invalid='true'] { box-shadow: inset 0 0 0 1px #DC2626; }
+}
+dialog.modal { margin: auto; padding: 0; border: 0; background: transparent; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow: visible; }
+dialog.modal::backdrop { background: rgba(6, 47, 68, .42); animation: late .25s linear both; }
+.skeleton { background: linear-gradient(90deg, #E8EDF4 25%, #F4F7FB 45%, #E8EDF4 65%); background-size: 300% 100%; animation: sk 1.6s linear infinite; border-radius: 8px; }
+@keyframes sk { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.live-dot { position: relative; }
+.live-dot::after { content: ''; position: absolute; inset: 0; border-radius: 99px; background: currentColor; animation: ping 1.8s cubic-bezier(0, 0, .2, 1) infinite; }
+@keyframes ping { from { transform: scale(1); opacity: .55; } 80%, to { transform: scale(3); opacity: 0; } }
+.late { animation: late .2s linear 180ms both; }
+@keyframes late { from { opacity: 0; } }
+.range { appearance: none; height: 24px; background: transparent; width: 100%; cursor: pointer; }
+.range::-webkit-slider-runnable-track { height: 4px; border-radius: 99px; background: linear-gradient(90deg, #0D5B83 var(--k, 0%), #CBD5E1 var(--k, 0%)); }
+.range::-moz-range-track { height: 4px; border-radius: 99px; background: linear-gradient(90deg, #0D5B83 var(--k, 0%), #CBD5E1 var(--k, 0%)); }
+.range::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: #fff; border: 2px solid #0D5B83; box-shadow: 0 2px 6px rgba(13, 91, 131, .3); }
+.range::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid #0D5B83; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 99px; border: 2px solid transparent; background-clip: content-box; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+/* "En reparto": tres puntitos en movimiento. */
+.alas-dots { display: inline-flex; align-items: center; gap: 2.5px; margin-left: 1px; }
+.alas-dots i { width: 3.5px; height: 3.5px; border-radius: 50%; background: currentColor; animation: dots 1.2s ease-in-out infinite both; }
+.alas-dots i:nth-child(2) { animation-delay: .16s; }
+.alas-dots i:nth-child(3) { animation-delay: .32s; }
+@keyframes dots { 0%, 65%, 100% { transform: none; opacity: .35; } 30% { transform: translateY(-3px); opacity: 1; } }
+
+/* De noche, la pantalla del mapa entera: los mismos componentes con otros tonos. Va fuera de las capas para ganarles a las utilidades. */
+.noche {
+  color-scheme: dark; color: #EAF1FA; --accent: #7CC0E6; --road: 148, 197, 232; --mini-land: #2B466C;
+  --color-ink-900: #EDF3FB; --color-ink-800: #D8E2EF; --color-ink-700: #C0CDDD; --color-ink-600: #ABBACD; --color-ink-500: #9DAEC3; --color-ink-400: #7F92AA; --color-ink-300: #45597A;
+  --color-ink-200: rgba(255, 255, 255, .14); --color-ink-100: rgba(255, 255, 255, .08); --color-ink-50: rgba(255, 255, 255, .04);
+  --color-brand-50: rgba(124, 192, 230, .14); --color-brand-100: rgba(124, 192, 230, .24); --color-brand-600: #1A6D9E; --color-brand-700: #2280B8;
+  --color-tint: rgba(255, 255, 255, .06); --color-page: #0B182B;
+  --color-amber-50: rgba(245, 158, 11, .15); --color-amber-100: #4A3410; --color-amber-900: #FCD48A; --color-amber-800: #FCD48A;
+  --color-emerald-50: rgba(16, 185, 129, .16); --color-emerald-800: #7BE3BE; --color-red-50: rgba(239, 68, 68, .18);
+  --e2: 0 1px 2px rgba(0, 0, 0, .3), 0 14px 30px -12px rgba(0, 0, 0, .6);
+}
+.noche .glass, .noche.glass, .noche .panel.glass { --color-tint: rgba(255, 255, 255, .06); --color-brand-50: rgba(124, 192, 230, .14); --color-ink-100: rgba(255, 255, 255, .08); --color-ink-200: rgba(255, 255, 255, .16); --color-ink-500: #B4C3D6; --color-ink-600: #C6D3E2; }
+.noche .panel, .noche .glass .panel, .noche .panel.glass { background: linear-gradient(165deg, rgba(32, 55, 90, .94), rgba(18, 35, 61, .9)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15), var(--e2); }
+.noche .panel[role='dialog'], .noche .glass .panel[role='dialog'] { background: #14263F; }
+.noche .text-brand-600, .noche .text-brand-700, .noche .hover\:text-brand-700:hover, .noche .enabled\:hover\:text-brand-700:enabled:hover { color: #8FCDEE; }
+.noche .text-red-600, .noche .text-red-700, .noche .text-red-800 { color: #FF9C94; }
+.noche .text-amber-600 { color: #FBBF4D; }
+.noche .bg-white, .noche .bg-white\/80, .noche .bg-white\/90, .noche .hover\:bg-white:hover, .noche dialog > .bg-white { background-color: #182A46; }
+.noche i.bg-white { background-color: #fff; }
+.noche .from-white { --tw-gradient-from: #0F1D32; }
+.noche .title, .noche .figure { color: #EDF3FB; }
+.noche .figure.text-brand-700 { color: #8FCDEE; }
+.noche .label, .noche .eyebrow { color: #9DAEC3; }
+.noche .control { background: #182A46; color: #EDF3FB; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+.noche .control::placeholder { color: #9DAEC3; }
+.noche .control:disabled { background: rgba(255, 255, 255, .05); color: #9DAEC3; }
+.noche .skeleton { background-image: linear-gradient(90deg, #1A2C48 25%, #243A5B 45%, #1A2C48 65%); }
+.noche ::-webkit-scrollbar-thumb { background-color: #45597A; }

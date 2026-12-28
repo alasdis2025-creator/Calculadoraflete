@@ -1,0 +1,58 @@
+# ALAS FLEET
+
+Seguimiento GPS de camiones tercerizados, control de recorridos y liquidación por km o por precio fijo.
+
+| Carpeta | Qué es |
+|---|---|
+| `apps/web` | Panel administrativo |
+| `apps/mobile` | App del conductor (Android e iOS). Se instala aparte: ver su README |
+| `services/api` | Servidor, base de datos, sincronización y liquidaciones |
+| `packages/core` | Medición GPS, paradas, tarifas e importes. Lo usan el teléfono y el servidor |
+| `packages/routing` | Conexión con el motor de rutas (Valhalla u OSRM) |
+| `docs` | [Arquitectura](docs/ARQUITECTURA.md) · [Contratos](docs/CONTRATOS.md) · [Mapas](docs/MAPAS.md) · [Rendimiento](docs/RENDIMIENTO.md) · [Estado y pendientes](docs/ESTADO.md) |
+
+## Ver la demo
+
+Hace falta Node 24 o posterior. En dos terminales, desde esta carpeta:
+
+```powershell
+npm install
+npm run demo
+```
+```powershell
+npm run dev:web
+```
+
+Abrí la dirección que muestra la segunda terminal. Usuarios: `admin`, `gerencia`, `operador`, `finanzas`. Clave: `demo-alas-2026`. Los proveedores, camiones, precios y recorridos son inventados y viven en una base aparte (`services/api/.data/demo`), que se crea de nuevo cada vez.
+
+## Empezar con datos reales en esta PC
+
+La base real arranca vacía. Creá el primer administrador y levantá el servidor:
+
+```powershell
+$env:ADMIN_USER='...'; $env:ADMIN_NAME='...'; $env:ADMIN_PASSWORD='...'; npm run create-admin -w @alas/api
+```
+```powershell
+npm run dev:api
+```
+
+Después, en Ajustes: proveedores, conductores, camiones, asignaciones, lugares y tarifas, en ese orden.
+
+
+## Pruebas
+
+```powershell
+npm run test:core
+npm run test:api
+npm test -w @alas/routing
+npm test -w @alas/web
+```
+
+## Pasar a producción
+
+1. Servidor con PostgreSQL 15 o posterior y copia de seguridad diaria probada. Completar `services/api/.env` a partir de `.env.example`.
+2. HTTPS obligatorio delante de la API (Caddy o nginx), con `/v1` hacia `127.0.0.1:4100` y el resto hacia `apps/web/dist` (`npm run build:web`). Para `/v1/live/stream`, sin almacenamiento intermedio del proxy.
+3. Un solo proceso de la API: el envío en vivo y el recálculo corren dentro de él.
+4. Mapa y motor de rutas propios según `docs/MAPAS.md`.
+5. Rastreadores: Traccar con `forward.url=https://<servidor>/v1/telematics/traccar`, `forward.type=json` y `forward.header=X-Gateway-Key: <clave>`. Cargar cada IMEI en Ajustes → Rastreadores.
+6. Antes de usar los km para pagar: completar el protocolo de prueba en teléfonos y camiones reales de `apps/mobile/README.md`.

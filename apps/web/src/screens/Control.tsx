@@ -1,0 +1,232 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { Building2, ChevronDown, ChevronRight, ChevronUp, House, Minus, Plus, RotateCcw, RotateCw, Satellite, SatelliteDish, Truck as TruckIcon, Wifi, WifiOff, X } from 'lucide-react';
+import { byProvider, matches, percents, sizeOf, withSizes, type Filter } from '../lib/fleet.ts';
+import { providerRows } from '../lib/providers.ts';
+import { usePois, zoomFor } from '../lib/geo.ts';
+import { useMapPref } from '../lib/mapview.ts';
+import { ago, dateTime, dec, duration, int, km, money, NO_DATA, speed, timeS } from '../lib/format.ts';
+import { GPS_STATE, LINK_STATE, type Tone } from '../lib/labels.ts';
+import { useLive } from '../lib/live.ts';
+import { useCatalog, useDashboard, useSaveSize, useSavingSizes, useTrails } from '../lib/queries.ts';
+import { api, useMe } from '../lib/session.tsx';
+import type { Dashboard, LiveTruck, Track, TripDetail } from '../lib/types.ts';
+// De sus archivos y no del índice: el índice arrastra la librería del mapa.
+import { MiniMap } from '../map/MiniMap.tsx';
+import { statusText, TRUCK_STATUS, truckStatus } from '../map/truck-status.ts';
+import type { FleetMapHandle, MapViewState, TruckStatus } from '../map/types.ts';
+import { buttonClass, cx, Empty, ErrorState, Fact, IconButton, Loading, NoData, useMedia, useNow } from '../ui/kit.tsx';
+import { BarButton, BarLine, MapView, StyleButtons } from '../ui/MapView.tsx';
+import { Appear, Num, useAppear, useCascade, useIntro } from '../ui/motion.tsx';
+import { ProviderList } from './control/Providers.tsx';
+import { Drive } from './control/Drive.tsx';
+import { TruckCard } from './control/TruckCard.tsx';
+import { tracker, useTracker } from '../lib/tracker.ts';
+import { FleetDots, IDLE, TruckGlyph, truckColor } from '../ui/TruckGlyph.tsx';
+import { FilterChips, LayersButton, PlaceCard, SearchBox, type Found } from './control/Explorer.tsx';
+
+const NONE: never[] = [];
+
+// ───────── Tarjeta: resumen de la flota ─────────
+const Mark = ({ t }: { t: LiveTruck }) => { const label = t.tripId ? TRUCK_STATUS[truckStatus(t)].label : 'Sin viaje'; return <span role="img" aria-label={label} title={label} className="grid w-10 shrink-0 place-items-center"><TruckGlyph size={sizeOf(t)} color={truckColor(t)} /></span>; };
+
+/** Por debajo de 1100 px la tarjeta va al pie y este botón la pliega. */
+const Fold = ({ open, onToggle }: { open: boolean; onToggle: () => void }) => <IconButton label={open ? 'Plegar' : 'Desplegar'} aria-expanded={open} onClick={onToggle} className="-mr-2 -mt-1.5 ancho:hidden">{open ? <ChevronDown size={18} aria-hidden /> : <ChevronUp size={18} aria-hidden />}</IconButton>;
+
+const percent = (v: number | null | undefined) => `${int(v ?? 0)} %`;
+const KINDS: { f: TruckStatus; one: string; many: string; always?: true }[] = [{ f: 'EN_MOVIMIENTO', one: 'En reparto', many: 'En reparto', always: true }, { f: 'DETENIDO', one: 'Detenido', many: 'Detenidos', always: true }, { f: 'SIN_SENAL_GPS', one: 'Sin GPS', many: 'Sin GPS' }, { f: 'SIN_CONEXION', one: 'Sin internet', many: 'Sin internet' }];
+function Summary({ trucks, error, retry, open, onToggle, onFilter }: { trucks: LiveTruck[] | undefined; error: unknown; retry: () => unknown; open: boolean; onToggle: () => void; onFilter: (f: Filter, provider?: { id: string; name: string }) => void }) {
+  const q = useDashboard(), d = q.data, me = useMe();
+  const groups = useMemo(() => byProvider(trucks ?? NONE), [trucks]);
+  const parts = useMemo(() => {
+    const n = (f: Filter) => (trucks ?? NONE).filter((t) => matches(t, f)).length;
+    return [...KINDS.map((k) => ({ key: k.f as string, f: k.f as Filter | null, value: n(k.f), label: n(k.f) === 1 ? k.one : k.many, color: TRUCK_STATUS[k.f].color, always: !!k.always })), { key: 'LIBRE', f: null, value: (trucks ?? NONE).filter((t) => !t.tripId).length, label: 'Sin viaje', color: IDLE, always: true }];
+  }, [trucks]);
+  const shares = useMemo(() => percents(parts.map((p) => p.value)), [parts]);
+  const amounts = d && (['PYG', 'USD'] as const).filter((c) => (d.estimatedMinor[c] ?? '0') !== '0' || c === 'PYG').map((c) => money(d.estimatedMinor[c] ?? '0', c)).join(' + ');
+  return (
+    <>
+      <header className="flex items-start justify-between gap-2"><h2 className="text-sm font-semibold text-ink-900">Camiones ahora</h2><Fold open={open} onToggle={onToggle} /></header>
+      <ul className="mt-2.5">{parts.filter((p) => p.always || p.value > 0).map((p) => {
+        const share = shares[parts.indexOf(p)]!, body = <>
+          <span className="flex items-baseline gap-1.5 text-body"><span className="text-ink-700">{p.label}</span><span className="text-meta tabular-nums text-ink-500">{int(p.value)}</span><b className="ml-auto font-semibold text-ink-900"><Num intro value={share} format={percent} /></b></span>
+          <span aria-hidden className="mt-1.5 block h-2 overflow-hidden rounded-full bg-ink-200"><i className="block h-full rounded-full transition-[width] duration-700" style={{ width: `${share}%`, background: p.color }} data-grow /></span></>;
+        const cls = '-mx-2 block w-[calc(100%+16px)] rounded-xl px-2 py-2 text-left';
+        return <li key={p.key} data-a>{p.f ? <button type="button" onClick={() => onFilter(p.f!)} className={cx(cls, 'transition-colors hover:bg-brand-50')}>{body}</button> : <div className={cls}>{body}</div>}</li>;
+      })}</ul>
+      <div className={cx(!open && 'angosto:hidden')}>
+        {!trucks && !!error ? <div className="mt-3"><ErrorState compact error={error} retry={retry} /></div> : !trucks ? <div className="mt-4"><Loading rows={4} flush /></div> : !me.can('users.view') && groups.length > 0 && (
+          <ul className="-mx-2 mt-3 max-h-[232px] overflow-y-auto">{groups.map((g) => (
+            <li key={g.id}><button type="button" onClick={() => onFilter('TODOS', g)} aria-label={`${g.name}: ${g.active} de ${g.total} en viaje. Ver sus camiones`} className="block w-full rounded-lg px-2 py-2 text-left hover:bg-tint">
+              <span className="flex items-baseline justify-between gap-3 text-body"><span className="truncate text-ink-800">{g.name}</span><span className="shrink-0 tabular-nums text-ink-500"><b className="font-semibold text-ink-900">{g.active}</b>/{g.total}</span></span>
+              <FleetDots trucks={trucks.filter((t) => t.providerId === g.id)} max={12} className="mt-1.5" />
+            </button></li>
+          ))}</ul>
+        )}
+        {!!q.error && !d && <div className="mt-3"><ErrorState compact error={q.error} retry={q.refetch} /></div>}
+        {d && <>
+          <dl data-a className="mt-4 flex justify-between gap-3 border-t border-ink-100 pt-4">{([['Km del mes', km(d.distanceM)], [d.tripsFinished === 1 ? 'Viaje' : 'Viajes', int(d.tripsFinished)]] as const).map(([label, v]) => <div key={label} className="last:text-right"><dt className="label">{label}</dt><dd className="figure mt-0.5 text-lg">{v}</dd></div>)}</dl>
+          <p data-a className="mt-3"><span className="label block">Estimado a pagar</span><span className="figure mt-0.5 block break-words text-[26px]">{amounts}</span></p>
+        </>}
+      </div>
+    </>
+  );
+}
+
+// ───────── Lista de camiones ─────────
+function Signals({ t }: { t: LiveTruck }) {
+  const g = GPS_STATE[t.gpsState], l = LINK_STATE[t.linkState];
+  const color: Record<Tone, string> = { green: 'text-ink-500', red: 'text-red-600', amber: 'text-amber-600', slate: 'text-ink-500', brand: '', violet: '' };
+  return <span className="flex shrink-0 gap-1.5">
+    <span role="img" aria-label={`GPS: ${g.label}`} title={`GPS: ${g.label}`} className={color[g.tone]}>{t.gpsState === 'OK' || t.gpsState === 'IMPRECISO' ? <Satellite size={15} /> : <SatelliteDish size={15} />}</span>
+    <span role="img" aria-label={`Internet: ${l.label}`} title={`Internet: ${l.label}`} className={color[l.tone]}>{t.linkState === 'SIN_CONEXION' ? <WifiOff size={15} /> : <Wifi size={15} />}</span>
+  </span>;
+}
+function TruckList({ trucks: list, selected, onSelect, now, oneProvider }: { oneProvider: boolean; trucks: LiveTruck[]; selected: string | null; onSelect: (id: string) => void; now: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  // Al abrir o filtrar; no al desplazarse.
+  useAppear(box, { select: 'li > button', from: { x: -16 }, during: 500, key: list.length });
+  const v = useVirtualizer({ count: list.length, getScrollElement: () => box.current, estimateSize: () => 60, overscan: 8, getItemKey: (i) => list[i]?.truckId ?? i });
+  const at = selected ? list.findIndex((t) => t.truckId === selected) : -1;
+  useEffect(() => { if (at >= 0) v.scrollToIndex(at, { align: 'auto' }); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      <div ref={box} className="min-h-0 flex-1 overflow-y-auto">
+        {!list.length ? <Empty title="Ningún camión" icon={<TruckIcon size={20} />} /> : (
+          <ul className="relative" style={{ height: v.getTotalSize() }}>
+            {v.getVirtualItems().map((it) => { const t = list[it.index]!, on = t.truckId === selected; return (
+              <li key={it.key} className="absolute inset-x-0 top-0 px-2" style={{ height: it.size, transform: `translateY(${it.start}px)` }}>
+                <button type="button" aria-pressed={on} onClick={() => onSelect(t.truckId)} className={cx('flex h-[56px] w-full items-center gap-3 rounded-xl px-2.5 text-left -outline-offset-2 transition-colors', on ? 'bg-brand-50' : 'hover:bg-tint')}>
+                  <Mark t={t} />
+                  <span className="min-w-0 flex-1"><span className="flex items-baseline justify-between gap-2"><b className="truncate text-body font-semibold text-ink-900">{t.plate}</b><span className="shrink-0 text-caption tabular-nums text-ink-500">{!t.tripId ? 'Sin viaje' : truckStatus(t) === 'DETENIDO' ? <b className="font-semibold text-amber-700">{statusText(t, now)}</b> : t.lastContact ? ago(t.lastContact, now) : <NoData />}</span></span>
+                    <span className="flex items-center justify-between gap-2"><span className="truncate text-meta text-ink-500">{t.tripId ? `${t.driverName ?? 'Sin conductor'}${oneProvider ? '' : ` · ${t.providerName}`}` : t.gpsTime ? `Posición: ${dateTime(t.gpsTime)}` : 'Sin posición'}</span>{t.tripId && <Signals t={t} />}</span></span>
+                </button>
+              </li>); })}
+          </ul>
+        )}
+      </div>
+    </>
+  );
+}
+
+// ───────── Pie del mapa ─────────
+/** Hora del último dato: discreta si todo anda, destacada si hay demora o se cortó la conexión. */
+function DataStatus({ connected, failed, lastData, updatedAt, inTrip }: { connected: boolean; failed: boolean; lastData: string | null; updatedAt: number | null; inTrip: boolean }) {
+  const now = useNow(1_000), limit = (useDashboard().data?.offlineAfterMin ?? 5) * 60_000, late = inTrip && !!lastData && now - Date.parse(lastData) > limit;
+  const problem = failed ? 'Sin conexión' : late ? 'Sin datos nuevos' : !connected && updatedAt ? 'Reconectando' : null;
+  // Si todo anda, no hace falta decirlo.
+  if (!problem) return <span role="status" />;
+  return <p className={cx('rounded-lg px-2 py-1 text-caption font-semibold tabular-nums', failed ? 'bg-red-700 text-white' : 'bg-amber-100 text-amber-900')}>
+    <span role="status">{problem}</span>{' · '}{lastData ? <span title={`Último dato: ${timeS(lastData)}`}>Último dato {ago(lastData, now)}</span> : updatedAt ? 'Sin datos de camiones' : 'Esperando datos'}</p>;
+}
+/** Guarda lo que se está viendo: el mapa lo avisa muchas veces por segundo y solo se redibuja el minimapa. */
+function Mini({ sink, trucks, selected, onPick }: { sink: RefObject<((v: MapViewState) => void) | null>; trucks: LiveTruck[]; selected: string | null; onPick: (lat: number, lon: number) => void }) {
+  const [view, setView] = useState<MapViewState | null>(null);
+  useEffect(() => { sink.current = setView; return () => { sink.current = null; }; }, [sink]);
+  return <div data-in="zoom" className="panel absolute bottom-7 left-4 z-10 h-[132px] w-[156px] overflow-hidden p-1"><MiniMap trucks={trucks} selectedTruckId={selected} view={view} onPick={onPick} className="h-full w-full" /></div>;
+}
+
+const typing = (e: KeyboardEvent) => (e.target as HTMLElement).closest?.('input,textarea,select,[contenteditable]') !== null;
+type Panel = 'proveedores' | 'camiones' | null;
+export function Control() {
+  const me = useMe(), admin = me.can('users.view');
+  const live = useLive(), now = useNow(), places = useCatalog('places').data, wide = useMedia('(min-width: 1100px)');
+  const [selected, setSelected] = useState<string | null>(null), [filter, setFilter] = useState<Filter>('TODOS'), [provider, setProvider] = useState<{ id: string; name: string } | null>(null), [found, setFound] = useState<Found | null>(null), [searching, setSearching] = useState(false), [panel, setPanel] = useState<Panel>(null), [unfolded, setUnfolded] = useState(false);
+  const map = useRef<FleetMapHandle>(null), [mapReady, setMapReady] = useState(false), framed = useRef(false), sink = useRef<((v: MapViewState) => void) | null>(null), card = useRef<HTMLDivElement>(null), listButton = useRef<HTMLDivElement>(null);
+  const saving = useSavingSizes(), trails = useTrails().data ?? NONE, trucks = useMemo(() => withSizes(live.trucks ?? NONE, saving), [live.trucks, saving]), truck = trucks.find((t) => t.truckId === selected) ?? null, tripId = truck?.tripId ?? null;
+  const track = useQuery({ queryKey: ['track', tripId], enabled: !!tripId, refetchInterval: 30_000, queryFn: ({ signal }) => api.get<Track>(`/trips/${tripId}/track`, undefined, signal) });
+  const trip = useQuery({ queryKey: ['trip', tripId], enabled: !!tripId, refetchInterval: 30_000, queryFn: ({ signal }) => api.get<TripDetail>(`/trips/${tripId}`, undefined, signal) });
+  const pref = useMapPref(), allPois = usePois(pref.pois.length > 0).data, pois = useMemo(() => allPois?.filter((p) => pref.pois.includes(p.kind)) ?? NONE, [allPois, pref.pois]);
+  const providers = useCatalog('providers', admin), rows = useMemo(() => providerRows(providers.data ?? NONE, trucks), [providers.data, trucks]);
+  // El administrador arranca con sus proveedores a la vista, si hay lugar.
+  const greeted = useRef(false);
+  useEffect(() => { if (greeted.current || !wide || !admin) return; greeted.current = true; setPanel('proveedores'); }, [wide, admin]);
+  const scoped = useMemo(() => (provider ? trucks.filter((t) => t.providerId === provider.id) : trucks), [trucks, provider]);
+  const listed = useMemo(() => scoped.filter((t) => matches(t, filter)).sort((a, b) => Number(!!b.tripId) - Number(!!a.tripId) || a.plate.localeCompare(b.plate)), [scoped, filter]);
+  // El elegido queda siempre a la vista, aunque el filtro lo deje afuera.
+  const shown = useMemo(() => (listed.length === trucks.length ? trucks : trucks.filter((t) => t.truckId === selected || listed.includes(t))), [trucks, listed, selected]);
+  const shownIds = shown.map((t) => t.truckId).join();
+  const lines = useMemo(() => { const ids = new Set(shownIds.split(',')); return pref.trails ? trails.filter((t) => ids.has(t.truckId)) : NONE; }, [trails, shownIds, pref.trails]);
+  const active = useMemo(() => places?.filter((p) => p.active) ?? NONE, [places]);
+  const padding = useMemo(() => (wide ? { top: 92, right: 372, bottom: 92, left: panel || found ? 376 : 16 } : { top: 84, right: 16, bottom: 300, left: 16 }), [wide, panel, found]);
+  const view = useRef<MapViewState | null>(null), near = useCallback(() => { const b = view.current?.bounds; return b ? { lat: (b[1] + b[3]) / 2, lon: (b[0] + b[2]) / 2 } : null; }, []);
+  const onView = useCallback((v: MapViewState) => { view.current = v; sink.current?.(v); }, []), flyTo = useCallback((lat: number, lon: number) => map.current?.flyTo(lat, lon), []);
+  const attach = useCallback((h: FleetMapHandle | null) => { map.current = h; setMapReady(!!h); }, []), loaded = !!live.trucks;
+  // Vista inicial, una sola vez: donde están los camiones. Si no hay ninguno en viaje queda todo Paraguay.
+  useEffect(() => { if (!mapReady || !loaded || framed.current) return; framed.current = true; if (!selected && trucks.some((t) => t.tripId)) map.current?.fitTrucks(); }, [mapReady, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Al cambiar de filtro el mapa va a los camiones que quedaron.
+  const filterKey = `${filter} ${provider?.id ?? ''}`, lastFilter = useRef(filterKey);
+  useEffect(() => { if (lastFilter.current === filterKey) return; lastFilter.current = filterKey; if (listed.length) map.current?.fitTrucks(); }, [filterKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const input = useRef<HTMLInputElement>(null);
+  const goTo = (f: Found) => { setFound(f); map.current?.flyTo(f.lat, f.lon, zoomFor(f.kind)); };
+  const closePanel = () => { setPanel(null); setProvider(null); listButton.current?.querySelector('button')?.focus(); };
+  useCascade(card, truck?.truckId ?? (live.trucks ? 'resumen' : ''), truck ? { x: 26 } : { y: 14 });
+  const root = useRef<HTMLDivElement>(null);
+  useIntro(root);
+  // Seguir a un camión con la cámara. Arrastrar el mapa, o elegir otro, lo corta.
+  const [follow, setFollow] = useState(false), [starting, setStarting] = useState(false), drives = me.can('trips.drive'), own = useTracker().trip?.truckId ?? null;
+  const followTruck = useCallback((id: string) => { setFound(null); setSelected(id); setFollow(true); setUnfolded(false); }, []);
+  useEffect(() => { if (!drives) return; tracker.resume(); return () => tracker.pause(); }, [drives]);
+  useEffect(() => { if (own) followTruck(own); }, [own, followTruck]);
+  // Enlaces de otras pantallas: ver un camión en vivo o abrir la salida. Se usan una vez.
+  const [params, setParams] = useSearchParams(), wanted = params.get('camion'), begin = params.get('iniciar'), point = params.get('punto');
+  // El punto de un aviso: latitud, longitud y nombre. Espera al mapa para poder volar hasta ahí.
+  useEffect(() => {
+    if (!point || !mapReady) return;
+    const [lat, lon, ...name] = point.split(','), at = { lat: Number(lat), lon: Number(lon) };
+    framed.current = true; setParams({}, { replace: true });
+    if (lat && lon && Math.abs(at.lat) <= 90 && Math.abs(at.lon) <= 180) { setSelected(null); setFollow(false); goTo({ ...at, name: name.join(',') || 'Punto del aviso', kind: 'OTRO', detail: '' }); }
+  }, [point, mapReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!wanted && !begin) return; if (wanted) followTruck(wanted); if (begin) setStarting(true); setParams({}, { replace: true }); }, [wanted, begin, followTruck, setParams]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e)) { e.preventDefault(); input.current?.focus(); }
+      if (e.key === 'Escape') { if (starting) setStarting(false); else if (found) setFound(null); else if (selected) setSelected(null); else if (provider) setProvider(null); else if (panel) closePanel(); }
+    };
+    addEventListener('keydown', key); return () => removeEventListener('keydown', key);
+  }, [panel, found, selected, provider, starting]);
+  const select = (id: string | null) => { setSelected(id); setFollow(false); if (id) setUnfolded(true); };
+  const fold = { open: wide || unfolded, onToggle: () => setUnfolded((x) => !x) };
+  return (
+    <div ref={root} className="glass h-full">
+      <h1 className="sr-only">Centro de control</h1>
+      <MapView bare ref={attach} className="absolute inset-0" trucks={shown} selectedTruckId={selected} onSelectTruck={select} places={active} trails={lines} pois={pois} onPickPoi={setFound} pin={found} follow={follow} onFollowEnd={() => setFollow(false)} padding={padding} onView={onView} track={tripId ? track.data ?? null : null} stops={tripId ? trip.data?.stops ?? NONE : NONE} />
+
+      <section data-in="right" aria-label={truck ? `Camión ${truck.plate}` : 'Resumen de camiones'} className={cx('panel absolute z-10 overflow-y-auto overflow-x-hidden p-5 ancho:right-4 ancho:top-1/2 ancho:max-h-[calc(100%-184px)] ancho:w-[340px] ancho:-translate-y-1/2 angosto:inset-x-4 angosto:bottom-[194px] angosto:max-h-[calc(100%-412px)]', panel && !found && 'angosto:hidden')}>
+        <div ref={card}>{truck ? <TruckCard t={truck} trip={trip.data} now={now} open={fold.open} fold={<Fold {...fold} />} onBack={() => setSelected(null)} />
+          : <Summary trucks={live.trucks} error={live.error} retry={live.refetch} onFilter={(f, p) => { setFilter(f); setProvider(p ?? null); setFound(null); setPanel('camiones'); }} {...fold} />}</div>
+      </section>
+
+      <div className="pointer-events-none absolute z-20 flex flex-col gap-2.5 [&>*]:pointer-events-auto ancho:bottom-[172px] ancho:left-4 ancho:top-[92px] ancho:w-[344px] angosto:inset-x-4 angosto:bottom-[88px] angosto:top-[76px]">
+        <SearchBox inputRef={input} trucks={trucks} places={active} near={near} onOpen={setSearching} onTruck={(id) => { setFound(null); select(id); }} onPlace={goTo} />
+        {!searching && <FilterChips trucks={scoped} value={filter} onChange={setFilter} provider={panel === 'proveedores' ? null : provider?.name ?? null} onClearProvider={() => setProvider(null)} />}
+        {!searching && found && <PlaceCard key={`${found.lat},${found.lon}`} found={found} trucks={trucks} onClose={() => setFound(null)} onSaved={(placeId) => setFound({ ...found, placeId })} onTruck={(id) => { setFound(null); select(id); }} />}
+        {!searching && !found && panel && <Appear as="section" from={{ x: -28 }} key={panel === 'camiones' ? panel + (provider?.id ?? '') : panel} id="camiones" aria-label={panel === 'proveedores' ? 'Proveedores' : 'Lista de camiones'} className="panel flex min-h-0 flex-col overflow-hidden">
+          {panel === 'proveedores' ? (providers.data ? <ProviderList rows={rows} trucks={trucks} openId={provider?.id ?? null} selected={selected} onClose={closePanel} onOpen={(p) => { setSelected(null); setFilter('TODOS'); setProvider(p); }} onSelect={(id) => { select(id === selected ? null : id); if (!wide) setPanel(null); }} /> : providers.error ? <ErrorState error={providers.error} retry={providers.refetch} /> : <Loading />)
+            : <>
+              <header className="flex items-center justify-between py-1.5 pl-5 pr-2"><h2 className="eyebrow">Camiones · {listed.length}</h2><IconButton label="Cerrar lista" onClick={closePanel}><X size={17} aria-hidden /></IconButton></header>
+              {live.trucks ? <TruckList oneProvider={!!provider} trucks={listed} selected={selected} onSelect={(id) => { select(id === selected ? null : id); if (!wide) setPanel(null); }} now={now} /> : live.error ? <ErrorState error={live.error} retry={live.refetch} /> : <Loading />}
+            </>}
+        </Appear>}
+      </div>
+
+      <Drive trucks={trucks} selected={truck} open={starting} onOpen={setStarting} onFollowTrip={followTruck} follow={follow} onFollow={setFollow} />
+
+      {wide && <Mini sink={sink} trucks={trucks} selected={selected} onPick={flyTo} />}
+      <div className="pointer-events-none absolute inset-x-0 bottom-7 z-40 flex justify-center gap-2 px-2 [&>*]:pointer-events-auto">
+        <div data-in="up" role="toolbar" aria-label="Mapa" className="panel flex items-center p-1.5">
+          <BarButton label="Acercar" icon={<Plus size={18} aria-hidden />} onClick={() => map.current?.zoomIn()} /><BarButton label="Alejar" icon={<Minus size={18} aria-hidden />} onClick={() => map.current?.zoomOut()} /><BarLine />
+          <span className="flex max-md:hidden"><BarButton label="Girar a la izquierda" icon={<RotateCcw size={18} aria-hidden />} onClick={() => map.current?.rotate(-30)} /><BarButton label="Girar a la derecha" icon={<RotateCw size={18} aria-hidden />} onClick={() => map.current?.rotate(30)} /></span><LayersButton /><BarLine />
+          <div ref={listButton} className="flex gap-1">{([...(admin ? [['proveedores', 'Proveedores', Building2] as const] : []), ['camiones', 'Camiones', TruckIcon] as const]).map(([id, label, Icon]) => { const on = panel === id && !found; return (
+            <button key={id} type="button" aria-expanded={on} onClick={() => { if (on) closePanel(); else { setFound(null); setProvider(null); setPanel(id); } }} className={cx('flex h-10 items-center gap-2 rounded-xl px-3.5 text-body font-semibold transition-colors', on ? 'bg-brand-50 text-brand-700' : 'text-ink-600 hover:bg-brand-50 hover:text-brand-700')}><Icon size={18} aria-hidden /><span className="max-md:sr-only">{label}</span></button>); })}</div>
+          <BarButton primary label="Inicio: ver Paraguay" icon={<House size={18} aria-hidden />} onClick={() => { setSelected(null); setFound(null); setFilter('TODOS'); setProvider(null); lastFilter.current = 'TODOS '; map.current?.home(); }} className="ml-1">Inicio</BarButton>
+        </div>
+        <div data-in="up" role="group" aria-label="Tipo de mapa" className="panel flex items-center p-1.5 max-md:hidden"><StyleButtons /></div>
+      </div>
+      <div className={cx('absolute z-10 ancho:bottom-7 ancho:right-4 angosto:left-4 angosto:top-[176px]', panel && !found && 'angosto:hidden')}><DataStatus connected={live.connected} failed={!!live.error} lastData={live.lastData} updatedAt={live.updatedAt} inTrip={trucks.some((t) => t.tripId)} /></div>
+    </div>
+  );
+}

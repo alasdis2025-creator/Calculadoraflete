@@ -1,0 +1,106 @@
+import { useLayoutEffect, useRef, type HTMLAttributes, type RefObject } from 'react';
+import gsap from 'gsap';
+import { useGSAP } from '@gsap/react';
+
+gsap.registerPlugin(useGSAP);
+gsap.defaults({ ease: 'power3.out', duration: 0.4 });
+export { gsap, useGSAP };
+
+const mq = typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+export const reduced = () => !!mq?.matches;
+
+const CLEAR = 'opacity,transform,transition';
+type From = { x?: number; y?: number; scale?: number };
+/** Entrada de lo que haya en `els`, en cascada. Solo opacidad y transform: no obliga a recalcular la página. */
+function enter(els: Element[], from: From, stagger: number, delay = 0): gsap.core.Tween {
+  // Una transición CSS del propio elemento pelearía con el movimiento.
+  gsap.set(els, { transition: 'none' });
+  return gsap.from(els, { ...from, opacity: 0, duration: 0.5, delay, stagger: { each: stagger, amount: Math.min(0.45, stagger * els.length) }, clearProps: CLEAR });
+}
+
+/**
+ * Anima lo que aparece dentro de `ref` la primera vez que se lo ve, y nunca lo que ya estaba. `during`: solo en ese rato
+ * después de montar o de cambiar `key`; sirve para listas virtualizadas, donde desplazarse también crea filas.
+ * `inside`: mueve el contenido de cada elemento, para los que ya usan su transform.
+ */
+export function useAppear(ref: RefObject<HTMLElement | null>, o: { select?: string; from?: From; each?: number; during?: number; key?: unknown; inside?: boolean } = {}) {
+  const seen = useRef(new WeakSet<Element>()), tweens = useRef<gsap.core.Tween[]>([]), since = useRef({ key: o.key, at: -1 });
+  useLayoutEffect(() => {
+    const now = performance.now();
+    if (since.current.at < 0 || since.current.key !== o.key) since.current = { key: o.key, at: now };
+    const fresh = [...(ref.current?.querySelectorAll(o.select ?? ':scope > *') ?? [])].filter((el) => !seen.current.has(el));
+    if (!fresh.length) return;
+    for (const el of fresh) seen.current.add(el);
+    if (reduced() || now - since.current.at > (o.during ?? Infinity)) return;
+    tweens.current = tweens.current.filter((t) => t.isActive());
+    const from = o.from ?? { y: 14 }, each = o.each ?? 0.045;
+    if (o.inside) fresh.slice(0, 24).forEach((el, i) => { if (el.children.length) tweens.current.push(enter([...el.children], from, 0.012, i * each)); });
+    else tweens.current.push(enter(fresh, from, each));
+  });
+  useLayoutEffect(() => () => { for (const t of tweens.current) t.revert(); tweens.current = []; seen.current = new WeakSet(); since.current.at = -1; }, []);
+}
+
+/** Cada vez que cambia `key`: lo marcado con `data-a` entra en cascada y las barras con `data-grow` se llenan. */
+export function useCascade(ref: RefObject<HTMLElement | null>, key: unknown, from: From = { y: 12 }) {
+  useGSAP(() => {
+    if (!ref.current || reduced()) return;
+    const [items, bars] = [[...ref.current.querySelectorAll('[data-a]')], ref.current.querySelectorAll('[data-grow]')];
+    if (items.length) enter(items, from, 0.05);
+    if (bars.length) gsap.from(bars, { scaleX: 0, transformOrigin: '0 50%', duration: 0.9, delay: 0.2, ease: 'expo.out', clearProps: 'transform' });
+  }, { dependencies: [key], revertOnUpdate: true });
+}
+
+/** Llegada de la pantalla del mapa: cada pieza entra desde su borde (`data-in`), una detrás de otra. */
+const SIDES: Record<string, From> = { left: { x: -36 }, right: { x: 44 }, up: { y: 44 }, down: { y: -36 }, zoom: { scale: 0.8 } };
+export function useIntro(ref: RefObject<HTMLElement | null>) {
+  useGSAP(() => {
+    if (!ref.current || reduced()) return;
+    [...ref.current.querySelectorAll<HTMLElement>('[data-in]')].forEach((el, i) => { gsap.from(el, { ...SIDES[el.dataset['in']!], autoAlpha: 0, duration: 0.8, delay: 0.1 + i * 0.07, ease: 'expo.out', clearProps: 'opacity,visibility,transform' }); });
+  }, []);
+}
+
+/** Un bloque que entra al montarse. */
+export function Appear({ as: Tag = 'div', from = { y: -8, scale: 0.97 }, origin = '50% 0', ...p }: { as?: 'div' | 'section'; from?: From; origin?: string } & HTMLAttributes<HTMLElement>) {
+  const ref = useRef<HTMLDivElement>(null);
+  useGSAP(() => { if (ref.current && !reduced()) gsap.from(ref.current, { ...from, opacity: 0, transformOrigin: origin, duration: 0.45, ease: 'expo.out', clearProps: 'opacity,transform,transformOrigin' }); }, []);
+  return <Tag ref={ref} {...p} />;
+}
+
+/** Marca que se desliza hasta la opción elegida (`aria-pressed`). `line`: solo a lo ancho, para un subrayado. */
+export function useMarker(box: RefObject<HTMLElement | null>, mark: RefObject<HTMLElement | null>, value: unknown, line = false) {
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    const move = (animate: boolean) => {
+      const on = box.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (!mark.current) return;
+      if (!on) { gsap.set(mark.current, { autoAlpha: 0 }); return; }
+      const to = { x: on.offsetLeft, width: on.offsetWidth, ...(line ? {} : { y: on.offsetTop, height: on.offsetHeight }), autoAlpha: 1, overwrite: true };
+      if (animate && placed.current && !reduced()) gsap.to(mark.current, { ...to, duration: 0.45, ease: 'back.out(1.2)' }); else gsap.set(mark.current, to);
+      placed.current = true;
+    };
+    move(true);
+    // Observar ya avisa una vez: ese primer aviso no tiene que cortar el deslizamiento.
+    let first = true;
+    const ro = new ResizeObserver(() => { if (first) first = false; else move(false); });
+    // El ancho de cada opción cambia con su cantidad.
+    if (box.current) for (const el of [box.current, ...box.current.querySelectorAll('button')]) ro.observe(el);
+    return () => ro.disconnect();
+  }, [value, box, mark, line]);
+}
+
+/** Cifra que pasa del valor anterior al nuevo. La primera vez aparece directa, salvo con `intro`: ahí cuenta desde cero. */
+export function Num({ value, format, className, intro }: { intro?: boolean; value: number | null | undefined; format: (v: number | null | undefined) => string; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null), prev = useRef<number | null>(null), tween = useRef<gsap.core.Tween | null>(null);
+  useGSAP(() => {
+    const el = ref.current;
+    if (!el) return;
+    const from = prev.current ?? (intro ? 0 : null), to = value ?? null;
+    tween.current?.kill();
+    if (from === null || to === null || from === to || reduced()) { prev.current = to; el.textContent = format(to); return; }
+    const o = { v: from };
+    el.textContent = format(from);
+    tween.current = gsap.to(o, { v: to, duration: prev.current === null || from === 0 ? 1.1 : 0.6, ease: 'power3.out', onUpdate: () => { el.textContent = format(Math.round(o.v)); }, onComplete: () => { el.textContent = format(to); } });
+    prev.current = to;
+  }, { dependencies: [value, format] });
+  return <span ref={ref} className={`tabular-nums ${className ?? ''}`} />;
+}

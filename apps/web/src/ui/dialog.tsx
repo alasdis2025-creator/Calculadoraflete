@@ -1,0 +1,68 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowRight, X } from 'lucide-react';
+import { Button, cx, ErrorState, Field, IconButton, NoData, Textarea } from './kit.tsx';
+import { NO_DATA } from '../lib/format.ts';
+import { gsap, reduced, useGSAP } from './motion.tsx';
+
+const WIDTH = { sm: 'w-[440px]', md: 'w-[620px]', lg: 'w-[920px]', xl: 'w-[1220px]' };
+/** <dialog> nativo: el navegador encierra el foco, cierra con Escape y devuelve el foco al salir. */
+export function Dialog({ title, onClose, children, size = 'sm', busy = false, banner }: { /** Encabezado lleno, con esto debajo del título. */ banner?: ReactNode; title: string; onClose: () => void; children: ReactNode; size?: keyof typeof WIDTH; busy?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null), box = useRef<HTMLDivElement>(null), id = useId();
+  useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); return () => d?.close(); }, []);
+  useGSAP(() => { if (box.current && !reduced()) gsap.from(box.current, { y: 26, scale: 0.95, opacity: 0, duration: 0.5, ease: 'expo.out', clearProps: 'opacity,transform' }); }, []);
+  return (
+    <dialog ref={ref} aria-labelledby={id} className={cx('modal', WIDTH[size])} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); if (!busy) onClose(); }}
+      // Un segundo Escape seguido lo cierra el navegador sin preguntar: se acompaña, o se reabre si hay un envío en curso.
+      onClose={() => { const d = ref.current; if (!d || d.open) return; if (busy) d.showModal(); else onClose(); }}>
+      <div ref={box} className="flex max-h-[calc(100dvh-32px)] flex-col rounded-2xl bg-white shadow-e3">
+        {banner ? <header className="relative shrink-0 rounded-t-2xl bg-linear-to-r from-brand-700 to-brand-500 px-6 py-5 text-white max-md:px-5 max-md:py-4"><h2 id={id} className="pr-12 text-[26px] font-light leading-none tracking-[-.01em]">{title}</h2>{banner}<IconButton label="Cerrar" onClick={onClose} disabled={busy} className="!absolute right-4 top-3.5 !text-white hover:!bg-white/15"><X size={18} aria-hidden /></IconButton></header>
+        : <header className="flex items-center justify-between gap-3 px-6 pb-1 pt-5"><h2 id={id} className="title text-xl">{title}</h2><IconButton label="Cerrar" onClick={onClose} disabled={busy} className="-mr-2"><X size={18} aria-hidden /></IconButton></header>}
+        {children}
+      </div>
+    </dialog>
+  );
+}
+export const DialogBody = ({ children }: { children: ReactNode }) => <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-6 py-3">{children}</div>;
+export const DialogActions = ({ children }: { children: ReactNode }) => <footer className="flex flex-wrap justify-end gap-2 px-6 pb-5 pt-3">{children}</footer>;
+
+/** Formulario en un diálogo: maneja envío, espera y error. `onSubmit` devuelve false si hay algo que corregir. */
+export function FormDialog({ title, submit, size, onClose, onSubmit, children, danger, disabled }: { title: string; submit: string; size?: 'sm' | 'md' | 'lg'; onClose: () => void; onSubmit: () => Promise<void | false>; children: ReactNode; danger?: boolean; disabled?: boolean }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>(null);
+  const run = async (e: FormEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    if (busy || disabled) return;
+    setBusy(true); setError(null);
+    try { if ((await onSubmit()) !== false) { onClose(); return; } } catch (x) { setError(x); }
+    setBusy(false);
+  };
+  return (
+    <Dialog title={title} onClose={onClose} busy={busy} {...(size ? { size } : {})}>
+      <form noValidate onSubmit={(e) => { void run(e); }} className="flex min-h-0 flex-1 flex-col">
+        <DialogBody>{children}{error !== null && <ErrorState compact error={error} />}</DialogBody>
+        <DialogActions><Button onClick={onClose} disabled={busy}>Cancelar</Button><Button type="submit" kind={danger ? 'danger' : 'primary'} busy={busy} disabled={disabled}>{submit}</Button></DialogActions>
+      </form>
+    </Dialog>
+  );
+}
+
+const show = (v: string) => (v === NO_DATA ? <NoData /> : v);
+export interface Change { label: string; from?: string; to: string; strong?: boolean }
+export function Changes({ items }: { items: Change[] }) {
+  return <dl className="divide-y divide-ink-100 border-y border-ink-100">{items.map((c) => (
+    <div key={c.label} className="flex items-baseline justify-between gap-4 py-2.5"><dt className="text-meta text-ink-500">{c.label}</dt>
+      <dd className={cx('flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 text-right tabular-nums', c.strong ? 'text-2xl font-light tracking-tight text-ink-900' : 'text-body font-semibold text-ink-900')}>{c.from !== undefined && <><span className="font-normal text-ink-500">{show(c.from)}</span><ArrowRight size={13} aria-label="pasa a" className="text-ink-500" /></>}{show(c.to)}</dd></div>
+  ))}</dl>;
+}
+/** Confirmación de una acción con consecuencias: siempre dice qué cambia. */
+export function Confirm({ title, submit, changes, children, reason, danger, disabled, onConfirm, onClose }: {
+  title: string; submit: string; changes: Change[]; children?: ReactNode; reason?: { label: string; min: number }; danger?: boolean; disabled?: boolean; onConfirm: (reason: string) => Promise<unknown>; onClose: () => void;
+}) {
+  const [text, setText] = useState(''), [tried, setTried] = useState(false);
+  const short = !!reason && text.trim().length < reason.min;
+  return (
+    <FormDialog title={title} submit={submit} onClose={onClose} danger={danger ?? false} disabled={disabled ?? false} onSubmit={async () => { setTried(true); if (short) return false; await onConfirm(text.trim()); }}>
+      <Changes items={changes} />{children}
+      {reason && <Field label={reason.label} required error={tried && short ? `Mínimo ${reason.min} letras.` : null}><Textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} /></Field>}
+    </FormDialog>
+  );
+}

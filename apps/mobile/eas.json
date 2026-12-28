@@ -1,0 +1,18 @@
+{
+  "cli": { "appVersionSource": "local", "requireCommit": false },
+  "build": {
+    "base": { "node": "24.14.0" },
+    "development": {
+      "extends": "base",
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": { "buildType": "apk" }
+    },
+    "interno": {
+      "extends": "base",
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": { "EXPO_PUBLIC_API_URL": "https://REEMPLAZAR-POR-EL-SERVIDOR" }
+    }
+  }
+}
