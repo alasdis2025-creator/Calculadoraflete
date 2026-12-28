@@ -11,11 +11,11 @@ const { VALHALLA_URL, OSRM_URL } = process.env;
 const routing = createRoutingProvider(VALHALLA_URL ? { engine: 'VALHALLA', baseUrl: VALHALLA_URL } : OSRM_URL ? { engine: 'OSRM', baseUrl: OSRM_URL } : null);
 const db = DATABASE_URL ? await openPg(DATABASE_URL) : await openPglite(process.env.DATA_DIR ?? '.data/pg');
 const applied = await migrate(db);
-const { app, ctx, processDirty, evaluateAlerts } = await buildApp({ db, gatewayKey: GATEWAY_KEY || null, routing, logger: true });
+const { app, ctx, push, processDirty, evaluateAlerts } = await buildApp({ db, gatewayKey: GATEWAY_KEY || null, routing, logger: true });
 if (applied.length) app.log.info({ applied }, 'migraciones aplicadas');
 
 /** Repite sin solaparse: la próxima vuelta empieza cuando terminó la anterior. */
 const loop = (name: string, ms: number, fn: () => Promise<unknown>) => { let t: NodeJS.Timeout, off = false; const go = async () => { try { await fn(); } catch (e) { app.log.error(e, name); } if (!off) t = setTimeout(go, ms); }; t = setTimeout(go, ms); return () => { off = true; clearTimeout(t); }; };
-const stops = [loop('procesar', 2_000, processDirty), loop('alertas', 60_000, evaluateAlerts), loop('retención', 6 * 3600_000, () => purgeOldPoints(ctx))];
+const stops = [loop('procesar', 2_000, processDirty), loop('alertas', 60_000, evaluateAlerts), loop('notificaciones', 5_000, push.dispatch), loop('limpieza', 3600_000, push.clean), loop('retención', 6 * 3600_000, () => purgeOldPoints(ctx))];
 await app.listen({ port: Number(PORT), host: HOST });
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, async () => { stops.forEach((f) => f()); await app.close(); await db.close(); process.exit(0); });

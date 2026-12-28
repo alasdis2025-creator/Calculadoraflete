@@ -15,15 +15,15 @@ export function toast(text: string) {
 }
 
 /** Aviso de algo que pasó en la flota: sale arriba y al tocarlo lleva al lugar. */
-export interface Notice { id: string; icon: ReactNode; title: string; text: string; urgent?: boolean; go: () => void }
+export interface Notice { id: string; icon: ReactNode; title: string; text: string; urgent?: boolean; /** No se va sola. */ stay?: boolean; onClose?: () => void; go: () => void }
 let notices: Notice[] = [];
 export const dismiss = (id: string) => { if (!notices.some((n) => n.id === id)) return; notices = notices.filter((n) => n.id !== id); emit(); };
 /** Los urgentes esperan a que alguien los toque. Del resto quedan los tres últimos. */
 export function notify(n: Notice) {
-  const all = [...notices.filter((x) => x.id !== n.id), n], calm = all.filter((x) => !x.urgent).slice(-3);
-  notices = all.filter((x) => x.urgent || calm.includes(x));
+  const all = [...notices.filter((x) => x.id !== n.id), n], calm = all.filter((x) => !x.urgent && !x.stay).slice(-3);
+  notices = all.filter((x) => x.urgent || x.stay || calm.includes(x));
   emit();
-  if (!n.urgent) setTimeout(() => dismiss(n.id), 7_000);
+  if (!n.urgent && !n.stay) setTimeout(() => dismiss(n.id), 7_000);
 }
 export const clearNotices = () => { if (notices.length) { notices = []; emit(); } };
 
@@ -36,7 +36,7 @@ export function Toasts() {
       {news.map((n) => (
         <div key={n.id} className={cx('pointer-events-auto flex w-full max-w-[360px] items-center rounded-2xl text-white shadow-e3', n.urgent ? 'bg-red-600' : 'bg-brand-900')}>
           <button type="button" onClick={() => { dismiss(n.id); n.go(); }} className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl py-2.5 pl-3 text-left"><span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15">{n.icon}</span><span className="min-w-0"><b className="block truncate text-body font-semibold">{n.title}</b><span className="block truncate text-meta text-white/80">{n.text}</span></span></button>
-          <button type="button" aria-label="Cerrar aviso" onClick={() => dismiss(n.id)} className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-white/70 hover:text-white"><X size={16} aria-hidden /></button>
+          <button type="button" aria-label="Cerrar aviso" onClick={() => { dismiss(n.id); n.onClose?.(); }} className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-white/70 hover:text-white"><X size={16} aria-hidden /></button>
         </div>
       ))}
     </div>

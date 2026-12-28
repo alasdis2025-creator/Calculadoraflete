@@ -1,9 +1,11 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-import { Link, NavLink, useLocation } from 'react-router';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Bell, FileText, LogOut, Map as MapIcon, ScrollText, Settings, Truck } from 'lucide-react';
 import { Chat, ChatButton } from '../chat/Chat.tsx';
 import { useNotices } from '../chat/useNotices.tsx';
-import { useOutboxRunner } from '../lib/chat.ts';
+import { openChat, useOutboxRunner } from '../lib/chat.ts';
+import { leavePush, usePushSync } from '../lib/push.ts';
+import { PushSettings } from './PushSettings.tsx';
 import { initials } from '../lib/format.ts';
 import { ROLE } from '../lib/labels.ts';
 import { useMapPref } from '../lib/mapview.ts';
@@ -52,7 +54,7 @@ function UserMenu() {
   const me = useMe();
   return (
     <Popover label="Tu cuenta" align="right" className="w-60 p-4" button={({ props }) => <button type="button" {...props} aria-label={`Tu cuenta: ${me.fullName}`} title={me.fullName} className="panel grid h-10 w-10 place-items-center rounded-full max-[480px]:h-9 max-[480px]:w-9 text-meta font-semibold text-brand-700 hover:bg-brand-50">{initials(me.fullName)}</button>}>
-      {() => <><p className="break-words text-sm font-semibold text-ink-900">{me.fullName}</p><p className="mb-3 text-meta text-ink-500">{ROLE[me.role]}</p><Button className="w-full" icon={<LogOut size={15} aria-hidden />} onClick={() => { void logout(); }}>Salir</Button></>}
+      {() => <><p className="break-words text-sm font-semibold text-ink-900">{me.fullName}</p><p className="mb-3 text-meta text-ink-500">{ROLE[me.role]}</p><PushSettings /><Button className="w-full" icon={<LogOut size={15} aria-hidden />} onClick={() => { void leavePush().then(logout); }}>Salir</Button></>}
     </Popover>
   );
 }
@@ -60,6 +62,10 @@ function UserMenu() {
 export function Shell({ children }: { children: ReactNode }) {
   const onMap = useLocation().pathname === '/', { dark } = useMapPref(), head = useRef<HTMLElement>(null);
   useIntro(head); useOutboxRunner(); useNotices();
+  const navigate = useNavigate(), [params, setParams] = useSearchParams(), chat = params.get('chat');
+  usePushSync(useCallback((url: string) => { void navigate(url); }, [navigate]));
+  // Enlace de una notificación: abre la conversación una sola vez.
+  useEffect(() => { if (!chat) return; openChat(chat); /* La dirección de ahora: el mapa pudo sacar lo suyo recién. */ const now = new URLSearchParams(location.search); now.delete('chat'); setParams(now, { replace: true }); }, [chat, setParams]);
   return (
     <div className={cx('relative h-dvh overflow-hidden', onMap && dark && 'noche')}>
       <a href="#contenido" className="sr-only z-50 rounded-xl bg-white px-3 py-2 font-semibold focus:not-sr-only focus:absolute focus:left-3 focus:top-3">Ir al contenido</a>

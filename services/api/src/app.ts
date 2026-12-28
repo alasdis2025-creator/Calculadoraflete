@@ -22,6 +22,8 @@ import * as S from './settlements.ts';
 import { liveTrails } from './trails.ts';
 import * as F from './field.ts';
 import * as M from './messages.ts';
+import { createPush, Endpoint, Subscription } from './push.ts';
+import type { PushSend } from './push.ts';
 import { GEO_FILE, geoLoader } from './geo.ts';
 import { handleSync } from './sync.ts';
 import { ingestTraccar } from './telematics.ts';
@@ -31,7 +33,7 @@ declare module 'fastify' {
   interface FastifyRequest { me: Me }
   interface FastifyContextConfig { roles?: string[]; public?: boolean }
 }
-export interface AppOptions { db: Db; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; }
+export interface AppOptions { db: Db; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; }
 
 export async function buildApp(o: AppOptions) {
   // Un recorrido de 500 puntos pesa ~200 KB. Detrás de un proxy, la IP real llega por X-Forwarded-For solo desde la propia máquina.
@@ -49,6 +51,7 @@ export async function buildApp(o: AppOptions) {
   };
   const emitTruck = (id: string) => { if (!panels.size) return; moved.add(id); timer ??= setTimeout(publish, 250); };
   const ctx: Ctx = { db: o.db, now: o.now ?? (() => new Date()), routing: o.routing ?? unconfiguredProvider, gatewayKey: o.gatewayKey ?? null, emitTruck };
+  const push = createPush(ctx, { send: o.pushSend, onError: (e) => app.log.error(e, 'notificación'), ...(o.pushSend ? { retryMs: 1 } : {}) });
   app.addHook('onClose', async () => { if (timer) clearTimeout(timer); });
   await app.register(helmet);
   await app.register(rateLimit, { global: false });
@@ -224,8 +227,13 @@ export async function buildApp(o: AppOptions) {
     r.get('/activity', roles(AO), async (rq) => M.listActivity(ctx, M.ActivityQuery.parse(rq.query)));
     r.get('/chats', roles(AOP), async (rq) => M.listChats(ctx, rq.me));
     r.get('/chats/:id/messages', roles(AOP), async (rq) => M.listMessages(ctx, rq.me, id(rq.params), M.ThreadQuery.parse(rq.query)));
-    r.post('/chats/:id/messages', { config: { roles: AOP, rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (rq, rp) => { const out = await M.sendMessage(ctx, rq.me, id(rq.params), M.MessageBody.parse(rq.body)); rp.code(201); return out; });
+    r.post('/chats/:id/messages', { config: { roles: AOP, rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (rq, rp) => { const out = await M.sendMessage(ctx, rq.me, id(rq.params), M.MessageBody.parse(rq.body)); push.dispatch().catch((e) => app.log.error(e)); rp.code(201); return out; });
     r.post('/chats/:id/read', roles(AOP), async (rq) => M.markRead(ctx, rq.me, id(rq.params), z.object({ seq: z.int().min(0) }).parse(rq.body).seq));
+    // ── Notificaciones al teléfono
+    const slow = { config: { roles: AOP, rateLimit: { max: 30, timeWindow: '1 minute' } } };
+    r.get('/push/key', roles(AOP), async () => ({ publicKey: await push.publicKey() }));
+    r.post('/push/subscribe', slow, async (rq) => push.subscribe(rq.me, rq.headers.authorization!, Subscription.parse(rq.body)));
+    r.post('/push/unsubscribe', slow, async (rq) => push.unsubscribe(rq.me, Endpoint.parse(rq.body).endpoint));
     r.post('/alerts/:id/resolve', roles(AO), async (rq) => {
       const b = z.object({ resolution: z.string().trim().min(3).max(1000) }).parse(rq.body);
       const [x] = await ctx.db.query('update alerts set resolved_at = $2, resolved_by = $3, resolution = $4 where id = $1 and resolved_at is null returning id', [id(rq.params), ctx.now(), rq.me.id, b.resolution]);
@@ -258,7 +266,7 @@ export async function buildApp(o: AppOptions) {
       return ingestTraccar(ctx, rq.body);
     });
   }, { prefix: '/v1' });
-  return { app, ctx, processDirty: () => processDirty(ctx), evaluateAlerts: () => evaluateAlerts(ctx) };
+  return { app, ctx, push, processDirty: () => processDirty(ctx), evaluateAlerts: () => evaluateAlerts(ctx) };
 }
 
 async function dashboard(ctx: Ctx) {

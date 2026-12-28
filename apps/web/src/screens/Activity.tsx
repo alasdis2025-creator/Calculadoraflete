@@ -49,7 +49,8 @@ export function Activity({ f }: { f: Filters }) {
     </div>
   </>;
 }
-const action = 'grid h-9 w-9 place-items-center rounded-xl text-ink-500 transition-colors hover:bg-brand-50 hover:text-brand-700';
+/** Botón redondo que se llena de azul al pasar. El ícono crece un poco. */
+export const action = 'group/a grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-brand-700 shadow-e1 ring-1 ring-inset ring-ink-200/70 transition duration-200 hover:-translate-y-0.5 hover:bg-brand-600 hover:text-white hover:shadow-pill hover:ring-brand-600 focus-visible:bg-brand-600 focus-visible:text-white active:translate-y-0 active:scale-90 motion-reduce:transition-none motion-reduce:hover:translate-y-0 [&>svg]:transition-transform [&>svg]:duration-200 hover:[&>svg]:scale-110';
 function Row({ a, now }: { a: ActivityRow; now: number }) {
   const s = tell(a, now), Icon = a.kind === 'REPORTE' ? REPORT_ICON[a.sub as ReportKind] : ICON[a.kind], link = mapLink(a, s.title);
   return (
@@ -62,10 +63,11 @@ function Row({ a, now }: { a: ActivityRow; now: number }) {
         <p className="truncate text-meta text-ink-500">{[a.driverName, a.providerName].filter(Boolean).join(' · ')}</p>
       </div>
       {a.kind === 'REPORTE' && a.resolvedAt && <Check size={16} role="img" aria-label="Resuelto" className="shrink-0 text-emerald-600" />}
-      <div className="flex shrink-0 justify-end md:w-[108px]">
-        {link && <Link to={link} aria-label="Ver en el mapa" title="Ver en el mapa" className={action}><MapPin size={17} aria-hidden /></Link>}
-        {a.providerId && <button type="button" aria-label="Escribir al proveedor" title="Mensaje" onClick={() => openChat(a.providerId)} className={cx(action, a.kind !== 'REPORTE' && 'max-md:hidden')}><MessageCircle size={17} aria-hidden /></button>}
-        {a.tripId && <Link to={`/viajes/${a.tripId}`} aria-label="Ver viaje" title="Ver viaje" className={cx(action, 'max-md:hidden')}><Route size={17} aria-hidden /></Link>}
+      {/* Cada botón tiene su lugar fijo: quedan en columna aunque falte alguno. */}
+      <div className="flex shrink-0 gap-2 md:grid md:grid-cols-[36px_36px_36px]">
+        {link && <Link to={link} aria-label="Ver en el mapa" data-tip={a.lat !== null ? 'Ver dónde fue' : 'Ver en el mapa'} className={cx(action, 'md:col-start-1')}><MapPin size={17} aria-hidden /></Link>}
+        {a.providerId && <button type="button" aria-label="Escribir al proveedor" data-tip={`Escribir a ${a.providerName ?? 'el proveedor'}`} onClick={() => openChat(a.providerId)} className={cx(action, 'md:col-start-2', a.kind !== 'REPORTE' && 'max-md:hidden')}><MessageCircle size={17} aria-hidden /></button>}
+        {a.tripId && <Link to={`/viajes/${a.tripId}`} aria-label="Ver viaje" data-tip="Ver el viaje" className={cx(action, 'max-md:hidden md:col-start-3')}><Route size={17} aria-hidden /></Link>}
       </div>
     </li>
   );

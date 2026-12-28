@@ -16,7 +16,7 @@ import type { LatLon } from './geo.ts';
 import { addTruckIcons } from './icons.ts';
 import { LAYER, ONLY_ICONS, ONLY_MODELS, SOURCE, TRAIL, FLOW_OPACITY, drawnUntil, flowLight, glowOpacity, FLOW_PX, HALO, lineWidthAt, overlayLayers, overlaySources } from './overlay.ts';
 import type { SourceId } from './overlay.ts';
-import { addBaseIcons, poiFeatures } from './pois.ts';
+import { addBaseIcons, poiFeatures, showPoiArt } from './pois.ts';
 import { BUILDINGS_3D, FIRST_PLACE_LABEL, STYLE_URL, fleetStyle, plainStyle, resolveStyle, usesOwnServer } from './styles.ts';
 import { MODEL_DOT_PX, MODEL_STEM_PX, fitPadding, layoutTags } from './tag-layout.ts';
 import type { TagPlacement } from './tag-layout.ts';
@@ -47,9 +47,10 @@ const CALM = { frameMs: 30, slowMs: 24, forMs: 15_000 };
 const LABEL_MS = { min: 100, max: 1000 };
 const labelMs = (mpp: number) => Math.min(LABEL_MS.max, Math.max(LABEL_MS.min, (mpp / 25) * 1000));
 const VIEW_MS = 100;
-/** Cada paso de los destellos que avanzan por el recorrido. */
 /** Cada cuánto avanza la luz del recorrido: 30 por segundo se ve continuo y deja aire a los camiones. */
 const FLOW_MS = 32;
+/** Recorridos: van debajo de los lugares y de los nombres. */
+const UNDER_POIS: ReadonlySet<string> = new Set([SOURCE.trails, SOURCE.light, SOURCE.track, SOURCE.progress]);
 const PITCH_3D = 55;
 const NO_PADDING: MapPadding = { top: 0, right: 0, bottom: 0, left: 0 };
 const EMPTY = collection<never, never>([]);
@@ -217,7 +218,7 @@ export class FleetMapEngine implements FleetMapHandle {
     }
     if (next.follow && (!prev.follow || next.selectedTruckId !== prev.selectedTruckId)) this.#closeIn(); else if (next.follow && next.trucks !== prev.trucks) this.#chase();
     if (next.trucks !== prev.trucks) this.#drawFlow();
-    if (next.pois !== prev.pois) { this.#set(SOURCE.pois, () => poiFeatures(next.pois ?? [])); this.#fadePois(); }
+    if (next.pois !== prev.pois) { this.#set(SOURCE.pois, () => poiFeatures(next.pois ?? [])); void this.#solidPois(); this.#fadePois(); }
     if (next.pin?.lat !== prev.pin?.lat || next.pin?.lon !== prev.pin?.lon) this.#drawPin();
     if (next.places !== prev.places) this.#set(SOURCE.places, () => placeFeatures(next.places));
     if (next.stops !== prev.stops) { this.#popup.remove(); this.#set(SOURCE.stops, () => stopFeatures(next.stops)); }
@@ -352,8 +353,9 @@ export class FleetMapEngine implements FleetMapHandle {
     for (const [id, source] of Object.entries(overlaySources())) if (!map.getSource(id)) map.addSource(id, source);
     for (const layer of overlayLayers(this.#night)) {
       if (map.getLayer(layer.id)) continue;
-      // Los puntos útiles van debajo de los nombres: si no entran los dos, gana la ciudad.
-      map.addLayer(layer, layer.id === LAYER.poi && map.getLayer(FIRST_PLACE_LABEL) ? FIRST_PLACE_LABEL : undefined);
+      // Los puntos útiles van debajo de los nombres: si no entran los dos, gana la ciudad. Los recorridos, debajo de los puntos.
+      const under = layer.id === LAYER.poi ? FIRST_PLACE_LABEL : layer.type === 'line' && UNDER_POIS.has(layer.source as string) ? LAYER.poi : null;
+      map.addLayer(layer, under && map.getLayer(under) ? under : undefined);
     }
     if (map.getLayer(BUILDINGS_3D)) map.setLayoutProperty(BUILDINGS_3D, 'visibility', this.#props.threeD ? 'visible' : 'none');
     this.#ready = true;
@@ -362,6 +364,7 @@ export class FleetMapEngine implements FleetMapHandle {
     this.#drawTrails();
     this.#flowKey = '';
     this.#set(SOURCE.pois, () => poiFeatures(this.#props.pois ?? []));
+    void this.#solidPois();
     this.#set(SOURCE.places, () => placeFeatures(this.#props.places));
     this.#set(SOURCE.stops, () => stopFeatures(this.#props.stops));
     this.#drawTrack();
@@ -574,12 +577,26 @@ export class FleetMapEngine implements FleetMapHandle {
     return this.#night ? TRAIL.night : TRAIL.color;
   }
 
-  /** Los puntos de una capa recién prendida aparecen de a poco. */
+  /** Los lugares en 3D se dibujan recién cuando se prende una capa. Sin ellos quedan los planos. */
+  async #solidPois(): Promise<void> {
+    if (!this.#props.pois?.length) return;
+    const night = this.#night;
+    try {
+      const { poiArt } = await import('./poi-art.ts');
+      if (this.#ready && night === this.#night && !this.#abort.signal.aborted) showPoiArt(this.#map, LAYER.poi, poiArt(night));
+    } catch (error) { console.error('[lugares 3D]', error); }
+  }
+
+  /** Los puntos de una capa recién prendida bajan hasta su lugar. */
   #fadePois(): void {
     if (this.#reducedMotion.matches || !this.#ready) return;
     this.#poiFade?.kill();
     const o = { k: 0 };
-    this.#poiFade = gsap.to(o, { k: 1, duration: 0.7, ease: 'power2.out', onUpdate: () => { if (this.#ready) this.#map.setPaintProperty(LAYER.poi, 'icon-opacity', ['interpolate', ['linear'], ['zoom'], 8, 0, 8.6, o.k]); } });
+    this.#poiFade = gsap.to(o, { k: 1, duration: 0.95, ease: 'bounce.out', onUpdate: () => {
+      if (!this.#ready) return;
+      this.#map.setPaintProperty(LAYER.poi, 'icon-opacity', ['interpolate', ['linear'], ['zoom'], 8, 0, 8.6, Math.min(1, o.k * 1.6)]);
+      this.#map.setPaintProperty(LAYER.poi, 'icon-translate', [0, -22 * (1 - o.k)]);
+    } });
   }
 
   #drawPin(): void {

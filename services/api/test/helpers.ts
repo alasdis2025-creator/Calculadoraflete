@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { hashPassword } from '../src/auth.ts';
 import { buildApp } from '../src/app.ts';
+import type { AppOptions } from '../src/app.ts';
 import { migrate, openPglite } from '../src/db.ts';
 import type { GpsPoint, SyncBatch } from '@alas/core/types';
 
 export const PASS = 'clave-de-prueba-1';
-export async function setup(gatewayKey: string | null = null) {
+export async function setup(gatewayKey: string | null = null, over: Partial<AppOptions> = {}) {
   const db = await openPglite(); await migrate(db);
   const clock = { t: Date.parse('2026-06-10T12:00:00Z') };
-  const built = await buildApp({ db, now: () => new Date(clock.t), gatewayKey, loginLimit: 1000 });
+  const built = await buildApp({ db, now: () => new Date(clock.t), gatewayKey, loginLimit: 1000, ...over });
   const hash = await hashPassword(PASS), users: Record<string, string> = {}, tokens: Record<string, string> = {};
   for (const [u, role] of [['admin', 'ADMIN'], ['admin2', 'ADMIN'], ['oper', 'OPERADOR'], ['fin', 'FINANZAS'], ['chofer', 'CONDUCTOR'], ['chofer2', 'CONDUCTOR']])
     users[u!] = (await db.query('insert into users(username, full_name, role, password_hash) values ($1,$1,$2,$3) returning id', [u, role, hash]))[0]!.id;

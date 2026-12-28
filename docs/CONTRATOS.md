@@ -98,6 +98,8 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | GET `/chats/:providerId/messages` `?limit&before` | A O Proveedor | `{ items, nextCursor, seenSeq }`, del más viejo al más nuevo. `seenSeq`: hasta dónde leyó el otro lado |
 | POST `/chats/:providerId/messages` `{id,kind,body,tripId?,lat?,lon?,sentAt?}` | A O Proveedor | idempotente por `id`. `ACCIDENTE`, `AVERIA`, `DEMORA` y `OTRO` los manda solo el proveedor y abren una alerta `REPORTE` |
 | POST `/chats/:providerId/read` `{seq}` | A O Proveedor | leído hasta ese mensaje, por usuario |
+| GET `/push/key` | A O Proveedor | clave pública para suscribir el navegador |
+| POST `/push/subscribe` `{endpoint,keys:{p256dh,auth},trips?}` · POST `/push/unsubscribe` `{endpoint}` | A O Proveedor | solo servicios de Google, Mozilla, Apple y Microsoft. `trips: false` = solo mensajes y avisos. Se corta al salir de la sesión |
 | GET `/settings`, PUT `/settings/:key` | leer A O · escribir A | claves `tracking`, `validation`, `alerts`, `map`, `retention` |
 | GET `/audit` | A | |
 | POST `/telematics/traccar` | clave de gateway `X-Gateway-Key` | rastreadores dedicados vía Traccar |

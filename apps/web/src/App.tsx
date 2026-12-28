@@ -8,6 +8,7 @@ import type { Me } from './lib/types.ts';
 import { Login } from './screens/Login.tsx';
 import { Shell } from './shell/Shell.tsx';
 import { Button, Empty, Loading } from './ui/kit.tsx';
+import { Tips } from './ui/Tips.tsx';
 import { Toasts } from './ui/toast.tsx';
 
 /** La sección se llamaba Liquidaciones: los enlaces guardados siguen andando. */
@@ -93,7 +94,7 @@ export function App() {
   if (!session) return <Login />;
   return (
     <QueryClientProvider client={clientFor(session.user)} key={session.user.id}>
-      <MeProvider user={session.user}><BrowserRouter><Screens /></BrowserRouter><Toasts /></MeProvider>
+      <MeProvider user={session.user}><BrowserRouter><Screens /></BrowserRouter><Toasts /><Tips /></MeProvider>
     </QueryClientProvider>
   );
 }

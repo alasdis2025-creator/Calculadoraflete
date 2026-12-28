@@ -14,7 +14,7 @@ await rm('.data/demo', { recursive: true, force: true }); await mkdir('.data', {
 const db = await openPglite('.data/demo'); await migrate(db);
 let clock: number | null = null;
 const t00 = performance.now(), mark = (s: string) => console.log(`${((performance.now() - t00) / 1000).toFixed(1)}s ${s}`);
-const { app, processDirty, evaluateAlerts } = await buildApp({ db, now: () => new Date(clock ?? Date.now()), loginLimit: 1000 });
+const { app, push, processDirty, evaluateAlerts } = await buildApp({ db, now: () => new Date(clock ?? Date.now()), loginLimit: 1000 });
 const hash = await hashPassword(DEMO_PASSWORD), tok: Record<string, string> = {}, uid: Record<string, string> = {};
 const user = async (u: string, name: string, role: string) => { uid[u] = (await db.query('insert into users(username, full_name, role, password_hash) values ($1,$2,$3,$4) returning id', [u, name, role, hash]))[0]!.id; };
 const call = async (as: string, method: any, url: string, payload?: any) => {
@@ -108,6 +108,6 @@ console.log(`DEMO lista en http://127.0.0.1:${process.env.PORT ?? 4100} · usuar
 let busy = false;
 const timer = setInterval(async () => {
   if (busy) return; busy = true;
-  try { for (const r of running) { const due = r.rest.filter((p) => Date.parse(p.deviceTime) <= Date.now()); if (due.length) { await call(r.u.user, 'POST', '/sync', B({ points: due })); r.rest = r.rest.slice(due.length); } } await processDirty(); } catch (e) { console.error(e); } finally { busy = false; }
+  try { for (const r of running) { const due = r.rest.filter((p) => Date.parse(p.deviceTime) <= Date.now()); if (due.length) { await call(r.u.user, 'POST', '/sync', B({ points: due })); r.rest = r.rest.slice(due.length); } } await processDirty(); await push.dispatch(); } catch (e) { console.error(e); } finally { busy = false; }
 }, 5000);
 process.once('SIGINT', async () => { clearInterval(timer); await app.close(); await db.close(); process.exit(0); });

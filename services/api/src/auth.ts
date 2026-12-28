@@ -18,10 +18,10 @@ async function verify(p: string, stored: string): Promise<boolean> {
   return timingSafeEqual(want, await scrypt(p.normalize('NFKC'), Buffer.from(salt!, 'base64'), 32, OPTS));
 }
 let dummy: Promise<string> | undefined;
-const sha = (t: string) => createHash('sha256').update(t).digest('hex');
+export const sha = (t: string) => createHash('sha256').update(t).digest('hex');
 const ME = `select u.id, u.username, u.full_name, u.role, u.privacy_accepted_at, u.provider_id, d.id as driver_id from users u left join drivers d on d.user_id = u.id and d.active`;
 /** Un proveedor dado de baja no entra, aunque su usuario siga activo. */
-const ALLOWED = `(u.active and (u.provider_id is null or exists (select 1 from providers p where p.id = u.provider_id and p.active)))`;
+export const ALLOWED = `(u.active and (u.provider_id is null or exists (select 1 from providers p where p.id = u.provider_id and p.active)))`;
 const toMe = (r: any): Me => ({ id: r.id, username: r.username, fullName: r.full_name, role: r.role, driverId: r.driver_id ?? null, providerId: r.provider_id ?? null, privacyAcceptedAt: r.privacy_accepted_at?.toISOString?.() ?? null });
 
 /** Intentos fallidos sobre usuarios que no existen: se bloquean igual que los reales, para no revelar cuáles existen. */

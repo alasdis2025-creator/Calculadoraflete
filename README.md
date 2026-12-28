@@ -52,7 +52,8 @@ npm test -w @alas/web
 
 1. Servidor con PostgreSQL 15 o posterior y copia de seguridad diaria probada. Completar `services/api/.env` a partir de `.env.example`.
 2. HTTPS obligatorio delante de la API (Caddy o nginx), con `/v1` hacia `127.0.0.1:4100` y el resto hacia `apps/web/dist` (`npm run build:web`). Para `/v1/live/stream`, sin almacenamiento intermedio del proxy.
-3. Un solo proceso de la API: el envío en vivo y el recálculo corren dentro de él.
-4. Mapa y motor de rutas propios según `docs/MAPAS.md`.
-5. Rastreadores: Traccar con `forward.url=https://<servidor>/v1/telematics/traccar`, `forward.type=json` y `forward.header=X-Gateway-Key: <clave>`. Cargar cada IMEI en Ajustes → Rastreadores.
-6. Antes de usar los km para pagar: completar el protocolo de prueba en teléfonos y camiones reales de `apps/mobile/README.md`.
+3. Notificaciones: funcionan solas con HTTPS; el servidor tiene que poder salir a internet. Las claves quedan en la base, así que van en la copia de seguridad: si se pierden, cada teléfono tiene que volver a entrar. En iPhone hay que agregar el sistema a la pantalla de inicio (iOS 16.4 o posterior). Completar `VAPID_SUBJECT` con un contacto propio.
+4. Un solo proceso de la API: el envío en vivo y el recálculo corren dentro de él.
+5. Mapa y motor de rutas propios según `docs/MAPAS.md`.
+6. Rastreadores: Traccar con `forward.url=https://<servidor>/v1/telematics/traccar`, `forward.type=json` y `forward.header=X-Gateway-Key: <clave>`. Cargar cada IMEI en Ajustes → Rastreadores.
+7. Antes de usar los km para pagar: completar el protocolo de prueba en teléfonos y camiones reales de `apps/mobile/README.md`.

@@ -1,15 +1,18 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleCheck, CirclePause, Flag, MessageCircle, Play } from 'lucide-react';
+import { BellRing, CircleCheck, CirclePause, Flag, MessageCircle, Play } from 'lucide-react';
 import { mapLink, noticeKey, tell, worthTelling } from '../lib/activity.ts';
 import { openChat, useChats, useChatView } from '../lib/chat.ts';
+import { enablePush, usePush } from '../lib/push.ts';
 import { api, useMe } from '../lib/session.tsx';
 import type { ActivityRow, Page, ReportKind } from '../lib/types.ts';
-import { clearNotices, notify } from '../ui/toast.tsx';
+import { errorText } from '../lib/api.ts';
+import { clearNotices, dismiss, notify, toast } from '../ui/toast.tsx';
 import { REPORT_ICON } from './Chat.tsx';
 
 const ICON = { INICIO: Play, PARADA: CirclePause, LLEGADA: Flag, FIN: CircleCheck } as const;
+const ASKED = 'alas-fleet-push-ofrecido', offered = { get: () => { try { return localStorage.getItem(ASKED) === '1'; } catch { return true; } }, set: () => { try { localStorage.setItem(ASKED, '1'); } catch { /* sin almacenamiento */ } } };
 /** Avisa en el momento lo que va pasando. Lo que ya estaba al entrar no se avisa. */
 export function useNotices() {
   const me = useMe(), go = useNavigate(), qc = useQueryClient(), view = useChatView(), chats = useChats().data;
@@ -44,5 +47,12 @@ export function useNotices() {
         notify({ id: `chat:${c.providerId}`, icon: <MessageCircle size={18} />, title: me.role === 'PROVEEDOR' ? 'Administración' : c.providerName, text: c.lastBody ?? '', go: () => openChat(c.providerId) });
     }
   }, [chats, view, me.role, qc]);
+  // Se ofrece una vez por equipo; después queda en "Tu cuenta".
+  const push = usePush().state;
+  useEffect(() => {
+    if (push !== 'apagadas' || offered.get()) return;
+    notify({ id: 'push', stay: true, icon: <BellRing size={18} />, title: 'Activar notificaciones', text: 'También con el teléfono bloqueado', onClose: offered.set, go: () => { offered.set(); enablePush().catch((e: unknown) => toast(errorText(e))); } });
+    return () => dismiss('push');
+  }, [push]);
   useEffect(() => clearNotices, []);
 }

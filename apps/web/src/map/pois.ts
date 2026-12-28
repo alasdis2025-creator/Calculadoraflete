@@ -12,6 +12,17 @@ export const POI: Record<PoiKind, { label: string; color: string; paths: string[
 };
 export const POI_KINDS = Object.keys(POI) as PoiKind[];
 export const poiIcon = (k: PoiKind) => `alas-poi-${k}`;
+const SOLID = 'alas-poi3d-';
+/** Imagen 3D de cada punto: ancho, alto, píxeles por píxel de pantalla y a qué altura está el centro de la base. */
+export const POI_ART = { w: 132, h: 156, ratio: 3, foot: 126 };
+/** Cambia los puntos planos por los 3D. Van con otro nombre: así los planos quedan si el 3D no se pudo dibujar. */
+export function showPoiArt(map: MapLibreMap, layer: string, art: Record<PoiKind, ImageData>): void {
+  for (const k of POI_KINDS) if (!map.hasImage(SOLID + k)) map.addImage(SOLID + k, art[k], { pixelRatio: POI_ART.ratio });
+  map.setLayoutProperty(layer, 'icon-image', ['concat', SOLID, ['get', 'kind']]);
+  // El centro de la base queda en el lugar exacto.
+  map.setLayoutProperty(layer, 'icon-offset', [0, (POI_ART.h / 2 - POI_ART.foot) / POI_ART.ratio]);
+  map.setLayoutProperty(layer, 'icon-size', ['interpolate', ['linear'], ['zoom'], 8, 0.6, 12, 0.86, 16, 1.15]);
+}
 /** Imágenes que usa el mapa base; se dibujan acá para no depender de las de otro servidor. */
 export const CITY_DOT = 'alas-osm-punto';
 export const ROAD_SHIELD = 'alas-escudo';

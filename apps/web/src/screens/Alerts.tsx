@@ -1,19 +1,19 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bell, Building2, MessageCircle } from 'lucide-react';
+import { Bell, Building2, Check, MessageCircle } from 'lucide-react';
 import { openChat } from '../lib/chat.ts';
 import { ago, dateTime, NO_DATA } from '../lib/format.ts';
 import { ACTIVITY_KIND, ALERT_KIND, options } from '../lib/labels.ts';
 import { refresh, useCatalog, useDashboard, useOptions, usePaged } from '../lib/queries.ts';
 import { api } from '../lib/session.tsx';
 import type { AlertRow } from '../lib/types.ts';
-import { Button, Empty, Fact, Field, IconButton, Page, Segmented, StateBadge, Textarea, useNow, Val } from '../ui/kit.tsx';
+import { Button, cx, Empty, Fact, Field, Page, Segmented, StateBadge, Textarea, useNow, Val } from '../ui/kit.tsx';
 import { Dialog, DialogBody, FormDialog } from '../ui/dialog.tsx';
 import { FilterBar, Pick, PickPeriod, useFilters, type Filters } from '../ui/FilterBar.tsx';
 import { DataTable, type Column } from '../ui/table.tsx';
 import { toast } from '../ui/toast.tsx';
-import { Activity } from './Activity.tsx';
+import { action, Activity } from './Activity.tsx';
 
 export function Alerts() {
   const f = useFilters('todo'), [params] = useSearchParams(), ver = params.get('ver'), view = ver === 'abiertas' || ver === 'resueltas' ? ver : 'actividad', open = useDashboard().data?.openAlerts;
@@ -40,7 +40,7 @@ function Pending({ f, open }: { f: Filters; open: boolean }) {
     { key: 'v', head: 'Proveedor', w: 'minmax(130px,1fr)', cell: (a) => <Val>{a.providerName}</Val> },
     { key: 't', head: 'Viaje', w: '96px', cell: (a) => (a.tripId ? <Link to={`/viajes/${a.tripId}`} className="font-semibold text-brand-700 hover:underline">{a.tripCode ?? 'Ver'}</Link> : <Val>{null}</Val>) },
     { key: 'a', head: 'Desde', w: '96px', cell: (a) => <time dateTime={a.createdAt} title={dateTime(a.createdAt)}>{ago(a.createdAt, now)}</time> },
-    { key: 'r', head: open ? '' : 'Resolución', w: open ? '150px' : 'minmax(130px,1fr)', cell: (a) => (a.resolvedAt ? <span title={a.resolution ?? ''}>{a.resolution}</span> : <span className="flex justify-end gap-1">{a.providerId && <IconButton label="Escribir al proveedor" className="!h-8" onClick={(e) => { e.stopPropagation(); openChat(a.providerId); }}><MessageCircle size={16} aria-hidden /></IconButton>}<Button small onClick={(e) => { e.stopPropagation(); setShown(a); }}>Resolver</Button></span>) },
+    { key: 'r', head: open ? '' : 'Resolución', w: open ? '172px' : 'minmax(130px,1fr)', cell: (a) => (a.resolvedAt ? <span title={a.resolution ?? ''}>{a.resolution}</span> : <span className="flex items-center justify-end gap-2">{a.providerId && <button type="button" aria-label="Escribir al proveedor" data-tip={`Escribir a ${a.providerName ?? 'el proveedor'}`} className={cx(action, '!h-8 !w-8 hover:!translate-y-0')} onClick={(e) => { e.stopPropagation(); openChat(a.providerId); }}><MessageCircle size={17} aria-hidden /></button>}<Button kind="primary" small icon={<Check size={14} aria-hidden />} onClick={(e) => { e.stopPropagation(); setShown(a); }}>Resolver</Button></span>) },
   ];
   return <>
     <DataTable label="Alertas" rows={rows} columns={columns} rowKey={(a) => a.id} onRow={setShown} {...list}
