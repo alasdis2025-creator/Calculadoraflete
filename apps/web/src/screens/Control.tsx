@@ -19,6 +19,8 @@ import { statusText, TRUCK_STATUS, truckStatus } from '../map/truck-status.ts';
 import type { FleetMapHandle, MapViewState,  } from '../map/types.ts';
 import { cx, Empty, ErrorState, IconButton, Loading, NoData, Segmented, useMedia, useNow } from '../ui/kit.tsx';
 import { BarButton, BarLine, MapView, StyleButtons } from '../ui/MapView.tsx';
+import { entering, uncover } from '../ui/entry.ts';
+import { ALAS } from '../ui/paraguay-map.ts';
 import { Appear, useAppear, useCascade, useIntro } from '../ui/motion.tsx';
 import { ProviderList } from './control/Providers.tsx';
 import { Drive } from './control/Drive.tsx';
@@ -126,6 +128,7 @@ function Mini({ sink, trucks, selected, onPick }: { sink: RefObject<((v: MapView
 const typing = (e: KeyboardEvent) => (e.target as HTMLElement).closest?.('input,textarea,select,[contenteditable]') !== null;
 type Panel = 'proveedores' | 'camiones' | null;
 type Tab = 'camiones' | 'proveedores' | 'resumen';
+const ARRIVE_ZOOM = 10.5;
 export function Control() {
   const me = useMe(), admin = me.can('users.view');
   const live = useLive(), now = useNow(), places = useCatalog('places').data, wide = useMedia('(min-width: 1100px)'), phone = usePhone();
@@ -151,7 +154,22 @@ export function Control() {
   const onView = useCallback((v: MapViewState) => { view.current = v; sink.current?.(v); }, []), flyTo = useCallback((lat: number, lon: number) => map.current?.flyTo(lat, lon), []);
   const attach = useCallback((h: FleetMapHandle | null) => { map.current = h; setMapReady(!!h); }, []), loaded = !!live.trucks;
   // Vista inicial, una sola vez: donde están los camiones. Si no hay ninguno en viaje queda todo Paraguay.
-  useEffect(() => { if (!mapReady || !loaded || framed.current) return; framed.current = true; if (!selected && trucks.some((t) => t.tripId)) map.current?.fitTrucks(); }, [mapReady, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Recién ingresado, el mapa abre sobre ALAS, donde quedó el acercamiento del ingreso, y de ahí va a esa vista.
+  const [arriving, setArriving] = useState(entering);
+  useEffect(() => {
+    if (!mapReady || !arriving) return;
+    let on = true; const open = (to: { x: number; y: number } | null) => { if (!on) return; uncover(to); setArriving(false); };
+    if (selected || framed.current) open(null); else void map.current?.arrive(ALAS.lat, ALAS.lon, ARRIVE_ZOOM).then(open);
+    return () => { on = false; };
+  }, [mapReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  const entered = useRef(arriving);
+  useEffect(() => {
+    if (!mapReady || !loaded || arriving || framed.current) return;
+    framed.current = true;
+    if (selected) return;
+    const ms = entered.current ? 1_700 : undefined;
+    if (trucks.some((t) => t.tripId)) map.current?.fitTrucks(ms); else if (ms) map.current?.home(ms);
+  }, [mapReady, loaded, arriving]); // eslint-disable-line react-hooks/exhaustive-deps
   // Al cambiar de filtro el mapa va a los camiones que quedaron.
   const filterKey = `${filter} ${provider?.id ?? ''}`, lastFilter = useRef(filterKey);
   useEffect(() => { if (lastFilter.current === filterKey) return; lastFilter.current = filterKey; if (listed.length) map.current?.fitTrucks(); }, [filterKey]); // eslint-disable-line react-hooks/exhaustive-deps

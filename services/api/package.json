@@ -10,7 +10,10 @@
     "bench": "node bench/bench.ts",
     "demo": "node src/seed-demo.ts",
     "build-geo": "node src/geo-build.ts",
-    "create-admin": "node src/create-admin.ts",
+    "build-sql": "node src/build-sql.ts",
+    "check-db": "node --env-file-if-exists=.env src/check-db.ts",
+    "create-admin": "node --env-file-if-exists=.env src/create-admin.ts",
+    "keep": "node src/keep.ts",
     "start": "node --env-file-if-exists=.env src/server.ts"
   },
   "dependencies": {

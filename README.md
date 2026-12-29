@@ -30,7 +30,7 @@ Abrí la dirección que muestra la segunda terminal. Usuarios: `admin`, `gerenci
 La base real arranca vacía. Creá el primer administrador y levantá el servidor:
 
 ```powershell
-$env:ADMIN_USER='...'; $env:ADMIN_NAME='...'; $env:ADMIN_PASSWORD='...'; npm run create-admin -w @alas/api
+npm run create-admin -w @alas/api
 ```
 ```powershell
 npm run dev:api
@@ -38,6 +38,7 @@ npm run dev:api
 
 Después, en Ajustes: proveedores, conductores, camiones, asignaciones, lugares y tarifas, en ese orden.
 
+Para que arranque con Windows y se cuide solo: [docs/SERVIDOR.md](docs/SERVIDOR.md).
 
 ## Demostración en el servidor
 
@@ -56,8 +57,8 @@ npm test -w @alas/web
 
 ## Pasar a producción
 
-1. Servidor con PostgreSQL 15 o posterior y copia de seguridad diaria probada. Completar `services/api/.env` a partir de `.env.example`.
-2. HTTPS obligatorio delante de la API (Caddy o nginx), con `/v1` hacia `127.0.0.1:4100` y el resto hacia `apps/web/dist` (`npm run build:web`). Para `/v1/live/stream`, sin almacenamiento intermedio del proxy.
+1. Servidor con PostgreSQL 15 o posterior y copia de seguridad diaria probada. Completar `services/api/.env` a partir de `.env.example`. Con Supabase: [docs/SUPABASE.md](docs/SUPABASE.md).
+2. HTTPS obligatorio delante de la API (túnel, Caddy o nginx). La API también sirve el panel ya armado (`npm run build:web`), así que alcanza con apuntar todo a su puerto. Para `/v1/live/stream`, sin almacenamiento intermedio del proxy.
 3. Notificaciones: funcionan solas con HTTPS; el servidor tiene que poder salir a internet. Las claves quedan en la base, así que van en la copia de seguridad: si se pierden, cada teléfono tiene que volver a entrar. En iPhone hay que agregar el sistema a la pantalla de inicio (iOS 16.4 o posterior). Completar `VAPID_SUBJECT` con un contacto propio.
 4. Un solo proceso de la API: el envío en vivo y el recálculo corren dentro de él.
 5. Mapa y motor de rutas propios según `docs/MAPAS.md`.

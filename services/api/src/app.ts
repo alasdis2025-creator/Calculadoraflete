@@ -32,13 +32,16 @@ import type { PushSend } from './push.ts';
 import { GEO_FILE, geoLoader } from './geo.ts';
 import { handleSync } from './sync.ts';
 import { ingestTraccar } from './telematics.ts';
+import { upkeepRoutes } from './upkeep.ts';
+import type { UpkeepOptions } from './upkeep.ts';
+import { webRoutes } from './web.ts';
 import * as T from './trips.ts';
 
 declare module 'fastify' {
   interface FastifyRequest { me: Me }
   interface FastifyContextConfig { roles?: string[]; public?: boolean }
 }
-export interface AppOptions { db: Db; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Dónde se guardan los APK. */ appDir?: string; /** Cargar la demostración y borrar datos desde Ajustes. */ demoTools?: boolean; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; }
+export interface AppOptions { db: Db; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Dónde se guardan los APK. */ appDir?: string; /** Cargar la demostración y borrar datos desde Ajustes. */ demoTools?: boolean; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; /** Carpeta del panel ya compilado, para servirlo desde acá. */ webDir?: string | undefined; upkeep?: UpkeepOptions; }
 
 export async function buildApp(o: AppOptions) {
   // Un recorrido de 500 puntos pesa ~200 KB. Detrás de un proxy, la IP real llega por X-Forwarded-For solo desde la propia máquina.
@@ -58,6 +61,8 @@ export async function buildApp(o: AppOptions) {
   const ctx: Ctx = { db: o.db, now: o.now ?? (() => new Date()), routing: o.routing ?? unconfiguredProvider, gatewayKey: o.gatewayKey ?? null, emitTruck };
   const push = createPush(ctx, { send: o.pushSend, onError: (e) => app.log.error(e, 'notificación'), ...(o.pushSend ? { retryMs: 1 } : {}) });
   app.addHook('onClose', async () => { if (timer) clearTimeout(timer); });
+  // Los mapas abiertos no se cierran solos: sin esto, apagar el servidor quedaría esperando.
+  app.addHook('preClose', async () => { for (const p of panels.keys()) p.end(); });
   await app.register(helmet);
   await app.register(rateLimit, { global: false });
 
@@ -76,8 +81,11 @@ export async function buildApp(o: AppOptions) {
     return send(500, 'ERROR_INTERNO', 'Algo falló en el servidor. Probá de nuevo.');
   });
   app.setNotFoundHandler((_rq, rp) => rp.code(404).send({ error: { code: 'NO_ENCONTRADO', message: 'No existe.' } }));
+  app.get('/alive', { config: { public: true } }, async () => ({ ok: true }));
   app.get('/health', { config: { public: true } }, async () => { await o.db.query('select 1'); return { ok: true }; });
 
+  if (o.webDir) webRoutes(app, o.webDir);
+  let upkeep!: ReturnType<typeof upkeepRoutes>;
   let data = { busy: () => false };
   await app.register(async (r) => {
     r.addHook('onRequest', async (rq) => {
@@ -191,6 +199,7 @@ export async function buildApp(o: AppOptions) {
     crudRoutes(r as any, ctx);
     accountRoutes(r, ctx);
     releaseRoutes(r, ctx, o.appDir);
+    upkeep = upkeepRoutes(r, ctx, push, o.upkeep ?? {});
     data = maintenanceRoutes(r, ctx, o.demoTools ?? false);
 
     // ── Pagos (settlements)
@@ -279,7 +288,7 @@ export async function buildApp(o: AppOptions) {
   }, { prefix: '/v1' });
   // Mientras se carga la demo, el reloj de esos viajes es otro: los procesa quien los carga.
   const idle = <T>(fn: () => Promise<T>) => async () => (data.busy() ? undefined : fn()), progress: Progress = new Map();
-  return { app, ctx, push, processDirty: idle(() => processDirty(ctx)), evaluateAlerts: idle(() => evaluateAlerts(ctx)), moveDemo: idle(async () => (await import('./demo.ts')).moveDemo(ctx, progress)) };
+  return { app, ctx, push, upkeep, processDirty: idle(() => processDirty(ctx)), evaluateAlerts: idle(() => evaluateAlerts(ctx)), moveDemo: idle(async () => (await import('./demo.ts')).moveDemo(ctx, progress)) };
 }
 
 async function dashboard(ctx: Ctx) {

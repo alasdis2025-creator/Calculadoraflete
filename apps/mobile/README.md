@@ -2,7 +2,7 @@
 
 Expo SDK 58, React Native 0.88, TypeScript. Es una app nativa: no funciona en Expo Go ni en el navegador.
 
-**Estado: el código pasa typecheck y tests en la PC. Nunca se compiló un APK ni se probó en un teléfono.** No se puede decir que el seguimiento es continuo hasta completar el protocolo de este documento.
+**Estado: el código pasa typecheck y tests, y el 29/12/2026 se compiló un APK de prueba en Windows. Todavía no se probó en un teléfono.** No se puede decir que el seguimiento es continuo hasta completar el protocolo de este documento.
 
 ## Cómo está armado
 
@@ -68,6 +68,13 @@ npx expo run:android --variant release
 ```
 
 `prebuild` genera la carpeta `android/`. Cualquier cambio en `app.json` o en los plugins obliga a repetirlo. Un `release` local queda firmado con la clave de depuración: sirve para probar, no para repartir.
+
+**En Windows**, el C++ falla con `ninja: error: mkdir(...)` por las rutas de más de 260 caracteres. Con esto compiló:
+
+1. Copiar el proyecto a una ruta corta (`C:\alas-build`).
+2. En `android/gradle.properties`: `expo.android.cmakeObjectPathMax=230`.
+3. En `android/app/build.gradle`, dentro de `android { }`: `externalNativeBuild { cmake { buildStagingDirectory file("C:/alas-build/cx") } }`.
+4. Con 8 GB de memoria: solo `arm64-v8a` (`buildArchs` en `expo-build-properties`) y `org.gradle.parallel=false`. Tardó 12 minutos.
 
 ### Publicar una versión
 

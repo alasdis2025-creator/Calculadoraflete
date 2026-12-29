@@ -24,8 +24,9 @@ export function FleetMap({ className, ref, ...props }: FleetMapProps) {
     zoomOut: () => engine.current?.zoomOut(),
     rotate: (deg) => engine.current?.rotate(deg),
     resetNorth: () => engine.current?.resetNorth(),
-    home: () => engine.current?.home(),
-    fitTrucks: () => engine.current?.fitTrucks(),
+    home: (ms) => engine.current?.home(ms),
+    fitTrucks: (ms) => engine.current?.fitTrucks(ms),
+    arrive: (lat, lon, zoom) => engine.current?.arrive(lat, lon, zoom) ?? new Promise(() => {}),
     flyTo: (lat, lon, zoom) => engine.current?.flyTo(lat, lon, zoom),
   }), []);
 

@@ -33,6 +33,8 @@ export function setMapView(change: Partial<Pref>) {
   try { localStorage.setItem(KEY, JSON.stringify({ ...pref, v: 2 })); } catch { /* sin almacenamiento */ }
   listeners.forEach((f) => f());
 }
+/** ¿El mapa abre de noche? */
+export const opensDark = () => styleFor(read().mode, isNight(Date.now())) === 'oscuro';
 /** Vista del mapa de esta persona. La comparten todas las pantallas con mapa. */
 export function useMapPref() {
   const p = useSyncExternalStore((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, read);

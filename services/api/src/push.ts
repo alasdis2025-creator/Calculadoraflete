@@ -102,9 +102,11 @@ export function createPush(ctx: Ctx, opts: { send?: PushSend | undefined; onErro
     return out.sort((a, b) => +a.at - +b.at);
   }
 
+  const listeners = () => db.query(`select s.*, u.provider_id, u.role from push_subscriptions s join users u on u.id = s.user_id join sessions x on x.token_hash = s.session_hash where x.revoked_at is null and ${ALLOWED} and u.role in ('ADMIN','OPERADOR','PROVEEDOR')`);
+
   let running: Promise<void> | null = null, again = false;
   async function round() {
-    const now = ctx.now(), subs = await db.query(`select s.*, u.provider_id from push_subscriptions s join users u on u.id = s.user_id join sessions x on x.token_hash = s.session_hash where x.revoked_at is null and ${ALLOWED} and u.role in ('ADMIN','OPERADOR','PROVEEDOR')`);
+    const now = ctx.now(), subs = await listeners();
     if (!subs.length) return;
     const all = await events(now);
     if (!all.length) return;
@@ -112,6 +114,8 @@ export function createPush(ctx: Ctx, opts: { send?: PushSend | undefined; onErro
     await Promise.all(all.filter((e) => claimed.has(e.key)).flatMap((e) => subs.filter((s) => s.provider_id === e.providerId && (s.trips || !e.trip) && +s.created_at < +e.at + 1).map((s) => push(s, e.note))));
   }
   return {
+    /** Un aviso del sistema, ahora, a todos o solo a los administradores. */
+    announce: async (note: PushNote, admins = false) => { await Promise.all((await listeners()).filter((s) => !admins || s.role === 'ADMIN').map((s) => push(s, note))); },
     publicKey: async () => (await loadKeys()).publicKey,
     /** Manda lo que falte. Si ya hay una vuelta en marcha, hace otra al terminar. */
     async dispatch(): Promise<void> {

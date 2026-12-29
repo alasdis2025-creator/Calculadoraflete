@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-Al 28/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado en esta PC, con datos de demostración. Nada se probó todavía en un camión, un teléfono ni un servidor de producción.
+Al 29/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado en esta PC, con datos de demostración. Nada se probó todavía en un camión, un teléfono ni un servidor de producción.
 
 ## Qué funciona y cómo se comprobó
 
@@ -17,9 +17,11 @@ Al 28/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado
 | Auditoría y conexiones | Hecho | Tests de permisos, entradas, salidas e intentos fallidos. "En línea" = hubo un pedido en los últimos 2 minutos. Las sesiones anteriores a este cambio no tienen equipo ni IP |
 | Casa central en el mapa | Hecho | Tipo de lugar `CENTRAL`, con la marca de ALAS; para las paradas cuenta como depósito |
 | Notificaciones al teléfono (Web Push) | Hecho | Tests de destinatarios, repetición y bajas; una notificación real entregada por Google a Chrome en esta PC. **Sin probar en un Android ni en un iPhone**; piden HTTPS |
+| Servidor que se cuida solo (`keep.ts`, `agent.ts`) | Hecho | Tests y prueba real en esta PC con una base de prueba: caída, congelado, reinicio con aviso, cierre y doble arranque. **Sin instalar todavía** como tarea de Windows ni probar con Supabase |
+| Cargar demostración y borrar datos | Hecho | Tests. Apagado salvo `DEMO_TOOLS=1`: borrar saltea los candados de pagos y auditoría |
 | Lugares en 3D sobre el mapa | Hecho | Combustible, talleres, salud, policía y comida; revisado de día y de noche |
 | Modo noche automático | Hecho | Salida y puesta del sol en Asunción, con tests |
-| App del conductor (`apps/mobile`) | Código completo | Typecheck y tests en PC. **Sin compilar el APK y sin probar en teléfono** |
+| App del conductor (`apps/mobile`) | Código completo | Typecheck y tests en PC. APK de prueba compilado y revisado (firma, permisos, base cifrada). **Sin probar en teléfono** |
 | Publicar y actualizar la app Android | Hecho en el panel y el servidor | Tests con APK armados a mano y navegador: subir, descargar, enviar, retirar. **Sin un APK real todavía**: el aviso "Actualizar" de la app no se probó en un teléfono |
 | Ajuste a rutas (`packages/routing`) | Hecho | Tests con respuestas simuladas. **Sin motor real instalado** |
 | Rastreadores con SIM (Traccar) | Entrada de datos hecha | **Sin equipo ni servidor Traccar real** |
@@ -28,7 +30,7 @@ Errores posibles del GPS en simulación: ±0,2 % en ruta y hasta −3 % en ciuda
 
 ## Qué falta antes de pagar con estos kilómetros
 
-1. **Compilar el APK y hacer el protocolo de 16 pruebas** de [apps/mobile/README.md](../apps/mobile/README.md) en teléfonos y camiones reales. Hasta entonces el seguimiento no se puede llamar continuo.
+1. **Compilar el APK definitivo (con la clave de ALAS y la dirección https) y hacer el protocolo de 16 pruebas** de [apps/mobile/README.md](../apps/mobile/README.md) en teléfonos y camiones reales. Hasta entonces el seguimiento no se puede llamar continuo.
 2. **PostgreSQL real.** La demo usa una base embebida.
 3. **Servidor con HTTPS**, copias de seguridad diarias y una restauración probada.
 4. **Valhalla con el mapa de Paraguay**, si quieren comparar contra la ruta teórica. Sin eso el sistema mide igual, por GPS y odómetro.

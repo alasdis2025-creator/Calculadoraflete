@@ -109,9 +109,11 @@ export interface FleetMapHandle {
   rotate(deg: number): void;
   resetNorth(): void;
   /** Encuadra Paraguay. */
-  home(): void;
+  home(durationMs?: number): void;
   /** Encuadra todos los camiones con posición; si no hay ninguno, Paraguay. */
-  fitTrucks(): void;
+  fitTrucks(durationMs?: number): void;
+  /** Pone la cámara en ese punto, sin animar, y avisa cuando ya se ve: dónde quedó el punto en la pantalla. */
+  arrive(lat: number, lon: number, zoom: number): Promise<{ x: number; y: number }>;
   flyTo(lat: number, lon: number, zoom?: number): void;
 }
 

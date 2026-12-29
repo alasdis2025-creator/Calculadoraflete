@@ -149,3 +149,9 @@ Del motor de distancia: los códigos de `DistanceIssue`. De la API: `CAMION_NO_A
 - **Reenvío:** el mismo `batchId` con registros idénticos es válido aunque cambien `sentAt` y `pendingAfter`. La identidad es el `id` de cada registro.
 - **`lastSeq`:** cantidad de puntos que el teléfono tenía al cerrar. Si llegan más, no es error; si faltan, el viaje queda en revisión.
 - **Cambio de teléfono en pleno viaje:** la numeración vuelve a empezar, así que `lastSeq` no detecta faltantes. Lo que se perdió se ve como hueco de tiempo.
+
+## Servidor
+
+- `GET /v1/server/status` (todos): `now`, `startedAt`, `restartAt`. Al administrador se suman `canRestart`, `downFrom` y `windowsRestart`.
+- `GET /v1/server/health` (administrador): revisiones y diario.
+- `POST /v1/server/restart` `{ minutes: 2–120 }` y `POST /v1/server/restart/cancel` (administrador). Sin `keep.ts` responde 409 `SIN_VIGILANTE`: nadie lo volvería a levantar.

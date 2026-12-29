@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type HTMLAttributes, type RefObject } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
+import { afterEntry, entering } from './entry.ts';
 
 gsap.registerPlugin(useGSAP);
 gsap.defaults({ ease: 'power3.out', duration: 0.4 });
@@ -55,7 +56,10 @@ const SIDES: Record<string, From> = { left: { x: -36 }, right: { x: 44 }, up: { 
 export function useIntro(ref: RefObject<HTMLElement | null>) {
   useGSAP(() => {
     if (!ref.current || reduced()) return;
-    [...ref.current.querySelectorAll<HTMLElement>('[data-in]')].forEach((el, i) => { gsap.from(el, { ...SIDES[el.dataset['in']!], autoAlpha: 0, duration: 0.8, delay: 0.1 + i * 0.07, ease: 'expo.out', clearProps: 'opacity,visibility,transform' }); });
+    // Recién ingresado, las piezas esperan a que se vaya el velo.
+    const all = gsap.timeline({ paused: entering() });
+    [...ref.current.querySelectorAll<HTMLElement>('[data-in]')].forEach((el, i) => { all.from(el, { ...SIDES[el.dataset['in']!], autoAlpha: 0, duration: 0.8, ease: 'expo.out', clearProps: 'opacity,visibility,transform' }, 0.1 + i * 0.07); });
+    if (all.paused()) return afterEntry(() => { all.play(); });
   }, []);
 }
 

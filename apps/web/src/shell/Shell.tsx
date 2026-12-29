@@ -7,6 +7,7 @@ import { DepartureNotices } from './Departures.tsx';
 import { openChat, useOutboxRunner } from '../lib/chat.ts';
 import { usePushSync } from '../lib/push.ts';
 import { useFresh } from './useFresh.tsx';
+import { useServer } from './useServer.tsx';
 import { MENU, signOut } from './menu.ts';
 import { TabBar } from './TabBar.tsx';
 import { initials } from '../lib/format.ts';
@@ -59,7 +60,7 @@ function UserMenu() {
 
 export function Shell({ children }: { children: ReactNode }) {
   const onMap = useLocation().pathname === '/', { dark } = useMapPref(), phone = usePhone(), head = useRef<HTMLElement>(null);
-  useIntro(head); useOutboxRunner(); useNotices(); useFresh();
+  useIntro(head); useOutboxRunner(); useNotices(); useFresh(); useServer();
   const navigate = useNavigate(), [params, setParams] = useSearchParams(), chat = params.get('chat');
   usePushSync(useCallback((url: string) => { void navigate(url); }, [navigate]));
   // Enlace de una notificación: abre la conversación una sola vez.

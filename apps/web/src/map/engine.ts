@@ -258,16 +258,35 @@ export class FleetMapEngine implements FleetMapHandle {
   }
   rotate(deg: number): void { this.#headUp = false; this.#camera().easeTo({ bearing: this.#map.getBearing() + deg, duration: 350 }); }
   resetNorth(): void { this.#camera().easeTo({ bearing: 0, duration: 350 }); }
-  home(): void { this.#lookAhead(false); this.#atHome = true; this.#map.fitBounds(PARAGUAY, { padding: 24, bearing: 0, duration: 900 }); }
+  home(duration = 900): void { this.#lookAhead(false); this.#atHome = true; this.#map.fitBounds(PARAGUAY, { padding: 24, bearing: 0, duration }); }
+  arrive(lat: number, lon: number, zoom: number): Promise<{ x: number; y: number }> {
+    const map = this.#camera(), started = performance.now();
+    let drawn = 0;
+    const count = () => { drawn = this.#ready && map.areTilesLoaded() ? drawn + 1 : 0; };
+    map.on('render', count);
+    map.jumpTo({ center: [lon, lat], zoom });
+    return new Promise((done) => {
+      // Con camiones en marcha el mapa nunca queda quieto: alcanza con que estén las teselas, o con haber esperado bastante.
+      const look = () => {
+        if (this.#abort.signal.aborted) { clearInterval(timer); return; }
+        // Recién puesto el estilo todavía no pidió nada y parece completo: se piden varios cuadros seguidos.
+        if (drawn < 4 && performance.now() - started < 600) { map.triggerRepaint(); return; }
+        clearInterval(timer); map.off('render', count);
+        const p = map.project([lon, lat]), box = map.getContainer().getBoundingClientRect();
+        done({ x: box.left + p.x, y: box.top + p.y });
+      };
+      const timer = window.setInterval(look, 60);
+    });
+  }
   flyTo(lat: number, lon: number, zoom = Math.max(this.#map.getZoom(), 12)): void { this.#lookAhead(false); this.#camera().flyTo({ center: [lon, lat], zoom, duration: 1200 }); }
-  fitTrucks(): void {
+  fitTrucks(duration = 900): void {
     const box = boundsOf(this.#props.trucks.map((t) => ({ lat: t.lat ?? NaN, lon: t.lon ?? NaN })));
-    if (!box) return this.home();
+    if (!box) return this.home(duration);
     // Lugar arriba para las fichas de los camiones del borde.
     const { clientWidth, clientHeight } = this.#map.getContainer();
     const own = this.#map.getPadding();
     const free = { width: clientWidth - (own.left ?? 0) - (own.right ?? 0), height: clientHeight - (own.top ?? 0) - (own.bottom ?? 0) };
-    this.#camera().fitBounds(box, { padding: fitPadding({ top: 180, right: 110, bottom: 40, left: 110 }, free.width, free.height, 80), maxZoom: 13, bearing: this.#map.getBearing(), duration: 900 });
+    this.#camera().fitBounds(box, { padding: fitPadding({ top: 180, right: 110, bottom: 40, left: 110 }, free.width, free.height, 80), maxZoom: 13, bearing: this.#map.getBearing(), duration });
   }
 
   /** Vuelve a pedir el mapa base. */

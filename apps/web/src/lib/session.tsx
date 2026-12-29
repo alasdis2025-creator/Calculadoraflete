@@ -25,7 +25,12 @@ function set(s: Session | null, wasExpired = false) {
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 
 export const api = createApi({ getToken: () => current?.token ?? null, onUnauthorized: () => { if (!current) return; set(null, true); if (previewing) previewEnded(); }, readOnly: previewing ? READ_ONLY : undefined });
-export async function login(username: string, password: string) { set(await api.post<Session>('/auth/login', { username: username.trim(), password })); }
+/** `ready`: lo que la pantalla de ingreso hace con la sesión ya aceptada, antes de dar paso al panel. */
+export async function login(username: string, password: string, ready?: (s: Session) => Promise<void>) {
+  const s = await api.post<Session>('/auth/login', { username: username.trim(), password });
+  await ready?.(s);
+  set(s);
+}
 export async function logout() {
   if (previewing) return;
   // Primero se avisa al servidor (usa el token); si no hay red, igual se cierra acá.

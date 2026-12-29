@@ -20,8 +20,26 @@ export async function openPglite(dir?: string): Promise<Db> {
   };
 }
 
+/** La clave puede ir aparte, tal cual es: dentro de la dirección habría que codificar los símbolos. */
+export function databaseUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const { DATABASE_URL: url, DATABASE_PASSWORD: password } = env;
+  if (!url || !password) return url || undefined;
+  if (!URL.canParse(url)) throw new Error('DATABASE_URL no es válida.');
+  const u = new URL(url); u.password = encodeURIComponent(password); return u.href;
+}
+/** En internet, la clave y los datos viajan solo si se comprobó que del otro lado está el servidor verdadero. */
+export function checkUrl(url: string) {
+  let u: URL;
+  try { u = new URL(url); } catch { throw new Error('DATABASE_URL no es válida. Si la clave tiene símbolos, van codificados (@ es %40).'); }
+  if (/\.supabase\.(co|com)$/.test(u.hostname)) {
+    if (u.searchParams.get('sslmode') !== 'verify-full' || !u.searchParams.get('sslrootcert')) throw new Error('Supabase: a DATABASE_URL le falta ?sslmode=verify-full&sslrootcert=<certificado>. Ver docs/SUPABASE.md.');
+    if (u.port === '6543') throw new Error('Supabase: usá "Session pooler" (puerto 5432), no "Transaction pooler".');
+  }
+}
+
 /** Producción: servidor PostgreSQL. */
 export async function openPg(url: string): Promise<Db> {
+  checkUrl(url);
   const { default: pgmod } = await import('pg');
   const pool = new pgmod.Pool({ connectionString: url, max: 10, options: '-c timezone=UTC' });
   // Sin esto, un reinicio de PostgreSQL corta una conexión ociosa y termina el proceso entero.
@@ -61,8 +79,17 @@ export async function migrate(db: Db): Promise<string[]> {
       .catch(async (e) => { await db.exec('rollback').catch(() => {}); throw e; });
     applied.push(name);
   }
+  await db.exec(CLOSE_TABLES);
   return applied;
 }
+/** Supabase publica las tablas de `public` en internet para quien tenga la clave pública del proyecto. Con RLS y sin políticas no ve ninguna fila; la API entra como dueña y no le afecta. Va en cada arranque: alcanza también a las tablas nuevas. */
+export const CLOSE_TABLES = `do $$ declare t record; r text; begin
+    for t in select c.oid::regclass as name, c.relrowsecurity as closed from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p') and pg_get_userbyid(c.relowner) = current_user loop
+      if not t.closed then execute format('alter table %s enable row level security', t.name); end if;
+      foreach r in array array['anon','authenticated'] loop
+        if exists (select 1 from pg_roles where rolname = r) and has_table_privilege(r, t.name::oid, 'select,insert,update,delete,truncate') then execute format('revoke all on table %s from %I', t.name, r); end if;
+      end loop;
+    end loop; end $$`;
 
 const camelKey = (k: string) => k.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 /** Fila → JSON de la API: camelCase, fechas ISO y bigint como texto. */
