@@ -11,6 +11,7 @@ import { authenticate, login, logout, preview } from './auth.ts';
 import type { Me } from './auth.ts';
 import { audit, DEFAULT_SETTINGS, loadSettings } from './context.ts';
 import type { Ctx } from './context.ts';
+import { accountRoutes } from './account.ts';
 import { crudRoutes, currency, date, page } from './crud.ts';
 import { toApi } from './db.ts';
 import type { Db } from './db.ts';
@@ -184,6 +185,7 @@ export async function buildApp(o: AppOptions) {
     r.post('/stops/:id/notes', roles(AO), async (rq) => T.noteOn(ctx, rq.me, 'stops', id(rq.params), 'operator_note', z.object({ operatorNote: z.string().max(2000).nullable() }).parse(rq.body).operatorNote));
     r.post('/trips/:id/extras', roles(AF), async (rq) => T.withoutLocations(await T.addExtra(ctx, rq.me, id(rq.params), z.object({ kind: z.enum(['VIATICO', 'PEAJE', 'AJUSTE']), amountMinor: z.string().regex(/^-?\d{1,15}$/), currency, reason: z.string().trim().min(5).max(500) }).parse(rq.body))));
     crudRoutes(r as any, ctx);
+    accountRoutes(r, ctx);
 
     // ── Pagos (settlements)
     const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);

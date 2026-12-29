@@ -60,7 +60,7 @@ export function useIntro(ref: RefObject<HTMLElement | null>) {
 }
 
 /** Un bloque que entra al montarse. */
-export function Appear({ as: Tag = 'div', from = { y: -8, scale: 0.97 }, origin = '50% 0', ...p }: { as?: 'div' | 'section'; from?: From; origin?: string } & HTMLAttributes<HTMLElement>) {
+export function Appear({ as: Tag = 'div', from = { y: -8, scale: 0.97 }, origin = '50% 0', ...p }: { as?: 'div' | 'section' | 'span'; from?: From; origin?: string } & HTMLAttributes<HTMLElement>) {
   const ref = useRef<HTMLDivElement>(null);
   useGSAP(() => { if (ref.current && !reduced()) gsap.from(ref.current, { ...from, opacity: 0, transformOrigin: origin, duration: 0.45, ease: 'expo.out', clearProps: 'opacity,transform,transformOrigin' }); }, []);
   return <Tag ref={ref} {...p} />;
@@ -79,8 +79,8 @@ export function useMarker(box: RefObject<HTMLElement | null>, mark: RefObject<HT
       placed.current = true;
     };
     move(true);
-    // Observar ya avisa una vez: ese primer aviso no tiene que cortar el deslizamiento.
-    let first = true;
+    // Observar ya avisa una vez: ese primer aviso no tiene que cortar el deslizamiento. Sin medidas todavía (un diálogo por abrirse), sí hace falta.
+    let first = !!box.current?.offsetWidth;
     const ro = new ResizeObserver(() => { if (first) first = false; else move(false); });
     // El ancho de cada opción cambia con su cantidad.
     if (box.current) for (const el of [box.current, ...box.current.querySelectorAll('button')]) ro.observe(el);

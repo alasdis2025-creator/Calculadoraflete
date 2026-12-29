@@ -103,11 +103,13 @@ function Settings({ allowed, current }: { allowed: typeof SECTIONS; current: (ty
   const box = useRef<HTMLElement>(null), mark = useRef<HTMLSpanElement>(null), at = allowed.indexOf(current), before = useRef(at), View = current.view, from = Math.sign(at - before.current);
   useMarker(box, mark, current.id);
   useLayoutEffect(() => { before.current = at; }, [at]);
+  // En el teléfono la lista va en una fila: la sección elegida queda a la vista.
+  useLayoutEffect(() => { const b = box.current, on = b?.querySelector<HTMLElement>('[aria-current="page"]'); if (b && on) b.scrollTo({ left: on.offsetLeft - (b.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' }); }, [at]);
   return (
     <Page title="Ajustes">
       <div className="flex min-h-0 flex-1 gap-6 max-lg:flex-col max-lg:gap-3">
-        <nav ref={box} aria-label="Ajustes" className="panel relative flex shrink-0 self-start gap-0.5 p-1.5 max-lg:flex-wrap lg:w-48 lg:flex-col"><span ref={mark} aria-hidden className="invisible absolute left-0 top-0 rounded-xl bg-brand-600 shadow-pill" />{allowed.map(({ id, label, icon: Icon }) => (
-          <NavLink key={id} to={`/ajustes/${id}`} className={({ isActive }) => cx('group relative flex min-h-10 items-center gap-3 whitespace-nowrap rounded-xl px-3 text-body font-semibold transition-colors duration-200', isActive ? 'text-white' : 'text-ink-600 hover:text-brand-700')}><Icon size={17} aria-hidden className="transition-transform duration-200 group-hover:scale-110" />{label}</NavLink>
+        <nav ref={box} aria-label="Ajustes" className="panel relative flex shrink-0 self-start gap-0.5 p-1.5 max-lg:flex-wrap max-md:w-full max-md:flex-nowrap max-md:overflow-x-auto max-md:[scrollbar-width:none] lg:w-48 lg:flex-col"><span ref={mark} aria-hidden className="invisible absolute left-0 top-0 rounded-xl bg-brand-600 shadow-pill" />{allowed.map(({ id, label, icon: Icon }) => (
+          <NavLink key={id} to={`/ajustes/${id}`} className={({ isActive }) => cx('group relative flex min-h-10 shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3 text-body font-semibold transition-colors duration-200', isActive ? 'text-white' : 'text-ink-600 hover:text-brand-700')}><Icon size={17} aria-hidden className="transition-transform duration-200 group-hover:scale-110" />{label}</NavLink>
         ))}</nav>
         <Slide key={current.id} label={current.label} from={from}><View /></Slide>
       </div>

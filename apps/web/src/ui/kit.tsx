@@ -16,13 +16,13 @@ const KIND = {
   danger: 'bg-red-600 text-white enabled:hover:bg-red-700',
 } as const;
 export const buttonClass = (kind: keyof typeof KIND = 'secondary', small = false) =>
-  cx('inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl font-semibold transition duration-150 enabled:active:scale-[.97] disabled:cursor-not-allowed disabled:opacity-50', small ? 'min-h-8 px-2.5 text-meta' : 'min-h-9 px-3.5 text-body', KIND[kind]);
+  cx('inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl font-semibold transition duration-150 enabled:active:scale-[.97] disabled:cursor-not-allowed disabled:opacity-50', small ? 'min-h-8 px-2.5 text-meta max-md:min-h-10 max-md:px-3' : 'min-h-9 px-3.5 text-body max-md:min-h-11 max-md:px-4', KIND[kind]);
 interface BtnProps extends ButtonHTMLAttributes<HTMLButtonElement> { kind?: keyof typeof KIND; small?: boolean; busy?: boolean; icon?: ReactNode }
 export function Button({ kind = 'secondary', small = false, busy = false, icon, children, className, disabled, type = 'button', ...rest }: BtnProps) {
   return <button type={type} disabled={disabled || busy} aria-busy={busy || undefined} className={cx(buttonClass(kind, small), className)} {...rest}>{busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden /> : icon}{children}</button>;
 }
 export function IconButton({ label, children, className, pressed, ...rest }: Omit<BtnProps, 'icon' | 'kind' | 'small' | 'busy'> & { label: string; pressed?: boolean }) {
-  return <button type="button" aria-label={label} title={label} aria-pressed={pressed} className={cx('grid h-9 w-9 shrink-0 place-items-center rounded-xl transition-colors disabled:opacity-40', pressed ? 'bg-brand-600 text-white' : 'text-ink-600 enabled:hover:bg-brand-50 enabled:hover:text-brand-700', className)} {...rest}>{children}</button>;
+  return <button type="button" aria-label={label} title={label} aria-pressed={pressed} className={cx('grid h-9 w-9 shrink-0 place-items-center rounded-xl transition disabled:opacity-40 max-md:h-11 max-md:w-11 max-md:enabled:active:scale-90', pressed ? 'bg-brand-600 text-white' : 'text-ink-600 enabled:hover:bg-brand-50 enabled:hover:text-brand-700', className)} {...rest}>{children}</button>;
 }
 
 // ───────── Etiquetas ─────────
@@ -74,7 +74,7 @@ export function Check({ label, checked, onChange, disabled }: { label: string; c
 /** Sí o no. */
 export function Switch({ label, on, busy = false, onChange, className }: { label: string; on: boolean; busy?: boolean; onChange: (v: boolean) => void; className?: string }) {
   return (
-    <button type="button" role="switch" aria-checked={on} disabled={busy} aria-busy={busy || undefined} onClick={() => onChange(!on)} className={cx('flex min-h-10 w-full items-center justify-between gap-3 text-body font-medium text-ink-800', className)}>{label}
+    <button type="button" role="switch" aria-checked={on} disabled={busy} aria-busy={busy || undefined} onClick={() => onChange(!on)} className={cx('flex min-h-10 w-full items-center justify-between gap-3 text-left text-body max-md:min-h-[52px] max-md:text-sm font-medium text-ink-800', className)}>{label}
       <span aria-hidden className={cx('h-6 w-10 shrink-0 rounded-full p-0.5 transition-colors', on ? 'bg-brand-600' : 'bg-ink-300', busy && 'animate-pulse')}><i className={cx('block h-5 w-5 rounded-full bg-white shadow-e1 transition-transform motion-reduce:transition-none', on && 'translate-x-4')} /></span></button>
   );
 }
@@ -86,7 +86,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, g
     <div ref={box} role="group" aria-label={label} className={cx('relative max-w-full gap-1 rounded-xl p-1', grid ? cx('grid bg-ink-100', options.length === 2 ? 'grid-cols-2' : 'grid-cols-3') : 'flex flex-wrap bg-white shadow-e1')}>
       <span ref={mark} aria-hidden className={cx('pointer-events-none invisible absolute left-0 top-0 rounded-lg', grid ? 'bg-white shadow-e1' : 'bg-brand-50')} />
       {options.map((o) => <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}
-        className={cx('relative min-h-7 whitespace-nowrap rounded-lg text-meta font-semibold transition-colors', grid ? 'px-0.5 py-0.5 leading-tight' : 'px-2.5', o.value === value ? 'text-brand-700' : 'text-ink-600 hover:text-brand-700')}>{o.label}{o.count !== undefined && <span className={cx('tabular-nums text-ink-500', grid ? 'block' : 'ml-1')}>{o.count}</span>}</button>)}
+        className={cx('relative min-h-7 whitespace-nowrap rounded-lg text-meta max-md:min-h-10 font-semibold transition-colors', grid ? 'px-0.5 py-0.5 leading-tight' : 'px-2.5', o.value === value ? 'text-brand-700' : 'text-ink-600 hover:text-brand-700')}>{o.label}{o.count !== undefined && <span className={cx('tabular-nums text-ink-500', grid ? 'block' : 'ml-1')}>{o.count}</span>}</button>)}
     </div>
   );
 }

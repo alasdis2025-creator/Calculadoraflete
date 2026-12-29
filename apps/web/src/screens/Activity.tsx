@@ -23,7 +23,7 @@ function Now({ providerId, now }: { providerId: string; now: number }) {
   useAppear(box, { from: { y: 10, scale: 0.96 } });
   if (!on.length) return null;
   return (
-    <section aria-label="En curso" className="flex shrink-0 flex-wrap items-center gap-2"><h2 className="mr-1 text-meta font-semibold text-ink-600">En curso</h2>
+    <section aria-label="En curso" className="flex shrink-0 flex-wrap items-center gap-2 max-md:-mx-4 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0"><h2 className="mr-1 text-meta font-semibold text-ink-600">En curso</h2>
       <ul ref={box} className="contents">{on.map((t) => { const s = truckStatus(t); return <li key={t.truckId}><Link to={`/?camion=${t.truckId}`} title={[t.driverName, t.providerName].filter(Boolean).join(' · ')} className="panel flex h-9 items-center gap-2 !rounded-full px-3.5 text-body text-ink-600 transition-colors hover:text-brand-700"><i aria-hidden className={cx('h-2 w-2 rounded-full', s === 'EN_MOVIMIENTO' && 'live-dot')} style={{ background: TRUCK_STATUS[s].color, color: TRUCK_STATUS[s].color }} /><b className="font-semibold text-ink-900">{t.plate}</b>{statusText(t, now)}</Link></li>; })}</ul>
     </section>
   );

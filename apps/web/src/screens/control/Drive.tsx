@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileText, CalendarPlus, Check, Flag, LoaderCircle, MapPin, Play, X } from 'lucide-react';
 import { haversineM } from '@alas/core/gps';
@@ -15,6 +16,7 @@ import { Appear, gsap, Num, reduced, useCascade, useGSAP } from '../../ui/motion
 import { toast } from '../../ui/toast.tsx';
 import { IDLE, TruckGlyph } from '../../ui/TruckGlyph.tsx';
 import { NextDeparture } from '../../shell/Departures.tsx';
+import { ACTION, tap, usePhone } from '../../ui/phone.ts';
 import { ScheduleTrip } from './ScheduleTrip.tsx';
 
 const LAST = 'alas-fleet-ultimo-camion', OTHER = 'otro';
@@ -29,7 +31,7 @@ function RoundButton({ label, icon, tone, busy, urgent, onClick }: { label: stri
     if (ref.current && !reduced()) gsap.from(ref.current.querySelectorAll('[data-swap]'), { y: 7, autoAlpha: 0, duration: 0.38, stagger: 0.05, ease: 'power3.out', clearProps: 'all' });
   }, { dependencies: [label, busy], revertOnUpdate: true });
   return (
-    <button ref={ref} type="button" onClick={onClick} disabled={busy} aria-busy={busy || undefined} className="ronda group relative grid h-[84px] w-[84px] shrink-0 touch-manipulation place-items-center rounded-full text-white outline-offset-4 max-md:h-[78px] max-md:w-[78px]">
+    <button ref={ref} type="button" onClick={onClick} disabled={busy} aria-busy={busy || undefined} className="ronda group relative grid h-[84px] w-[84px] shrink-0 touch-manipulation place-items-center rounded-full text-white outline-offset-4">
       {!busy && <i aria-hidden className={cx('onda absolute inset-0 rounded-full', red ? 'bg-red-600' : 'bg-brand-500', urgent && 'onda-ya')} />}
       <span className="ronda-cara absolute inset-0 overflow-hidden rounded-full bg-linear-to-b from-brand-500 to-brand-700 shadow-e3 ring-[3px] ring-white">
         <i aria-hidden className={cx('absolute inset-0 bg-linear-to-b from-[#EF4444] to-[#C81E1E] transition-opacity duration-500', red ? 'opacity-100' : 'opacity-0')} />
@@ -81,7 +83,7 @@ function StartSheet({ hint, onClose, onStarted, onSchedule }: { hint: string | n
   const start = () => run((fix) => api.post('/trips/start', { truckId: f.truckId, driverId: f.driverId, plannedTripId: f.planned || null, destinationPlaceId: f.place && f.place !== OTHER ? f.place : null, destinationText: f.place === OTHER ? f.text.trim() || null : null, odometerStartKm: odo ?? null, lat: fix?.lat ?? null, lon: fix?.lon ?? null, ...(drives ? { deviceId: tracker.device() } : {}) }));
   const list = d?.trucks.filter((t) => `${t.plate} ${t.providerName}`.toLowerCase().includes(find.trim().toLowerCase())), plan = d?.planned.find((p) => p.id === f.planned);
   return (
-    <Appear as="section" from={{ y: 60, scale: 0.7 }} origin="50% 100%" role="dialog" aria-label="Iniciar viaje" className="panel flex max-h-full w-[400px] max-w-full flex-col overflow-hidden">
+    <Appear as="section" from={{ y: 60, scale: 0.7 }} origin="50% 100%" role="dialog" aria-label="Iniciar viaje" className="panel flex max-h-full w-[400px] max-w-full flex-col overflow-hidden max-md:w-full max-md:!rounded-[24px]">
       <header className="flex items-center justify-between py-2.5 pl-5 pr-2.5"><h2 className="title text-xl">Iniciar viaje</h2><IconButton label="Cerrar" disabled={!!phase} onClick={onClose}><X size={18} aria-hidden /></IconButton></header>
       {phase && truck ? <div role="status" className="px-5 pb-6 text-center"><TruckLive size={truck.size} speedMps={16} off={false} className="mx-auto h-[120px] w-auto" /><p className="mt-2 flex items-center justify-center gap-1.5 text-sm font-semibold text-brand-700">{phase}<span aria-hidden className="alas-dots"><i /><i /><i /></span></p></div>
         : !d ? (q.error ? <ErrorState error={q.error} retry={q.refetch} /> : <Loading rows={4} />) : !d.trucks.length ? <Empty title="Sin camiones" /> : <>
@@ -124,10 +126,22 @@ function FinishTrip({ t, own, onClose, onDone }: { t: LiveTruck; own: boolean; o
   );
 }
 
+/** El botón principal, adentro del menú de abajo. */
+function ActionButton({ label, icon, tone, busy, urgent, onClick }: { label: string; icon: ReactNode; tone: 'brand' | 'red' | 'plain'; busy?: boolean; urgent?: boolean; onClick: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null), [slot, setSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => setSlot(document.getElementById(ACTION)), []);
+  useGSAP(() => { if (ref.current && !reduced()) gsap.fromTo(ref.current.querySelectorAll('[data-swap]'), { scale: 0.4, rotation: -35, autoAlpha: 0 }, { scale: 1, rotation: 0, autoAlpha: 1, duration: 0.55, ease: 'back.out(2)', clearProps: 'all' }); }, { dependencies: [label, busy, slot] });
+  return slot && createPortal(
+    <button ref={ref} type="button" data-tone={tone} disabled={busy} aria-busy={busy || undefined} onClick={() => { tap(); onClick(); }} className="accion">
+      {!busy && tone !== 'plain' && <i aria-hidden className={cx('onda accion-onda', tone === 'red' ? 'bg-red-600' : 'bg-brand-500', urgent && 'onda-ya')} />}
+      <span className="accion-cara"><span data-swap className="grid place-items-center">{busy ? <LoaderCircle size={25} className="animate-spin" aria-hidden /> : icon}</span></span><span className="accion-texto">{label}</span>
+    </button>, slot);
+}
+
 /** Pin de ubicación: al seguir al camión se levanta y late. */
-function FollowButton({ on, onClick }: { on: boolean; onClick: () => void }) {
+export function FollowButton({ on, onClick }: { on: boolean; onClick: () => void }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick} aria-label="Seguir con la cámara" title={on ? 'Dejar de seguir' : 'Seguir con la cámara'} className={cx('ubica relative grid h-12 w-12 place-items-center !rounded-full transition-[color,background-color,scale] duration-300 hover:scale-105 active:scale-90 max-md:h-[52px] max-md:w-[52px]', on ? 'bg-linear-to-b from-brand-500 to-brand-700 text-white shadow-pill ring-[3px] ring-white' : 'panel text-brand-700')}>
+    <button type="button" aria-pressed={on} onClick={onClick} aria-label="Seguir con la cámara" title={on ? 'Dejar de seguir' : 'Seguir con la cámara'} className={cx('ubica relative grid h-12 w-12 place-items-center !rounded-full transition-[color,background-color,scale] duration-300 hover:scale-105 active:scale-90', on ? 'bg-linear-to-b from-brand-500 to-brand-700 text-white shadow-pill ring-[3px] ring-white' : 'panel text-brand-700')}>
       {on && <i aria-hidden className="onda absolute inset-0 rounded-full bg-brand-500" />}
       <svg aria-hidden viewBox="0 0 24 24" width="25" height="25" className="relative overflow-visible">
         <ellipse className="ubica-piso" cx="12" cy="21" rx="5.5" ry="1.7" fill="none" stroke="currentColor" strokeWidth="1.5" />
@@ -143,7 +157,7 @@ function Done({ trip }: { trip: TripDetail }) {
   const sheet = useTripSheet(), box = useRef<HTMLDivElement>(null);
   useCascade(box, trip.id);
   return (
-    <Appear as="section" from={{ y: 50, scale: 0.8 }} origin="50% 100%" role="dialog" aria-label="Viaje terminado" className="panel w-[320px] max-w-full p-6 text-center"><div ref={box}>
+    <Appear as="section" from={{ y: 50, scale: 0.8 }} origin="50% 100%" role="dialog" aria-label="Viaje terminado" className="panel w-[320px] max-w-full p-6 text-center max-md:w-full max-md:!rounded-[24px]"><div ref={box}>
       <span data-a aria-hidden className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-emerald-600 text-white"><Check size={24} /></span>
       <p data-a className="mt-3 text-sm font-semibold text-ink-800">Viaje terminado</p>
       <p data-a className="figure mt-1 text-[44px]"><Num intro value={trip.recognizedM ?? trip.gpsM} format={km} /></p>
@@ -155,28 +169,33 @@ function Done({ trip }: { trip: TripDetail }) {
 }
 
 /** Lo que se maneja en el mapa: iniciar, seguir y finalizar. */
-export function Drive({ trucks, selected, open, onOpen, onFollowTrip, follow, onFollow }: { trucks: LiveTruck[]; selected: LiveTruck | null; open: boolean; onOpen: (v: boolean) => void; /** Lleva la cámara al camión que acaba de salir. */ onFollowTrip: (truckId: string) => void; follow: boolean; onFollow: (v: boolean) => void }) {
-  const me = useMe(), s = useTracker(), [finishing, setFinishing] = useState(false), [scheduling, setScheduling] = useState(false);
+export function Drive({ trucks, selected, open, onOpen, onFollowTrip, follow, onFollow, covered }: { /** La hoja del teléfono está abierta. */ covered: boolean; trucks: LiveTruck[]; selected: LiveTruck | null; open: boolean; onOpen: (v: boolean) => void; /** Lleva la cámara al camión que acaba de salir. */ onFollowTrip: (truckId: string) => void; follow: boolean; onFollow: (v: boolean) => void }) {
+  const me = useMe(), phone = usePhone(), s = useTracker(), [finishing, setFinishing] = useState(false), [scheduling, setScheduling] = useState(false);
   const mine = s.trip ? trucks.find((t) => t.truckId === s.trip!.truckId && t.tripId === s.trip!.id) ?? null : null;
   const target = mine ?? (!s.trip && !me.can('trips.drive') && selected?.tripId ? selected : null);
   const here = mine && s.fix ? s.fix : target && target.lat !== null && target.lon !== null ? { lat: target.lat, lon: target.lon } : null;
   const arrived = !!target && !!here && target.destinationLat != null && target.destinationLon != null && haversineM(here, { lat: target.destinationLat, lon: target.destinationLon }) < 350;
   if (!me.can('trips.start')) return null;
   return (
-    <div className={cx('pointer-events-none absolute inset-x-4 bottom-[92px] z-30 flex flex-col items-center justify-end gap-3 [&>*]:pointer-events-auto', open ? 'top-[84px]' : '')}>
+    <div className={cx('pointer-events-none absolute inset-x-4 bottom-[92px] z-30 flex flex-col items-center justify-end gap-3 [&>*]:pointer-events-auto', open ? 'top-[84px] max-md:top-3 max-md:bottom-[calc(var(--barra)+28px)]' : s.done ? 'max-md:bottom-[calc(var(--barra)+28px)]' : 'sobre-hoja max-md:right-20 max-md:items-start max-md:transition-opacity max-md:duration-300', phone && covered && !open && !s.done && 'opacity-0 [&>*]:!pointer-events-none')}>
       {s.lost && <Appear from={{ y: 20 }} role="alert" className="panel flex items-center gap-3 py-2 pl-4 pr-2 text-body text-ink-800">{s.lost}<IconButton label="Cerrar aviso" onClick={tracker.dismiss}><X size={16} aria-hidden /></IconButton></Appear>}
       {s.done ? <Done trip={s.done} /> : open ? <StartSheet hint={selected?.tripId ? null : selected?.truckId ?? null} onClose={() => onOpen(false)} onStarted={(id) => { onOpen(false); onFollowTrip(id); }} onSchedule={me.can('trips.create') ? () => { onOpen(false); setScheduling(true); } : null} /> : <>
         {s.trip && !s.ending && s.gps !== 'OK' && <Chip tone={s.gps === 'DENEGADO' ? 'red' : 'amber'}>{s.gps === 'DENEGADO' ? 'Permití la ubicación' : 'Buscando GPS'}</Chip>}
         {s.ending ? <Chip tone="amber">Se envía al volver la señal</Chip> : s.pending > 12 && <Chip tone="amber">{int(s.pending)} puntos por enviar</Chip>}
         {arrived && !s.ending && <Chip tone="green"><MapPin size={14} aria-hidden className="mr-1 inline align-[-2px]" />Llegó a {target.destinationName}</Chip>}
         {!target && !s.trip && <NextDeparture onStart={(id) => { onFollowTrip(id); onOpen(true); }} />}
-        {/* Tres lugares: el principal queda siempre al centro, haya o no botón de seguir. En el teléfono, seguir va contra el borde derecho, a mano del pulgar. */}
-        <div className="!pointer-events-none grid grid-cols-[48px_auto_48px] items-center gap-4 max-md:w-full max-md:grid-cols-[1fr_auto_1fr] [&>*]:pointer-events-auto"><span aria-hidden className="!pointer-events-none" />
+        {!phone && <>
+        {/* Tres lugares: el principal queda siempre al centro, haya o no botón de seguir.  */}
+        <div className="!pointer-events-none grid grid-cols-[48px_auto_48px] items-center gap-4 [&>*]:pointer-events-auto"><span aria-hidden className="!pointer-events-none" />
           {target ? <RoundButton tone="red" label="Finalizar viaje" icon={<Flag size={22} aria-hidden />} busy={s.ending} urgent={arrived} onClick={() => setFinishing(true)} />
             : <RoundButton tone="brand" label={s.trip ? 'Iniciando' : 'Iniciar viaje'} busy={!!s.trip} icon={<Play size={24} fill="currentColor" aria-hidden />} onClick={() => onOpen(true)} />}
-          {selected?.tripId && <Appear className="max-md:justify-self-end" from={{ x: innerWidth < 768 ? -Math.min(150, innerWidth * 0.36) : -26, scale: 0.4 }}><FollowButton on={follow} onClick={() => onFollow(!follow)} /></Appear>}
-        </div>
+          {selected?.tripId && <Appear from={{ x: -26, scale: 0.4 }}><FollowButton on={follow} onClick={() => onFollow(!follow)} /></Appear>}
+        </div></>}
       </>}
+      {/* Uno solo para todo: iniciar, cerrar y finalizar. */}
+      {phone && (open || s.done ? <ActionButton tone="plain" label="Cerrar" icon={<X size={26} aria-hidden />} onClick={() => (open ? onOpen(false) : tracker.dismiss())} />
+        : target ? <ActionButton tone="red" label="Finalizar" icon={<Flag size={24} fill="currentColor" aria-hidden />} busy={s.ending} urgent={arrived} onClick={() => setFinishing(true)} />
+        : <ActionButton tone="brand" label={s.trip ? 'Iniciando' : 'Iniciar'} busy={!!s.trip} icon={<Play size={26} fill="currentColor" aria-hidden className="ml-0.5" />} onClick={() => onOpen(true)} />)}
       {finishing && target && <FinishTrip t={target} own={target === mine} onClose={() => setFinishing(false)} onDone={() => setFinishing(false)} />}
       {scheduling && <ScheduleTrip onClose={() => setScheduling(false)} />}
     </div>

@@ -35,17 +35,17 @@ export function Chat() {
 function Drawer({ wanted }: { wanted: string | null }) {
   const me = useMe(), chats = useChats(), box = useRef<HTMLElement>(null), leaving = useRef(false), provider = me.role === 'PROVEEDOR';
   const id = provider ? chats.data?.[0]?.providerId ?? null : wanted, chat = chats.data?.find((c) => c.providerId === id);
-  useGSAP(() => { if (box.current && !reduced()) gsap.from(box.current, { x: 40, y: -10, scale: 0.94, opacity: 0, transformOrigin: '100% 0', duration: 0.55, ease: 'expo.out', clearProps: 'opacity,transform,transformOrigin' }); }, []);
+  useGSAP(() => { if (box.current && !reduced()) gsap.from(box.current, { ...(innerWidth < 768 ? { y: 70 } : { x: 40, y: -10, scale: 0.94 }), opacity: 0, transformOrigin: '100% 0', duration: 0.55, ease: 'expo.out', clearProps: 'opacity,transform,transformOrigin' }); }, []);
   const close = () => {
     if (leaving.current) return;
     leaving.current = true;
     const end = () => { closeChat(); document.querySelector<HTMLElement>('[data-chat]')?.focus(); };
-    if (reduced() || !box.current) end(); else gsap.to(box.current, { x: 32, scale: 0.96, opacity: 0, transformOrigin: '100% 0', duration: 0.2, ease: 'power2.in', onComplete: end });
+    if (reduced() || !box.current) end(); else gsap.to(box.current, { ...(innerWidth < 768 ? { y: 60 } : { x: 32, scale: 0.96 }), opacity: 0, transformOrigin: '100% 0', duration: 0.2, ease: 'power2.in', onComplete: end });
   };
   return (
     <section ref={box} role="dialog" aria-label="Mensajes" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}
       className="panel fixed bottom-5 right-4 top-[84px] z-40 flex w-[392px] flex-col overflow-hidden angosto:inset-0 angosto:w-auto angosto:!rounded-none">
-      <header className="flex h-[68px] shrink-0 items-center gap-3 bg-linear-to-r from-brand-700 to-brand-500 pl-4 pr-2 text-white">
+      <header className="flex min-h-[68px] shrink-0 items-center gap-3 bg-linear-to-r from-brand-700 to-brand-500 pl-4 pr-2 text-white max-md:pt-[env(safe-area-inset-top)]">
         {id && !provider && <IconButton label="Volver a las conversaciones" onClick={() => openChat()} className="-ml-2 -mr-1 !text-white hover:!bg-white/15"><ChevronLeft size={20} aria-hidden /></IconButton>}
         <Head key={id ?? 'lista'}>
           {id && <ChatAvatar office={provider} live={!provider && !!chat?.onTrip} onDark />}

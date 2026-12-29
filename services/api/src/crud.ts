@@ -72,7 +72,7 @@ const ENTITIES: Record<string, Entity> = {
     create: z.object({ imei: z.string().regex(/^\d{14,16}$/, 'El IMEI tiene 15 dígitos'), truckId: uuid.nullish(), model: txt(80), simIccid: txt(24), active: z.boolean().optional() }),
   },
 };
-async function reassign(q: Q, ctx: Ctx, me: Me, truckId: string, providerId: string, driverId: string | null) {
+export async function reassign(q: Q, ctx: Ctx, me: Me, truckId: string, providerId: string, driverId: string | null) {
   await q.query('update truck_assignments set valid_to = $2 where truck_id = $1 and valid_to is null', [truckId, ctx.now()]);
   await q.query('insert into truck_assignments(truck_id, provider_id, driver_id, valid_from, assigned_by) values ($1,$2,$3,$4,$5)', [truckId, providerId, driverId, ctx.now(), me.id]);
 }

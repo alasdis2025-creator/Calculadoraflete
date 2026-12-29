@@ -10,6 +10,7 @@ const RULES = {
   'trips.view': AOF, 'trips.create': AO, 'trips.track': AO, 'trips.adjust': A, 'trips.approve': A, 'trips.void': AO, 'trips.close': AO, 'trips.notes': AO, 'trips.extras': AF,
   'settlements.view': AF, 'settlements.create': AF, 'settlements.approve': A, 'settlements.pay': AF, 'settlements.void': A,
   'alerts.view': AO, /** Conversación entre la oficina y el proveedor. */ 'chat.use': AOP, 'audit.view': A, /** Importes en el mapa. */ 'prices.view': A,
+  /** Ajustes: los maestros para la oficina, lo propio para el proveedor. */ 'settings.view': ['ADMIN', 'OPERADOR', 'FINANZAS', 'PROVEEDOR'], /** Actualizar sus camiones, conductores y contacto. */ 'own.edit': ['PROVEEDOR'],
   'catalog.view': AOF, 'catalog.edit': A, 'users.view': A, /** Mirar el sistema como otra cuenta. */ 'preview.open': A, 'devices.view': A, 'params.view': AO, 'params.edit': A,
 } as const satisfies Record<string, readonly string[]>;
 export type Action = keyof typeof RULES;

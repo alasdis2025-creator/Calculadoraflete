@@ -17,6 +17,7 @@ import { Button, cx, ErrorState, IconButton, Popover, Select, useDebounced } fro
 import { Appear, Num, useAppear, useCascade, useMarker } from '../../ui/motion.tsx';
 import { TruckGlyph, truckColor } from '../../ui/TruckGlyph.tsx';
 import { ChatAvatar } from '../../chat/ChatAvatar.tsx';
+import { usePhone } from '../../ui/phone.ts';
 import { toast } from '../../ui/toast.tsx';
 
 /** Lo que se eligió en el buscador o tocando un punto del mapa. `placeId`: ya es un lugar de ALAS. */
@@ -29,7 +30,7 @@ const Tile = ({ icon: Icon, color }: { icon: LucideIcon; color: string }) => <sp
 // ───────── Buscador ─────────
 interface Row { key: string; group: string; title: string; note: string; tile: ReactNode; pick: () => void }
 export function SearchBox({ trucks, places, near, onTruck, onPlace, inputRef, onOpen }: { trucks: LiveTruck[]; places: readonly PlaceRow[]; near: () => { lat: number; lon: number } | null; onTruck: (id: string) => void; onPlace: (f: Found) => void; inputRef: RefObject<HTMLInputElement | null>; onOpen: (open: boolean) => void }) {
-  const [text, setText] = useState(''), [at, setAt] = useState(0), id = useId(), q = text.trim().toLowerCase(), open = q.length >= 2;
+  const phone = usePhone(), [text, setText] = useState(''), [at, setAt] = useState(0), id = useId(), q = text.trim().toLowerCase(), open = q.length >= 2;
   const debounced = useDebounced(q, 180), geo = useGeoSearch(debounced, near), waiting = debounced !== q || geo.isFetching;
   useEffect(() => { onOpen(open); }, [open, onOpen]);
   const done = () => { setText(''); inputRef.current?.blur(); };
@@ -55,9 +56,9 @@ export function SearchBox({ trucks, places, near, onTruck, onPlace, inputRef, on
   return (
     <div data-in="left" className="panel flex min-h-14 shrink flex-col overflow-hidden !rounded-[18px] transition-shadow focus-within:shadow-[0_0_0_2px_#17729E,var(--e3)]" onKeyDown={key}>
       <div className="flex h-14 shrink-0 items-center gap-3 pl-2 pr-2">
-        <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-linear-to-b from-brand-500 to-brand-700 text-white">{open && waiting ? <LoaderCircle size={18} className="animate-spin" /> : <Search size={18} />}</span>
+        <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-linear-to-b from-brand-500 to-brand-700 text-white">{open && waiting ? <LoaderCircle size={18} className="animate-spin" /> : phone && !open ? <img src="/marca-alas.png" alt="" className="h-[18px] w-auto" /> : <Search size={18} />}</span>
         <input ref={inputRef} type="text" role="combobox" aria-label="Buscar en el mapa" aria-expanded={open} aria-controls={`${id}-lista`} aria-autocomplete="list" aria-activedescendant={open && rows.length ? `${id}-${active}` : undefined} autoComplete="off" spellCheck={false}
-          placeholder="Ciudad, dirección o camión" value={text} onChange={(e) => setText(e.target.value)} className="h-full min-w-0 flex-1 bg-transparent text-sm text-ink-900 outline-none placeholder:text-ink-500" />
+          placeholder="Ciudad, dirección o camión" value={text} onChange={(e) => setText(e.target.value)} className="h-full min-w-0 flex-1 bg-transparent text-sm max-md:text-base text-ink-900 outline-none placeholder:text-ink-500" />
         {text ? <IconButton label="Borrar" onClick={() => { setText(''); inputRef.current?.focus(); }}><X size={16} aria-hidden /></IconButton> : <kbd aria-hidden className="mr-1.5 grid h-6 w-6 place-items-center rounded-lg bg-ink-100 text-caption font-semibold text-ink-500 angosto:hidden">/</kbd>}
       </div>
       {open && <div className="min-h-0 overflow-y-auto border-t border-ink-100">
@@ -89,14 +90,16 @@ export function FilterChips({ trucks, value, onChange, provider, onClearProvider
   // Solo lo que hay: nada en cero, ni "En viaje", que es la suma de los demás.
   const shown = FILTERS.map((f, i) => ({ ...f, n: counts[i]! })).filter((f) => f.value === 'TODOS' || f.value === value || (f.n > 0 && f.value !== 'EN_VIAJE'));
   useMarker(box, mark, `${value} ${provider ?? ''} ${shown.map((f) => f.value).join()}`);
+  // Una sola opción no filtra nada: en el teléfono no ocupa lugar.
+  const alone = shown.length < 2;
   return (
     <div data-in="left" className="flex shrink-0 flex-col items-start gap-2">
-      <div ref={box} role="group" aria-label="Qué camiones mostrar" className="panel relative flex w-full gap-0.5 overflow-x-auto !rounded-[18px] p-1.5 [scrollbar-width:none]">
+      <div ref={box} role="group" aria-label="Qué camiones mostrar" className={cx('panel relative flex w-full gap-0.5 overflow-x-auto !rounded-[18px] p-1.5 [scrollbar-width:none] max-md:p-1', alone && 'max-md:hidden')}>
         <span ref={mark} aria-hidden className="pointer-events-none invisible absolute left-0 top-0 rounded-xl bg-linear-to-b from-brand-500 to-brand-700 shadow-pill" />
         {shown.map((f) => { const on = f.value === value; return (
-          <button key={f.value} type="button" aria-pressed={on} onClick={() => onChange(on ? 'TODOS' : f.value)} className={cx('relative flex h-[52px] min-w-[80px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-[color,background-color,scale] duration-200 active:scale-95', on ? 'text-white' : 'text-ink-600 hover:bg-tint hover:text-brand-700')}>
-            <span className={cx('flex items-center gap-1.5 text-[18px] font-semibold leading-none tabular-nums', !on && 'text-ink-900')}>{f.color && <i aria-hidden className={cx('h-2 w-2 rounded-full', on && 'ring-2 ring-white/80')} style={{ background: f.color }} />}<Num value={f.n} format={int} /></span>
-            <span className="whitespace-nowrap text-caption font-medium">{f.label}</span>
+          <button key={f.value} type="button" aria-pressed={on} onClick={() => onChange(on ? 'TODOS' : f.value)} className={cx('relative flex h-[52px] min-w-[80px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-[color,background-color,scale] duration-200 active:scale-95 max-md:h-10 max-md:min-w-max max-md:flex-row max-md:gap-1.5 max-md:!rounded-[14px] max-md:px-3', on ? 'text-white' : 'text-ink-600 hover:bg-tint hover:text-brand-700')}>
+            <span className={cx('flex items-center gap-1.5 text-[18px] font-semibold leading-none tabular-nums max-md:text-[15px]', !on && 'text-ink-900')}>{f.color && <i aria-hidden className={cx('h-2 w-2 rounded-full', on && 'ring-2 ring-white/80')} style={{ background: f.color }} />}<Num value={f.n} format={int} /></span>
+            <span className="whitespace-nowrap text-caption font-medium max-md:text-meta">{f.label}</span>
           </button>); })}
       </div>
       {provider && <button type="button" onClick={onClearProvider} aria-label={`Quitar filtro ${provider}`} className="flex h-9 max-w-full items-center gap-1.5 rounded-full bg-white pl-3.5 pr-2.5 text-meta font-semibold text-brand-700 shadow-e2 transition-colors hover:bg-brand-50"><span className="truncate">{provider}</span><X size={14} aria-hidden /></button>}
@@ -107,12 +110,17 @@ export function FilterChips({ trucks, value, onChange, provider, onClearProvider
 // ───────── Capas ─────────
 function Toggle({ on, label, icon: Icon, onClick }: { on: boolean; label: string; icon: LucideIcon; onClick: () => void }) {
   return (
-    <button data-a type="button" role="switch" aria-checked={on} onClick={onClick} className={cx('flex h-11 w-full items-center gap-3 rounded-xl px-2 text-left text-body font-medium transition-colors hover:bg-brand-50', on ? 'text-ink-900' : 'text-ink-600')}>
+    <button data-a type="button" role="switch" aria-checked={on} onClick={onClick} className={cx('flex h-11 w-full items-center gap-3 rounded-xl px-2 text-left text-body font-medium max-md:h-[52px] max-md:px-0 max-md:text-sm transition-colors hover:bg-brand-50', on ? 'text-ink-900' : 'text-ink-600')}>
       <span aria-hidden className={cx('grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors duration-200', on ? 'bg-brand-600 text-white' : 'bg-brand-50 text-brand-700')}><Icon size={17} /></span>
       <span className="flex-1">{label}</span>
-      <span aria-hidden className={cx('h-5 w-9 rounded-full p-0.5 transition-colors duration-200', on ? 'bg-brand-600' : 'bg-ink-300')}><i className={cx('block h-4 w-4 rounded-full bg-white shadow-e1 transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)]', on && 'translate-x-4')} /></span>
+      <span aria-hidden className={cx('h-5 w-9 rounded-full p-0.5 transition-colors duration-200 max-md:h-6 max-md:w-10', on ? 'bg-brand-600' : 'bg-ink-300')}><i className={cx('block h-4 w-4 rounded-full bg-white shadow-e1 max-md:h-5 max-md:w-5 transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)]', on && 'translate-x-4')} /></span>
     </button>
   );
+}
+/** Puntos de interés, para la hoja del teléfono. */
+export function PoiList() {
+  const { pois } = useMapPref();
+  return <div className="mt-1 grid grid-cols-1 border-t border-ink-100 pt-1">{POI_KINDS.map((k) => <Toggle key={k} on={pois.includes(k)} label={POI[k].label} icon={ICON[k]} onClick={() => setMapView({ pois: pois.includes(k) ? pois.filter((x) => x !== k) : [...pois, k] })} />)}</div>;
 }
 function LayerList() {
   const { trails, pois } = useMapPref(), box = useRef<HTMLDivElement>(null);

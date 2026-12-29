@@ -132,5 +132,46 @@ dialog.modal::backdrop { background: rgba(6, 47, 68, .42); animation: late .25s 
 .noche .control:disabled { background: rgba(255, 255, 255, .05); color: #9DAEC3; }
 .noche .skeleton { background-image: linear-gradient(90deg, #1A2C48 25%, #243A5B 45%, #1A2C48 65%); }
 .noche ::-webkit-scrollbar-thumb { background-color: #45597A; }
+/* Tira de opciones a todo el ancho, con la elegida en relieve. */
+.tira > div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--color-ink-100); box-shadow: none; }
+.tira > div > span:first-child { background: #fff; box-shadow: var(--e1); }
+.noche .tira > div > span:first-child { background: rgba(255, 255, 255, .16); }
+/* Teléfono: menú abajo (--barra) y hoja que asoma encima (--asoma). Todo se mueve con transform y opacity. */
+:root { --barra: 0px; --asoma: 76px; }
+@media (max-width: 767px) {
+  :root { --barra: calc(62px + env(safe-area-inset-bottom)); }
+  .control { min-height: 44px; }
+  .glass .alas-map .maplibregl-ctrl-bottom-right { bottom: calc(var(--barra) + var(--asoma)); }
+  .sobre-hoja { bottom: calc(var(--barra) + var(--asoma) + 26px) !important; }
+  .barra { height: var(--barra); padding: 0 6px env(safe-area-inset-bottom); background: #fff; box-shadow: 0 -.5px 0 rgba(19, 36, 55, .1), 0 -10px 30px -12px rgba(19, 36, 55, .22); }
+  .barra::before { content: ''; position: absolute; left: 50%; top: -22px; width: 70px; height: 70px; margin-left: -35px; border-radius: 50%; background: inherit; }
+  .barra:not(:has(#accion-movil))::before { display: none; }
+  .pestana-marca { top: 6.5px; }
+  .pestana-cara { transition: transform 320ms cubic-bezier(.34, 1.56, .64, 1); }
+  .pestana:active .pestana-cara { transform: scale(.82); transition-duration: 80ms; }
+  .pestana-salta { animation: salta 520ms cubic-bezier(.34, 1.56, .64, 1); }
+  @keyframes salta { 35% { transform: translateY(-5px) scale(1.12); } 70% { transform: translateY(1px) scale(.96); } }
+  .accion { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; touch-action: manipulation; user-select: none; }
+  .accion-cara, .accion-onda { position: absolute; left: 50%; top: -15px; width: 56px; height: 56px; margin-left: -28px; border-radius: 50%; }
+  .accion-cara { display: grid; place-items: center; color: #fff; background: linear-gradient(#17729E, #0B4A6B); box-shadow: 0 8px 18px -5px rgba(13, 91, 131, .55), inset 0 1px 0 rgba(255, 255, 255, .3); transition: transform 380ms cubic-bezier(.34, 1.56, .64, 1); }
+  [data-tone='red'] > .accion-cara { background: linear-gradient(#EF4444, #C81E1E); box-shadow: 0 8px 18px -5px rgba(200, 30, 30, .55), inset 0 1px 0 rgba(255, 255, 255, .3); }
+  [data-tone='plain'] > .accion-cara { color: #0B4A6B; background: #EBF4F8; box-shadow: inset 0 0 0 1px rgba(13, 91, 131, .16); }
+  .noche [data-tone='plain'] > .accion-cara { color: #EDF3FB; background: #2B466C; }
+  .accion:active .accion-cara { transform: scale(.88); transition-duration: 80ms; }
+  .accion-texto { position: relative; padding-bottom: 6.5px; font-size: 10.5px; line-height: 14px; font-weight: 700; color: #0B4A6B; }
+  [data-tone='red'] > .accion-texto { color: #B91C1C; }
+  .hoja-mapa { bottom: var(--barra); max-height: min(560px, 100% - var(--barra) - 124px); border-radius: 24px 24px 0 0; background: #fff; box-shadow: 0 0 0 .5px rgba(19, 36, 55, .1), 0 -12px 34px -14px rgba(19, 36, 55, .3); transform: translate3d(0, calc(100% - var(--asoma)), 0); transition: transform 460ms cubic-bezier(.22, 1.12, .36, 1), opacity 200ms; will-change: transform; }
+  .glass .hoja-mapa { --color-tint: #F3F7FB; }
+  .noche .glass .hoja-mapa { --color-tint: rgba(255, 255, 255, .07); }
+  .hoja-mapa::after { content: ''; position: absolute; inset: 100% 0 auto; height: 420px; background: inherit; }
+  .hoja-mapa.hoja-abierta { transform: none; }
+  .hoja-mapa.hoja-ida { transform: translate3d(0, 100%, 0); opacity: 0; }
+  .hoja-asa::before { content: ''; position: absolute; left: 50%; top: 7px; width: 36px; height: 4px; margin-left: -18px; border-radius: 9px; background: currentColor; opacity: .2; }
+  .noche .barra { background: #14263F; box-shadow: 0 -.5px 0 rgba(255, 255, 255, .16), 0 -10px 30px -12px rgba(0, 0, 0, .6); }
+  ::-webkit-scrollbar { width: 0; height: 0; }
+  .noche .hoja-mapa { background: #182D4B; box-shadow: 0 0 0 .5px rgba(255, 255, 255, .2), 0 -12px 34px -14px rgba(0, 0, 0, .7); }
+  .noche .accion-texto { color: #8FCDEE; }
+  .noche [data-tone='red'] > .accion-texto { color: #FF9C94; }
+}
 /* Con una salida anunciada sobre el botón, la tarjeta del pie le deja lugar. */
 @media (max-width: 1099px) { .glass:has([data-salida]) [data-tarjeta] { bottom: 250px; max-height: calc(100% - 468px); } }

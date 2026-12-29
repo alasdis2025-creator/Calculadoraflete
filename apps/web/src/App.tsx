@@ -27,6 +27,7 @@ const SettlementPage = page(() => import('./screens/SettlementPage.tsx'), 'Settl
 const Alerts = page(() => import('./screens/Alerts.tsx'), 'Alerts');
 const Audit = page(() => import('./screens/Audit.tsx'), 'Audit');
 const PhoneView = page(() => import('./screens/PhoneView.tsx'), 'PhoneView');
+const Account = page(() => import('./screens/account/Account.tsx'), 'Account');
 const SettingsPage = page(() => import('./screens/settings/SettingsPage.tsx'), 'SettingsPage');
 
 const newClient = () => new QueryClient({
@@ -83,7 +84,7 @@ function Screens() {
             <Route path="/alertas" element={<Guard need="alerts.view"><Alerts /></Guard>} />
             <Route path="/auditoria" element={<Guard need="audit.view"><Audit /></Guard>} />
             {!previewing && <Route path="/vista-movil" element={<Guard need="preview.open"><PhoneView /></Guard>} />}
-            <Route path="/ajustes/:section?" element={<Guard need="catalog.view"><SettingsPage /></Guard>} />
+            <Route path="/ajustes/:section?" element={<Guard need="settings.view">{me.can('own.edit') ? <Account /> : <SettingsPage />}</Guard>} />
             <Route path="*" element={<Navigate to={homeFor(me.role)} replace />} />
           </Routes>
         </Suspense>

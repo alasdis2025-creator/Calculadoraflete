@@ -57,19 +57,20 @@ function ModelControl({ t }: { t: LiveTruck }) {
 }
 
 /** Ficha en vivo del camión elegido. `trip`: undefined mientras no llegó su detalle. */
-export function TruckCard({ t, trip, now, open, fold, onBack }: { t: LiveTruck; trip: TripDetail | undefined; now: number; open: boolean; fold: ReactNode; onBack: () => void }) {
+export function TruckCard({ t, trip, now, open, fold, onBack, bare }: { /** Sin encabezado: en el teléfono ya está en lo que asoma de la hoja. */ bare?: boolean; t: LiveTruck; trip: TripDetail | undefined; now: number; open: boolean; fold: ReactNode; onBack: () => void }) {
   const me = useMe(), stops = trip?.stops, seconds = t.startedAt ? Math.max(0, (now - Date.parse(t.startedAt)) / 1000) : null;
   const stopped = stops?.reduce((sum, s) => sum + s.durationS, 0);
   return (
     <>
-      <div className="relative -mx-5 -mt-5 bg-linear-to-b from-brand-600/12 to-transparent px-5 pt-3">
+      {bare ? <div data-a className="flex items-center gap-4 rounded-2xl bg-linear-to-b from-brand-600/12 to-transparent px-4 py-2"><TruckLive key={t.truckId + sizeOf(t)} size={sizeOf(t)} speedMps={t.tripId && truckStatus(t) === 'EN_MOVIMIENTO' ? Math.max(1, t.speedMps ?? 1) : 0} off={!!t.tripId && ['SIN_CONEXION', 'SIN_SENAL_GPS'].includes(truckStatus(t))} className="h-[92px] w-auto" /><div className="min-w-0"><p className="text-sm font-semibold text-ink-900">{t.providerName}</p><p className="text-meta text-ink-500">Camión {SIZE[sizeOf(t)].toLowerCase()}</p></div></div>
+        : <div className="relative -mx-5 -mt-5 bg-linear-to-b from-brand-600/12 to-transparent px-5 pt-3">
         <header className="flex items-center justify-between gap-2"><button type="button" onClick={onBack} aria-label="Volver al resumen" className="-ml-2 grid h-9 w-9 place-items-center rounded-xl text-ink-600 transition-colors hover:bg-white hover:text-brand-700"><ChevronLeft size={18} aria-hidden /></button><StatusPill t={t} />{fold}</header>
         <div className={cx('flex justify-center', !open && 'angosto:hidden')}><TruckLive key={t.truckId + sizeOf(t)} size={sizeOf(t)} speedMps={t.tripId && truckStatus(t) === 'EN_MOVIMIENTO' ? Math.max(1, t.speedMps ?? 1) : 0} off={!!t.tripId && ['SIN_CONEXION', 'SIN_SENAL_GPS'].includes(truckStatus(t))} className="h-[110px] w-auto" /></div>
         <div data-a className="flex items-end justify-between gap-3">
           <div className="min-w-0"><h2 className="figure text-[30px]">{t.plate}</h2><p className="truncate text-body font-semibold text-ink-800" title={t.providerName}>{t.providerName}</p><p className="flex items-center gap-1.5 text-meta text-ink-500"><TruckGlyph size={sizeOf(t)} height={14} className="shrink-0 text-brand-600" />Camión {SIZE[sizeOf(t)].toLowerCase()}</p></div>
           {t.tripId && <p className="shrink-0 text-right"><span className="figure block text-[30px] text-brand-700"><Num intro value={t.gpsTime ? t.distanceM : null} format={km} /></span><span className="flex items-center justify-end gap-1.5 text-meta text-ink-500">{t.linkState === 'EN_LINEA' && <Dot tone="green" live />}recorridos</span></p>}
         </div>
-      </div>
+      </div>}
       <div className={cx(!open && 'angosto:hidden')}>
         {t.tripId && trip && me.can('prices.view') && <Price t={t} trip={trip} />}
         {t.tripId && <dl data-a className="mt-4"><Fact label="Conductor"><b className="font-semibold">{t.driverName ?? NO_DATA}</b></Fact></dl>}

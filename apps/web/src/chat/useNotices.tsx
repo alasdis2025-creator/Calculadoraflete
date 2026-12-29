@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, CircleCheck, CirclePause, Flag, MessageCircle, Play } from 'lucide-react';
 import { mapLink, noticeKey, tell, worthTelling } from '../lib/activity.ts';
@@ -48,11 +48,11 @@ export function useNotices() {
     }
   }, [chats, view, me.role, qc]);
   // Se ofrece una vez por equipo; después queda en Ajustes.
-  const push = usePush().state;
+  const push = usePush().state, there = useLocation().pathname.startsWith('/ajustes');
   useEffect(() => {
-    if (push !== 'apagadas' || offered.get()) return;
+    if (push !== 'apagadas' || there || offered.get()) return;
     notify({ id: 'push', stay: true, icon: <BellRing size={18} />, title: 'Activar notificaciones', text: 'También con el teléfono bloqueado', onClose: offered.set, go: () => { offered.set(); enablePush().catch((e: unknown) => toast(errorText(e))); } });
     return () => dismiss('push');
-  }, [push]);
+  }, [push, there]);
   useEffect(() => clearNotices, []);
 }
