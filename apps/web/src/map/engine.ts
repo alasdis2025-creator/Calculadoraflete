@@ -14,13 +14,15 @@ import type { StopProps, TrackLine } from './features.ts';
 import { approxMeters, boundsOf, metersPerPixel } from './geo.ts';
 import type { LatLon } from './geo.ts';
 import { addTruckIcons } from './icons.ts';
-import { LAYER, ONLY_ICONS, ONLY_MODELS, SOURCE, TRAIL, FLOW_OPACITY, drawnUntil, flowLight, glowOpacity, FLOW_PX, HALO, lineWidthAt, overlayLayers, overlaySources } from './overlay.ts';
+import { LAYER, ONLY_ICONS, ONLY_MODELS, SOURCE, TRAIL, glowOpacity, lineWidthAt, overlayLayers, overlaySources } from './overlay.ts';
 import type { SourceId } from './overlay.ts';
 import { addBaseIcons, poiFeatures, showPoiArt } from './pois.ts';
 import { BUILDINGS_3D, FIRST_PLACE_LABEL, STYLE_URL, fleetStyle, plainStyle, resolveStyle, usesOwnServer } from './styles.ts';
+import { Quality } from './quality.ts';
 import { MODEL_DOT_PX, MODEL_STEM_PX, fitPadding, layoutTags } from './tag-layout.ts';
 import type { TagPlacement } from './tag-layout.ts';
 import { TruckTags, isOnTag } from './tags.ts';
+import { FLOW_PX, TrailLight } from './trail-light.ts';
 import { MAX_GROUP_ZOOM, groupTrucks } from './truck-groups.ts';
 import type { TruckGroup } from './truck-groups.ts';
 // Solo el tipo: three se baja aparte, mientras carga el mapa base.
@@ -41,16 +43,16 @@ const PARAGUAY: [number, number, number, number] = [-62.65, -27.61, -54.25, -19.
 const STYLE_TIMEOUT_MS = 15_000;
 /** Al seguir un camión se ve la calle por la que va. */
 const FOLLOW_ZOOM = 15.5;
-/** Con camiones en movimiento se dibuja en cada cuadro. Si la placa no da, baja sola a unos 30 por segundo durante un rato. */
-const CALM = { frameMs: 30, slowMs: 24, forMs: 15_000 };
+/** Con camiones en movimiento se dibuja en cada cuadro. Si la placa no da ni con menos nitidez, uno de cada dos (quality.ts). */
+const CALM_FRAME_MS = 30;
 /** Chapas, marcas y reparto de fichas: van por el worker. Se rehacen cuando un camión a 90 km/h avanza un píxel. */
 const LABEL_MS = { min: 100, max: 1000 };
 const labelMs = (mpp: number) => Math.min(LABEL_MS.max, Math.max(LABEL_MS.min, (mpp / 25) * 1000));
 const VIEW_MS = 100;
-/** Cada cuánto avanza la luz del recorrido: 30 por segundo se ve continuo y deja aire a los camiones. */
-const FLOW_MS = 32;
 /** Recorridos: van debajo de los lugares y de los nombres. */
-const UNDER_POIS: ReadonlySet<string> = new Set([SOURCE.trails, SOURCE.light, SOURCE.track, SOURCE.progress]);
+const UNDER_POIS: ReadonlySet<string> = new Set([SOURCE.trails, SOURCE.track, SOURCE.progress]);
+/** Vacías la mayor parte del tiempo. El mapa pide y procesa teselas de cada fuente a la vista, tenga datos o no: sin datos se esconden. */
+const OFTEN_EMPTY: ReadonlySet<string> = new Set([SOURCE.stops, SOURCE.track, SOURCE.progress, SOURCE.ends, SOURCE.accuracy, SOURCE.pois]);
 const PITCH_3D = 55;
 const NO_PADDING: MapPadding = { top: 0, right: 0, bottom: 0, left: 0 };
 const EMPTY = collection<never, never>([]);
@@ -95,9 +97,7 @@ export class FleetMapEngine implements FleetMapHandle {
   #contextLost = false;
   #frame = 0;
   #lastFrame = 0;
-  #lastTick = 0;
-  #tickMs = 16;
-  #calmUntil = 0;
+  readonly #quality = new Quality(window.devicePixelRatio);
   #lastLabels = 0;
   readonly #book = new TrailBook();
   #TruckLayer: typeof TruckLayer | null = null;
@@ -116,13 +116,15 @@ export class FleetMapEngine implements FleetMapHandle {
   #pointed: string | null = null;
   #pointTimer = 0;
   #viewTimer = 0;
-  #flow: gsap.core.Tween | null = null;
-  #flowIds: string[] = [];
-  /** Para qué camiones se armó la luz. Cambia al elegir otro o al cambiar el estilo del mapa. */
-  #flowKey = '';
-  /** Camión cuyo recorrido ya se dibujó de a poco, y el dibujo en curso. */
+  /** Capas de cada fuente que se esconde sin datos, y si ahora se ven. */
+  readonly #optional = new Map<string, { layers: string[]; shown: boolean }>();
+  readonly #light = new TrailLight();
+  /** Camiones con luz en su recorrido. */
+  #flowIds: ReadonlySet<string> = new Set();
+  /** Cuándo y a qué zoom se midió la luz. */
+  #flowCut = { at: 0, zoom: 0 };
+  /** Camión cuyo recorrido ya se dibujó de a poco. */
   #revealed: string | null = null;
-  #reveal: gsap.core.Tween | null = null;
   #poiFade: gsap.core.Tween | null = null;
   /** La vista es la inicial y nadie la tocó: si cambia el espacio libre, se vuelve a encuadrar. */
   #atHome = true;
@@ -138,7 +140,7 @@ export class FleetMapEngine implements FleetMapHandle {
     this.#props = props;
     this.#onStatus = onStatus;
     this.#map = new MapLibreMap({
-      container, minZoom: 3, locale: LOCALE,
+      container, minZoom: 3, locale: LOCALE, pixelRatio: this.#quality.ratio,
       // La atribución de OpenStreetMap es obligatoria: queda siempre desplegada, en chico (map.css).
       attributionControl: {
         compact: false,
@@ -158,13 +160,15 @@ export class FleetMapEngine implements FleetMapHandle {
       // Volvió a llegar una tesela del mapa base.
       if (this.#base === 'SIN_TESELAS' && e.tile && !e.sourceId.startsWith('alas-')) this.#setBase('OK');
     });
-    map.on('render', () => { if (this.#models && this.#now) this.#placeTags(this.#now, !this.#map.isMoving() && !this.#motion.isMoving(this.#now)); });
+    map.on('render', () => { this.#watch(); if (this.#models && this.#now) this.#placeTags(this.#now, !this.#map.isMoving() && !this.#motion.isMoving(this.#now)); });
     map.on('webglcontextlost', () => {
       this.#ready = false;
       this.#contextLost = true;
       // Lo que tenía en la GPU se perdió: se arma de nuevo cuando vuelve el estilo.
       this.#models?.dispose();
       this.#models = null;
+      this.#light.dispose();
+      this.#revealed = null;
       this.#report();
     });
     map.on('webglcontextrestored', () => { this.#contextLost = false; this.#report(); });
@@ -173,9 +177,6 @@ export class FleetMapEngine implements FleetMapHandle {
     map.on('mouseout', (e) => { if (!isOnTag(e.originalEvent.relatedTarget)) this.#point(null); });
     map.on('move', () => this.#onMove());
     map.on('moveend', () => { this.#drawTrucks(); this.#reportView(); });
-    // Al acercar o alejar la luz se apaga suave y vuelve a salir medida para la vista nueva.
-    map.on('zoomstart', () => this.#fadeFlow(false));
-    map.on('zoomend', () => { if (!this.#flow) return; this.#cutFlow(); this.#flow.restart(); this.#fadeFlow(true); });
     map.on('resize', () => this.#applyPadding());
     map.on('movestart', (e) => { if (e.originalEvent) this.#atHome = false; });
     map.on('dragstart', (e) => { if (e.originalEvent && this.#props.follow) this.#props.onFollowEnd?.(); });
@@ -270,14 +271,13 @@ export class FleetMapEngine implements FleetMapHandle {
     cancelAnimationFrame(this.#chaseFrame);
     clearTimeout(this.#pointTimer);
     clearTimeout(this.#viewTimer);
-    this.#flow?.kill();
-    this.#reveal?.kill();
     this.#poiFade?.kill();
     this.#ready = false;
     this.#popup.remove();
     this.#tags.destroy();
     this.#models?.dispose();
     this.#models = null;
+    this.#light.dispose();
     // Libera el contexto WebGL, los workers sin uso y los eventos del mapa.
     this.#map.remove();
   }
@@ -308,7 +308,7 @@ export class FleetMapEngine implements FleetMapHandle {
     if (request.signal.aborted) return;
     this.#ready = false;
     // Se saca antes para conservar lo que ya está en la GPU; #install la vuelve a poner.
-    if (this.#models && this.#map.getLayer(this.#models.id)) this.#map.removeLayer(this.#models.id);
+    for (const layer of [this.#models, this.#light]) if (layer && this.#map.getLayer(layer.id)) this.#map.removeLayer(layer.id);
     this.#map.setStyle(style, { diff: false });
     this.#setBase(base);
     this.#thaw();
@@ -351,18 +351,23 @@ export class FleetMapEngine implements FleetMapHandle {
     addTruckIcons(map);
     addBaseIcons(map, this.#night);
     for (const [id, source] of Object.entries(overlaySources())) if (!map.getSource(id)) map.addSource(id, source);
+    this.#optional.clear();
     for (const layer of overlayLayers(this.#night)) {
+      const source = 'source' in layer ? layer.source as string : '';
+      if (OFTEN_EMPTY.has(source)) this.#optional.set(source, { layers: [...(this.#optional.get(source)?.layers ?? []), layer.id], shown: true });
       if (map.getLayer(layer.id)) continue;
       // Los puntos útiles van debajo de los nombres: si no entran los dos, gana la ciudad. Los recorridos, debajo de los puntos.
       const under = layer.id === LAYER.poi ? FIRST_PLACE_LABEL : layer.type === 'line' && UNDER_POIS.has(layer.source as string) ? LAYER.poi : null;
       map.addLayer(layer, under && map.getLayer(under) ? under : undefined);
     }
     if (map.getLayer(BUILDINGS_3D)) map.setLayoutProperty(BUILDINGS_3D, 'visibility', this.#props.threeD ? 'visible' : 'none');
+    this.#light.night = this.#night;
+    if (!map.getLayer(this.#light.id)) map.addLayer(this.#light, LAYER.poi);
     this.#ready = true;
     this.#addModels();
     this.#drawn = '';
     this.#drawTrails();
-    this.#flowKey = '';
+    if (this.#light.revealing) this.#hideTrack();
     this.#set(SOURCE.pois, () => poiFeatures(this.#props.pois ?? []));
     void this.#solidPois();
     this.#set(SOURCE.places, () => placeFeatures(this.#props.places));
@@ -494,6 +499,7 @@ export class FleetMapEngine implements FleetMapHandle {
     this.#map.setPaintProperty(LAYER.trailOld, 'line-opacity', id ? TRAIL.dimmed / 2 : TRAIL.oldOpacity);
     this.#map.setPaintProperty(LAYER.trailEdge, 'line-opacity', id ? 0 : 0.75);
     for (const layer of [LAYER.track, LAYER.trailSelected, LAYER.trailGlow]) this.#map.setPaintProperty(layer, 'line-color', this.#trailColor(true));
+    this.#flowCut.at = 0;
     this.#set(SOURCE.trails, () => trailFeatures(this.#book.lines(), () => this.#trailColor(false)));
     this.#drawFlow();
     this.#revealTrail();
@@ -503,35 +509,28 @@ export class FleetMapEngine implements FleetMapHandle {
   #revealTrail(): void {
     const id = this.#props.selectedTruckId;
     if (id === this.#revealed) return;
-    if (this.#reveal) { this.#reveal.kill(); this.#endReveal(); }
+    if (this.#light.revealing) this.#endReveal();
     if (id === null) { this.#revealed = null; return; }
     // El recorrido puede llegar después que la elección.
-    if (!this.#book.lines().some((l) => l.id === id && l.fixed.length > 1)) return;
+    const line = this.#book.lines().find((l) => l.id === id && l.fixed.length > 1);
+    if (!line) return;
     this.#revealed = id;
     if (this.#reducedMotion.matches || document.hidden) return;
-    const color = this.#trailColor(true), edge = this.#night ? '#0B1830' : '#ffffff';
-    const paint = (k: number) => {
-      if (!this.#ready) return;
-      for (const [layer, c] of [[LAYER.trailGlow, color], [LAYER.trailCase, edge], [LAYER.trailSelected, color]] as const) this.#map.setPaintProperty(layer, 'line-gradient', drawnUntil(c, k), { validate: false });
-      // El brillo crece mientras se dibuja y se asienta al llegar.
-      this.#map.setPaintProperty(LAYER.trailGlow, 'line-opacity', glowOpacity(this.#night) + 0.35 * Math.sin(Math.PI * k), { validate: false });
-    };
     // Lo mismo está dibujado debajo con los datos completos: se esconde hasta terminar.
-    for (const layer of [LAYER.track, LAYER.trackCase, LAYER.trailFlow, LAYER.trailHalo]) this.#map.setPaintProperty(layer, 'line-opacity', 0);
-    const o = { k: 0 };
-    paint(0);
-    this.#reveal = gsap.to(o, { k: 1, duration: 1.7, delay: 0.45, ease: 'power3.inOut', onUpdate: () => paint(o.k), onComplete: () => this.#endReveal() });
+    this.#hideTrack();
+    this.#light.reveal([...line.older, line.fixed], () => { if (this.#light.revealing) this.#endReveal(); });
+    this.#wake();
+  }
+
+  #hideTrack(): void {
+    for (const layer of [LAYER.track, LAYER.trackCase, LAYER.trailGlow, LAYER.trailCase, LAYER.trailSelected]) this.#map.setPaintProperty(layer, 'line-opacity', 0);
   }
 
   #endReveal(): void {
-    this.#reveal = null;
+    this.#light.stopReveal();
     if (!this.#ready) return;
-    for (const layer of [LAYER.trailGlow, LAYER.trailCase, LAYER.trailSelected]) this.#map.setPaintProperty(layer, 'line-gradient', undefined);
     this.#map.setPaintProperty(LAYER.trailGlow, 'line-opacity', glowOpacity(this.#night));
-    this.#map.setPaintProperty(LAYER.trackCase, 'line-opacity', 1);
-    this.#cutFlow();
-    this.#flow?.restart();
-    this.#fadeFlow(true);
+    for (const layer of [LAYER.trackCase, LAYER.trailCase, LAYER.trailSelected]) this.#map.setPaintProperty(layer, 'line-opacity', 1);
     this.#map.setPaintProperty(LAYER.track, 'line-opacity', this.#props.playbackAt === null ? 1 : 0.35);
   }
 
@@ -539,38 +538,39 @@ export class FleetMapEngine implements FleetMapHandle {
   #drawFlow(): void {
     if (!this.#ready) return;
     const { selectedTruckId, trucks } = this.#props;
-    const ids = trucks.filter((t) => t.tripId !== null && (selectedTruckId === null ? truckStatus(t) === 'EN_MOVIMIENTO' : t.truckId === selectedTruckId)).map((t) => t.truckId);
-    const run = ids.length > 0 && !document.hidden && !this.#reducedMotion.matches;
-    const key = run ? ids.join() : '';
-    if (key === this.#flowKey && run === (this.#flow !== null)) return;
-    this.#flowKey = key;
-    this.#flowIds = run ? ids : [];
-    this.#cutFlow();
-    this.#flow?.kill();
-    this.#flow = null;
-    if (!run) return;
-    const o = { k: 0 };
-    let last = 0;
-    this.#flow = gsap.to(o, { k: 1, duration: 2.4, ease: 'sine.inOut', repeat: -1, repeatDelay: 0.6, onRepeat: () => this.#cutFlow(), onUpdate: () => {
-      const now = performance.now();
-      if (!this.#ready || this.#reveal || now - last < FLOW_MS) return;
-      last = now;
-      this.#map.setPaintProperty(LAYER.trailFlow, 'line-gradient', flowLight(o.k), { validate: false });
-      this.#map.setPaintProperty(LAYER.trailHalo, 'line-gradient', flowLight(o.k, HALO), { validate: false });
-    } });
+    const run = !document.hidden && !this.#reducedMotion.matches;
+    const ids = new Set(run ? trucks.filter((t) => t.tripId !== null && truckStatus(t) === 'EN_MOVIMIENTO' && (selectedTruckId === null || t.truckId === selectedTruckId)).map((t) => t.truckId) : []);
+    // Una posición nueva no la rehace: la luz ya acompaña al camión.
+    if (ids.size !== this.#flowIds.size || [...ids].some((id) => !this.#flowIds.has(id))) this.#flowCut.at = 0;
+    this.#flowIds = ids;
+    this.#cutFlow(performance.now());
+    if (this.#light.active) this.#wake();
   }
 
-  /** El pedazo de línea por donde corre la luz. Se rehace entre una pasada y otra, nunca en el medio. */
-  #cutFlow(): void {
-    if (!this.#ready) return;
-    const px = 40_075_017 / (512 * 2 ** this.#map.getZoom());
-    this.#set(SOURCE.light, () => trailFeatures(this.#book.lines().filter((l) => this.#flowIds.includes(l.id) && l.fixed.length > 1).map(({ id, fixed }) => ({ id, older: [], fixed: lastMeters(fixed, FLOW_PX * px * Math.cos((fixed.at(-1)![1] * Math.PI) / 180)) })), () => ''));
+  /**
+   * Los últimos metros de cada recorrido, hasta donde se ve el camión. Sobra largo para alejar el mapa sin que falte: mover la
+   * cámara no la rehace. Alcanza con seguir al camión y con los cambios grandes de zoom.
+   */
+  #cutFlow(now: number): void {
+    const zoom = this.#map.getZoom(), px = metersPerPixel(this.#map.getCenter().lat, zoom), cut = this.#flowCut;
+    if (now - cut.at < labelMs(px) && Math.abs(zoom - cut.zoom) < 0.8) return;
+    this.#flowCut = { at: now, zoom };
+    const center = this.#map.getCenter(), near = 4000 * px;
+    this.#light.setFlow(this.#book.lines().flatMap(({ id, fixed }, i) => {
+      const at = this.#flowIds.has(id) && fixed.length > 1 ? this.#drawnAt(id, now) : null;
+      if (!at || approxMeters({ lon: at[0], lat: at[1] }, { lon: center.lng, lat: center.lat }) > near) return [];
+      // El desfase sale del orden: cada camión con su ritmo, siempre el mismo.
+      return [{ points: lastMeters([...fixed, ...this.#book.tail(id, at).slice(1)], FLOW_PX * px * 1.8, 3 * px), phase: (i * 0.618) % 1 }];
+    }));
   }
 
-  #fadeFlow(on: boolean): void {
-    if (!this.#ready || this.#reveal) return;
-    this.#map.setPaintProperty(LAYER.trailFlow, 'line-opacity', on ? FLOW_OPACITY : 0);
-    this.#map.setPaintProperty(LAYER.trailHalo, 'line-opacity', on ? (this.#night ? 0.75 : 0.6) : 0);
+  /** Pide cuadros mientras haya algo moviéndose. */
+  #wake(): void { if (this.#frame === 0 && !document.hidden) this.#frame = requestAnimationFrame(this.#tick); }
+
+  /** Mide si el mapa llega a dibujar a tiempo y, si es la placa la que no da, baja la nitidez. */
+  #watch(): void {
+    const now = performance.now(), begun = document.timeline.currentTime;
+    if (this.#quality.frame(now, typeof begun === 'number' ? now - begun : 0, this.#frame !== 0 || this.#map.isMoving())) window.setTimeout(() => { if (!this.#abort.signal.aborted) this.#map.setPixelRatio(this.#quality.ratio); });
   }
 
   #trailColor(selected: boolean): string {
@@ -588,7 +588,7 @@ export class FleetMapEngine implements FleetMapHandle {
     } catch (error) { console.error('[lugares 3D]', error); }
   }
 
-  /** La casa de ALAS, en 3D y con su logo. */
+  /** La casa de ALAS, con su marca. */
   async #drawHome(): Promise<void> {
     if (!this.#props.places.some((p) => p.kind === 'CENTRAL' && p.active !== false)) return;
     const night = this.#night;
@@ -626,6 +626,7 @@ export class FleetMapEngine implements FleetMapHandle {
     if (!this.#ready || document.hidden) return;
     const now = performance.now();
     this.#lastLabels = now;
+    if (this.#flowIds.size > 0) this.#cutFlow(now);
     const { selectedTruckId, trucks } = this.#props;
     this.#layoutTags(now);
     const tagged = new Set(this.#placements.map((p) => p.id));
@@ -656,7 +657,7 @@ export class FleetMapEngine implements FleetMapHandle {
       this.#set(SOURCE.accuracy, () => collection(center ? accuracyFeature(center, accuracy) : []));
       if (this.#models) this.#map.triggerRepaint();
     }
-    if (this.#frame === 0 && this.#motion.isMoving(now)) this.#frame = requestAnimationFrame(this.#tick);
+    if (this.#motion.isMoving(now)) this.#wake();
   }
 
   #castOf(t: LiveTruck): Omit<TruckItem, 'at' | 'facing' | 'tail'> {
@@ -729,21 +730,17 @@ export class FleetMapEngine implements FleetMapHandle {
   /** Con modelos, pide cuadros y todo lo demás sale del cuadro. Sin ellos, la ficha va en cada cuadro y los íconos por el worker. */
   #tick = (now: number): void => {
     this.#frame = 0;
-    if (!this.#motion.isMoving(now)) {
+    const moving = this.#motion.isMoving(now);
+    if (!moving && !this.#light.active) {
       this.#drawTrucks();
       return;
     }
     this.#frame = requestAnimationFrame(this.#tick);
-    if (!this.#models) this.#placeTags(now, false);
-    const gap = now - this.#lastTick;
-    this.#lastTick = now;
-    // Una pausa larga no es lentitud: recién empieza a moverse o la pestaña estaba oculta.
-    if (gap < 250) this.#tickMs += (gap - this.#tickMs) * 0.08;
-    if (this.#tickMs > CALM.slowMs) { this.#calmUntil = now + CALM.forMs; this.#tickMs = 16; }
-    if (now < this.#calmUntil && now - this.#lastFrame < CALM.frameMs) return;
+    if (!this.#models && moving) this.#placeTags(now, false);
+    if (this.#quality.calm(now) && now - this.#lastFrame < CALM_FRAME_MS) return;
     this.#lastFrame = now;
-    if (now - this.#lastLabels >= (this.#models ? labelMs(metersPerPixel(this.#map.getCenter().lat, this.#map.getZoom())) : 50)) this.#drawTrucks();
-    if (this.#models) this.#map.triggerRepaint();
+    if (moving && now - this.#lastLabels >= (this.#models ? labelMs(metersPerPixel(this.#map.getCenter().lat, this.#map.getZoom())) : 50)) this.#drawTrucks();
+    if (this.#models || this.#light.active) this.#map.triggerRepaint();
   };
 
   // ───────── Fichas ─────────
@@ -909,7 +906,7 @@ export class FleetMapEngine implements FleetMapHandle {
     const track = this.#track;
     const { playbackAt } = this.#props;
     const point = track && playbackAt !== null ? pointAt(track, playbackAt) : null;
-    if (!this.#reveal) this.#map.setPaintProperty(LAYER.track, 'line-opacity', playbackAt === null ? 1 : 0.35);
+    if (!this.#light.revealing) this.#map.setPaintProperty(LAYER.track, 'line-opacity', playbackAt === null ? 1 : 0.35);
     this.#set(SOURCE.progress, () => (track && playbackAt !== null ? trackFeatures(track, playbackAt) : EMPTY));
     this.#set(SOURCE.playback, () => (point ? collection([pointFeature(point, null)]) : EMPTY));
     if (this.#models) this.#map.triggerRepaint();
@@ -979,8 +976,12 @@ export class FleetMapEngine implements FleetMapHandle {
 
   #set(id: SourceId, data: () => GeoJSON.FeatureCollection): void {
     if (!this.#ready) return;
+    const features = data(), group = this.#optional.get(id), shown = features.features.length > 0;
     // Un error del worker ya llega por el evento `error` del mapa.
-    this.#map.getSource<GeoJSONSource>(id)?.setData(data()).catch(() => {});
+    this.#map.getSource<GeoJSONSource>(id)?.setData(features).catch(() => {});
+    if (!group || group.shown === shown) return;
+    group.shown = shown;
+    for (const layer of group.layers) this.#map.setLayoutProperty(layer, 'visibility', shown ? 'visible' : 'none');
   }
 }
 

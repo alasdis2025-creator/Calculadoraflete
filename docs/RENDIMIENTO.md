@@ -101,3 +101,17 @@ Los km, paradas, veredictos, importes e informes son idénticos: se corrieron el
 - Las respuestas van sin comprimir. Con gzip, el recorrido de 24 h baja de 616 a 190 KB: conviene activarlo en el proxy.
 
 Sin verificar: PostgreSQL real, red real, un teléfono real (batería, SQLCipher, disco) y varias horas seguidas de uso.
+
+## Mapa: cuadros por segundo
+
+29 de diciembre de 2026 · Edge sin ventana, placa GT 710, datos inventados. Quieto / moviendo el mapa / siguiendo un camión.
+
+| Caso | Antes | Después |
+|---|---|---|
+| PC, 100 camiones | 18 / 46 / 60 | 60 / 60 / 60 |
+| Tamaño teléfono, 12 camiones | sin medir | 60 / 58 / 57 |
+| Tamaño teléfono, 100 camiones | sin medir | 53 / 42 / 54 |
+
+- «Tamaño teléfono» es **simulado** en esta PC: 412 × 915, pantalla densa y procesador frenado 4 veces. Falta medir en teléfonos reales. Había otros programas abiertos.
+- La luz del recorrido la dibuja la placa de video (`trail-light.ts`). Antes ocupaba unos 75 ms de procesador por cuadro.
+- `quality.ts` baja la nitidez de a poco si la placa no llega. Si lo que no llega es el procesador, dibuja a unos 30 por segundo durante 8 s.

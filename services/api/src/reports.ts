@@ -10,6 +10,7 @@ import { date } from './crud.ts';
 import type { Q, Row } from './db.ts';
 import { bad, conflict } from './errors.ts';
 import { assertVisible, scopeOf } from './field.ts';
+import type { GeoIndex } from './geo.ts';
 import { uuid } from './schemas.ts';
 import { getTrack, getTrip, listTrips, tariffBook } from './trips.ts';
 
@@ -144,8 +145,46 @@ function sketch(doc: Doc, lines: [number, number][][], [x, y, w, h]: [number, nu
   for (const [p, color] of [[all[0]!, '#73B1CF'], [all.at(-1)!, DEEP]] as const) { const [a, b] = put(p); doc.circle(a, b, 5).lineWidth(2).fillAndStroke(color, '#FFFFFF'); }
 }
 
-/** Hoja de un viaje: km, precio y recorrido. */
-export async function tripSheet(ctx: Ctx, me: Me, id: string, body: z.infer<typeof SheetBody>): Promise<{ name: string; data: Buffer }> {
+/** Ciudades por las que pasó un viaje, con los metros andados al pasar. */
+export function citiesOf({ points, gaps }: Awaited<ReturnType<typeof getTrack>>, index: GeoIndex | null) {
+  const cut = new Set(gaps.map((g: any) => g.toPointId)), ok = points.filter((p) => p.verdict === 'OK' && p.cumM !== null), breaks = new Set(ok.flatMap((p, i) => (cut.has(p.id) ? [i] : [])));
+  return { distanceM: ok.at(-1)?.cumM ?? 0, items: index?.passed(ok.map((p) => ({ lat: p.lat, lon: p.lon, cumM: p.cumM!, at: +new Date(p.t) })), breaks) ?? [] };
+}
+
+export interface Pass { name: string; m: number | null; at: string }
+/** La ciudad de salida o de llegada ya está dicha por la punta: a menos de esto no se repite. */
+const EDGE_M = 1_500;
+/** Salida, ciudades en orden y llegada. */
+export function passesOf(t: { originName: string | null; destinationName: string | null; startedAt: string | Date | null; finishedAt: string | Date | null }, c: ReturnType<typeof citiesOf> | null): Pass[] {
+  const end = c && c.distanceM > 0 ? c.distanceM : null, cities = end === null ? [] : c!.items.filter((x) => x.atM > EDGE_M && x.atM < end - EDGE_M);
+  return [{ name: t.originName ?? 'Salida', m: end === null ? null : 0, at: at(t.startedAt) }, ...cities.map((x) => ({ name: x.name, m: x.atM, at: at(new Date(x.at)).slice(-5) })), { name: t.destinationName ?? 'Llegada', m: end, at: at(t.finishedAt) }];
+}
+const PER_ROW = 7, ROW_H = 47, MAX_ROWS = 3;
+/** El recorrido en una línea: cada lugar con sus km y su hora. Si no entra a lo ancho, sigue en otra fila. */
+function journey(doc: Doc, y: number, list: Pass[], next: () => number): number {
+  const rows = Math.ceil(list.length / PER_ROW), cols = Math.ceil(list.length / rows), w = 523 / cols;
+  for (let r = 0; r < rows; r++) {
+    if (y + ROW_H > doc.page.height - 40) y = next();
+    const part = list.slice(r * cols, (r + 1) * cols), line = y + 6, x = (i: number) => 36 + (i + 0.5) * w;
+    doc.moveTo(r ? 36 : x(0), line).lineTo(r < rows - 1 ? 559 : x(part.length - 1), line).lineWidth(2).lineCap('round').strokeColor('#A9D0E3').stroke();
+    part.forEach((p, i) => {
+      const n = r * cols + i, edge = n === 0 || n === list.length - 1;
+      doc.circle(x(i), line, edge ? 5 : 3.6).lineWidth(1.8).fillAndStroke(edge ? BRAND : '#FFFFFF', BRAND);
+      // El nombre baja de tamaño hasta entrar en su columna.
+      let size = 8.5;
+      doc.font('Helvetica-Bold').fontSize(size);
+      while (size > 6.5 && doc.widthOfString(p.name) > w - 6) doc.fontSize((size -= 0.5));
+      doc.fillColor(INK).text(p.name, x(i) - w / 2 + 2, y + 15, { width: w - 4, height: size * 1.2, align: 'center', ellipsis: true });
+      if (p.m !== null) doc.font('Helvetica-Bold').fontSize(8.5).fillColor(BRAND).text(km(p.m), x(i) - w / 2, y + 25.5, { width: w, align: 'center', lineBreak: false });
+      doc.font('Helvetica').fontSize(7).fillColor(SOFT).text(p.at, x(i) - w / 2, y + (p.m === null ? 26 : 36), { width: w, align: 'center', lineBreak: false });
+    });
+    y += ROW_H;
+  }
+  return y;
+}
+
+/** Hoja de un viaje: ciudades, km, precio y recorrido. */
+export async function tripSheet(ctx: Ctx, me: Me, id: string, body: z.infer<typeof SheetBody>, geo: GeoIndex | null): Promise<{ name: string; data: Buffer }> {
   await assertVisible(ctx, me, id);
   const t: any = await getTrip(ctx, id);
   if (!DONE.split(',').includes(t.status)) throw conflict('ESTADO', 'El reporte sale cuando el viaje termina.');
@@ -157,33 +196,27 @@ export async function tripSheet(ctx: Ctx, me: Me, id: string, body: z.infer<type
   const image = located && body.map ? Buffer.from(body.map, 'base64') : null;
   if (image && !(image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff)) throw bad('MAPA', 'La imagen del mapa no es válida.');
   const lines: [number, number][][] = [[]];
-  if (located && !image) {
-    const track = await getTrack(ctx, id), cut = new Set(track.gaps.map((g: any) => g.toPointId));
+  const track = located ? await getTrack(ctx, id) : null;
+  const passes = passesOf(t, track && citiesOf(track, geo)), rows = Math.ceil(passes.length / PER_ROW), apart = rows > MAX_ROWS;
+  if (track && !image) {
+    const cut = new Set(track.gaps.map((g: any) => g.toPointId));
     for (const x of track.points) { if (x.verdict !== 'OK') continue; if (cut.has(x.id)) lines.push([]); lines.at(-1)!.push([x.lon, x.lat]); }
   }
   const odometer = t.odometerStartKm != null && t.odometerEndKm != null ? (t.odometerEndKm - t.odometerStartKm) * 1000 : null;
   const data = await render('portrait', `Reporte ${t.code}`, `ALAS Fleet · ${at(ctx.now())} · ${me.fullName}`, (doc) => {
     let y = heading(doc, 'Reporte de viaje', t.code);
-    // De dónde a dónde.
-    band(doc, y, 58);
-    const end = (x: number, side: 'left' | 'right', label: string, name: string, time: string) => {
-      doc.font('Helvetica').fontSize(8).fillColor('#BFDCE9').text(label, x, y + 10, { width: 205, align: side, lineBreak: false });
-      fit(doc, name, x, y + 22, 205, 12, '#FFFFFF', side);
-      doc.font('Helvetica').fontSize(8.5).fillColor('#D4E8F1').text(time, x, y + 39, { width: 205, align: side, lineBreak: false });
-    };
-    end(50, 'left', 'Salida', t.originName ?? NONE, at(t.startedAt)); end(340, 'right', 'Llegada', t.destinationName ?? NONE, at(t.finishedAt));
-    doc.moveTo(274, y + 29).lineTo(320, y + 29).lineWidth(1.4).strokeColor('#A9D0E3').stroke();
-    doc.circle(271, y + 29, 3).lineWidth(1.4).strokeColor('#A9D0E3').stroke(); doc.polygon([318, y + 24.5], [327, y + 29], [318, y + 33.5]).fillColor('#FFFFFF').fill();
-    y += 66;
+    const page = () => { doc.addPage(); return heading(doc, 'Reporte de viaje', t.code) + 6; };
+    // Con demasiadas ciudades para la primera hoja quedan las puntas, y la lista entera va en la suya.
+    y = journey(doc, y + 4, apart ? [passes[0]!, passes.at(-1)!] : passes, page) + 4;
     y = figures(doc, y, [[t.recognizedM == null ? 'Km por GPS, sin confirmar' : 'Km recorridos', km(t.recognizedM ?? t.gpsM)], ['Duración', span(t.durationS)],
       ...(priced ? [['Precio por km', price ? rate(price) : NONE], [price?.final ? 'Total' : 'Total estimado', price ? cash(price.totalMinor, price.currency) : priced.note ?? NONE]] as [string, string][] : [])]);
     if (located) {
-      const frame: [number, number, number, number] = [36, y, 523, 280];
+      const frame: [number, number, number, number] = [36, y, 523, !apart && rows === MAX_ROWS ? 268 : 280]; // La proporción de la foto. Si falta lugar se corta arriba: abajo lleva el crédito del mapa.
       doc.save().roundedRect(...frame, 8).clip();
       doc.rect(...frame).fillColor('#EEF2F9').fill();
-      if (image) { try { doc.image(image, frame[0], frame[1], { cover: [frame[2], frame[3]], align: 'center', valign: 'center' }); } catch { throw bad('MAPA', 'La imagen del mapa no es válida.'); } } else sketch(doc, lines, frame);
+      if (image) { try { doc.image(image, frame[0], frame[1], { cover: [frame[2], frame[3]], align: 'center', valign: 'bottom' }); } catch { throw bad('MAPA', 'La imagen del mapa no es válida.'); } } else sketch(doc, lines, frame);
       doc.restore().roundedRect(...frame, 8).lineWidth(0.7).strokeColor(LINE).stroke();
-      y += 288;
+      y += frame[3] + 8;
     }
     const text = (v: unknown) => (v ? String(v) : NONE), kmAt = (v: unknown) => (v == null ? NONE : `${Number(v).toLocaleString('es-PY')} km`);
     sheetCard(doc, 36, y, 257.5, 'Proveedor', [['Razón social', t.providerName], ['RUC', text(p?.ruc)], ['Contacto', text(p?.contact)], ['Teléfono', text(p?.phone ?? p?.email)]]);
@@ -192,16 +225,17 @@ export async function tripSheet(ctx: Ctx, me: Me, id: string, body: z.infer<type
     y = sheetCard(doc, 301.5, y, 257.5, priced ? 'Importe' : 'Viaje', priced
       ? [[price?.fixedMinor ? 'Tarifa' : 'Precio por km', price ? rate(price) : NONE], ['Importe', price ? cash(price.baseMinor, price.currency) : NONE], ['Adicionales', price ? cash(price.extrasMinor, price.currency) : NONE], [price?.final ? 'Total' : 'Total estimado', price ? cash(price.totalMinor, price.currency) : priced.note ?? NONE]]
       : [['Código', t.code], ['Duración', span(t.durationS)], ['Km por GPS', km(t.gpsM)], ['Km reconocidos', km(t.recognizedM)]]);
-    // Abajo quedan las firmas; más de tres paradas van en su propia hoja.
+    // Abajo quedan las firmas; las paradas que no entran arriba van en su propia hoja.
     const sign = doc.page.height - 66;
     for (const [x, name, role] of [[46, t.providerName, 'Proveedor'], [329, 'ALAS', 'Jefe de Logística']] as const) {
       doc.moveTo(x, sign).lineTo(x + 220, sign).lineWidth(0.8).strokeColor(BRAND).stroke();
       doc.font('Helvetica-Bold').fontSize(9).fillColor(INK).text(name, x, sign + 5, { width: 220, height: 11, align: 'center', ellipsis: true });
       doc.font('Helvetica').fontSize(8).fillColor(SOFT).text(role, x, sign + 17, { width: 220, align: 'center', lineBreak: false });
     }
+    if (apart) { y = page(); y = journey(doc, y, passes, page); }
     const stops = located ? t.stops : [];
     if (stops.length) {
-      if (stops.length > 3) { doc.addPage(); y = heading(doc, 'Reporte de viaje', t.code); }
+      if (apart) y += 14; else if (y + 16 + stops.length * 16 > sign - 12) y = page();
       const title = () => { doc.font('Helvetica-Bold').fontSize(10).fillColor(BRAND).text(`Paradas (${stops.length})`, 36, y, { lineBreak: false }); y += 16; };
       title();
       stops.forEach((s: any, i: number) => {

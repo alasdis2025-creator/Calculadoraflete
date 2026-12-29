@@ -28,10 +28,10 @@ Las capas y los colores son propios (`apps/web/src/map/styles.ts`). Del estilo p
 
 ### Camiones en 3D
 
-Los modelos (`CHICO`, reparto liviano de cabina chata con caja cerrada; `GRANDE`, rígido de cabina alta y dos ejes) son propios, sin marcas ni logos, hechos por código en `truck-model.ts`. De lejos tienen tamaño fijo en pantalla y de cerca pasan a escala real.
+Los modelos (`CHICO`, reparto liviano de cabina chata con caja cerrada; `GRANDE`, rígido de cabina alta y dos ejes; `ABIERTO`, rígido de barandas bajas cargado con chapas y caños) son propios, sin marcas ni logos, hechos por código en `truck-model.ts`. De lejos tienen tamaño fijo en pantalla y de cerca pasan a escala real.
 
 - El camión se dibuja entre posiciones recibidas y nunca pasa la última. Por eso puede verse hasta 12 s atrás del último dato.
-- El recorrido en vivo se simplifica con 6 m de tolerancia y unos destellos claros avanzan en el sentido de marcha. Las rutas de la demo (`services/api/src/demo-routes.json`) son calles de OpenStreetMap (ODbL).
+- El recorrido en vivo se simplifica con 6 m de tolerancia y una luz avanza en el sentido de marcha (`trail-light.ts`). Los camiones en marcha emiten una onda suave; los que aparecen crecen hasta su tamaño. Las rutas de la demo (`services/api/src/demo-routes.json`) son calles de OpenStreetMap (ODbL).
 - Un hueco de señal corta la línea del recorrido. No se dibuja camino que no se recibió.
 - Sin GPS o sin internet, el modelo se ve gris y con una marca.
 - Los camiones que se taparían se agrupan. El círculo de un grupo se corre hasta 60 px para no tapar a un camión con ficha: no marca una posición exacta.

@@ -10,6 +10,8 @@ import { migrate, openPglite } from './db.ts';
 
 if (process.env.DATABASE_URL || process.env.NODE_ENV === 'production') { console.error('La demo no se carga en una base real.'); process.exit(1); }
 export const DEMO_PASSWORD = 'demo-alas-2026';
+/** Corta para probar rápido. Solo existe en la demo, que no sale de esta PC. */
+const ADMIN_PASSWORD = '1234';
 await rm('.data/demo', { recursive: true, force: true }); await mkdir('.data', { recursive: true });
 const db = await openPglite('.data/demo'); await migrate(db);
 let clock: number | null = null;
@@ -37,7 +39,7 @@ for (const [i, [name, n]] of ([['Transportes Norte DEMO', 3], ['Fletes del Sur D
   for (let k = 0; k < n; k++) {
     const no = units.length + 1, u = `conductor${no}`; await user(u, `Conductor DEMO ${no}`, 'CONDUCTOR');
     const d = await call('admin', 'POST', '/drivers', { fullName: `Conductor DEMO ${no}`, providerId: p.id, userId: uid[u] });
-    const t = await call('admin', 'POST', '/trucks', { plate: `DEM${String(no).padStart(3, '0')}`, brand: ['Hyundai', 'Isuzu', 'Volvo'][i], providerId: p.id, vehicleType: ['CAMION_MEDIANO', 'CAMION_LIVIANO', 'CAMION_PESADO'][i], odometerRefKm: 80_000 + no * 1000 });
+    const t = await call('admin', 'POST', '/trucks', { plate: `DEM${String(no).padStart(3, '0')}`, brand: ['Hyundai', 'Isuzu', 'Volvo'][i], providerId: p.id, vehicleType: ['CAMION_MEDIANO', 'CAMION_LIVIANO', 'CAMION_PESADO'][i], ...(no % 3 === 0 ? { size: 'ABIERTO' } : {}), odometerRefKm: 80_000 + no * 1000 });
     clock += 60_000; await call('admin', 'POST', `/trucks/${t.id}/assign`, { driverId: d.id, providerId: p.id });
     units.push({ user: u, driverId: d.id, truckId: t.id, providerId: p.id, odo: 80_000 + no * 1000 });
   }
@@ -105,8 +107,9 @@ const norte = units[0].providerId, [enViaje] = await db.query("select id from tr
 for (const [who, minAgo, body] of [['proveedor', 95, { body: 'Buen día, salimos con la carga completa', tripId: enViaje!.id }], ['operador', 92, { body: 'Buen día. Entrega en Ciudad del Este antes de las 18' }], ['proveedor', 40, { kind: 'AVERIA', body: 'Pinchó una cubierta, ya la estamos cambiando', tripId: enViaje!.id, lat: at[0], lon: at[1] }]] as [string, number, object][])
 { clock = Date.now() - minAgo * 60_000; await call(who, 'POST', `/chats/${norte}/messages`, { id: randomUUID(), ...body }); }
 clock = null;
+await db.query('update users set password_hash = $1 where username = $2', [await hashPassword(ADMIN_PASSWORD), 'admin']);
 await app.listen({ port: Number(process.env.PORT ?? 4100), host: '127.0.0.1' });
-console.log(`DEMO lista en http://127.0.0.1:${process.env.PORT ?? 4100} · usuarios admin, gerencia, operador, finanzas, proveedor · clave ${DEMO_PASSWORD}`);
+console.log(`DEMO lista en http://127.0.0.1:${process.env.PORT ?? 4100} · usuarios admin, gerencia, operador, finanzas, proveedor · clave ${DEMO_PASSWORD} (admin: ${ADMIN_PASSWORD})`);
 let busy = false;
 const timer = setInterval(async () => {
   if (busy) return; busy = true;

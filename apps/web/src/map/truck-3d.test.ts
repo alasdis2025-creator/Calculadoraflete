@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { trailFeatures } from './features.ts';
 import { mercatorY } from './geo.ts';
-import { flowStops, lineWidthAt } from './overlay.ts';
+import { lineWidthAt } from './overlay.ts';
+import { Quality } from './quality.ts';
+import { STRIDE, ribbon } from './trail-light.ts';
 import { MAX_GROUP_ZOOM, groupTrucks } from './truck-groups.ts';
 import { TRUCK_DIMS, truckGeometry } from './truck-model.ts';
 import { TrailBook, bearing, metersBetween, splitLine, lastMeters } from './truck-path.ts';
 import type { Pt } from './truck-path.ts';
-import { FAR_PX, TRUCK_LENGTH_M, leanRad, truckScale } from './truck-scale.ts';
+import { FAR_PX, TRUCK_LENGTH_M, TRUCK_SIZES, leanRad, truckScale } from './truck-scale.ts';
 
 /** Puntos sobre una recta de oeste a este, cada `step` grados (0,001 son unos 100 m). */
 const line = (n: number, from = -57.6, step = 0.001): Pt[] => Array.from({ length: n }, (_, i) => [from + i * step, -25.3]);
 
 describe('modelos', () => {
   it('miden lo que dicen, apoyan en el piso y son livianos', () => {
-    for (const size of ['CHICO', 'GRANDE'] as const) {
+    for (const size of TRUCK_SIZES) {
       const g = truckGeometry(size);
       g.computeBoundingBox();
       const { min, max } = g.boundingBox!;
@@ -25,7 +27,7 @@ describe('modelos', () => {
   });
 
   it('de lejos tamaño fijo, de cerca escala real, sin saltos', () => {
-    for (const size of ['CHICO', 'GRANDE'] as const) {
+    for (const size of TRUCK_SIZES) {
       expect(truckScale(size, 1e-4).lengthPx).toBeCloseTo(FAR_PX[size], 3);
       expect(truckScale(size, 50).lengthPx / (TRUCK_LENGTH_M[size] * 50)).toBeCloseTo(1, 2);
       let last = 0;
@@ -94,17 +96,27 @@ describe('recorrido detrás del camión', () => {
 });
 
 describe('línea del recorrido', () => {
-  it('la luz entra y sale sin cortes, siempre en orden y dentro de la línea', () => {
-    for (let k = 0; k <= 1.0001; k += 0.01) {
-      const s = flowStops(Math.min(1, k));
-      expect(s[0]![0]).toBe(0);
-      expect(s.at(-1)![0]).toBe(1);
-      for (let i = 1; i < s.length; i++) expect(s[i]![0]).toBeGreaterThan(s[i - 1]![0]);
-      for (const [, a] of s) { expect(a).toBeGreaterThanOrEqual(0); expect(a).toBeLessThanOrEqual(1); }
-    }
-    expect(Math.max(...flowStops(0).map(([, a]) => a))).toBeCloseTo(0);
-    expect(Math.max(...flowStops(1).map(([, a]) => a))).toBeCloseTo(0);
-    expect(Math.max(...flowStops(0.5).map(([, a]) => a))).toBe(1);
+  it('la cinta de la luz mide la línea y termina en el camión', () => {
+    const at = (r: ReturnType<typeof ribbon>, v: number, k: number) => r.vertices[v * STRIDE + k]!;
+    const bent: Pt[] = [[-57.6, -25.3], [-57.5, -25.3], [-57.5, -25.3], [-57.5, -25.2]];
+    const r = ribbon([{ points: bent, phase: 0.3 }], [0, 0], true), n = r.vertices.length / STRIDE;
+    // El punto repetido no cuenta: quedan 3, con dos lados cada uno.
+    expect([n, r.indices.length]).toEqual([6, 12]);
+    expect(Math.max(...r.indices)).toBeLessThan(n);
+    expect(at(r, 0, 5)).toBeCloseTo(r.length, 6);
+    expect(at(r, n - 1, 5)).toBe(0);
+    for (const x of r.vertices) expect(Number.isFinite(x)).toBe(true);
+  });
+  it('no arma cinta sin recorrido, ni une dos camiones', () => {
+    expect(ribbon([{ points: [] }, { points: [[-57.6, -25.3]] }], [0, 0]).indices).toHaveLength(0);
+    const two = ribbon([{ points: line(3) }, { points: line(3, -56) }], [0, 0]);
+    expect(two.indices).toHaveLength(24);
+    for (let k = 0; k < 24; k += 3) expect(new Set([...two.indices.slice(k, k + 3)].map((v) => v < 6)).size).toBe(1);
+  });
+  it('saltear puntos muy juntos conserva las dos puntas', () => {
+    const road = line(50), cut = lastMeters(road, 1e6, 450);
+    expect(cut.length).toBeLessThan(15);
+    expect([cut[0], cut.at(-1)]).toEqual([road[0], road.at(-1)]);
   });
   it('la luz corre por los últimos metros, siempre del mismo largo', () => {
     const road: [number, number][] = [[-57.6, -25.3], [-57.5, -25.3], [-57.4, -25.3]], total = metersBetween(road[0]!, road[2]!);
@@ -139,5 +151,36 @@ describe('grupos', () => {
   it('de cerca no agrupa y el orden de llegada no cambia el resultado', () => {
     expect(groupTrucks(near, MAX_GROUP_ZOOM).groups).toEqual([]);
     expect(groupTrucks([...near].reverse(), 9)).toEqual(groupTrucks(near, 9));
+  });
+});
+
+describe('nitidez', () => {
+  /** `n` cuadros seguidos; devuelve la hora del último. */
+  const run = (q: Quality, from: number, n: number, gap: number, cpu: number, busy = true) => { let t = from; for (let k = 0; k < n; k++) q.frame(t += gap, cpu, busy); return t; };
+  it('no toca nada si va fluido, y en una pantalla común no hay a dónde bajar', () => {
+    const q = new Quality(3);
+    run(q, 1000, 600, 16.7, 5);
+    expect(q.ratio).toBe(2);
+    expect(new Quality(1).ratio).toBe(1);
+  });
+  it('baja de a un nivel si no da la placa de video, y vuelve a probar después', () => {
+    const q = new Quality(2.6);
+    let t = run(q, 1000, 13, 34, 4);
+    expect(q.ratio).toBe(1.6);
+    t = run(q, t, 500, 16.7, 4);
+    expect(q.ratio).toBe(1.6);
+    run(q, t, 1500, 16.7, 4);
+    expect(q.ratio).toBe(2);
+  });
+  it('si lo que no da es el procesador no pierde nitidez: baja el ritmo un rato', () => {
+    const q = new Quality(2.6), t = run(q, 1000, 30, 40, 30);
+    expect(q.ratio).toBe(2);
+    expect([q.calm(t), q.calm(t + 9000)]).toEqual([true, false]);
+  });
+  it('las pausas con el mapa quieto no cuentan como lentitud', () => {
+    const q = new Quality(2.6);
+    run(q, 1000, 60, 900, 4);
+    run(q, 90_000, 60, 100, 4, false);
+    expect(q.ratio).toBe(2);
   });
 });

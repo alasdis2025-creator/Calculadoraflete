@@ -43,18 +43,19 @@ export function splitLine(line: readonly Pt[], p: Pt): { done: Pt[]; rest: Pt[] 
   return { done: [...line.slice(0, n.index + 1), n.at], rest: [n.at, ...line.slice(n.index + 1)] };
 }
 
-/** Los últimos `meters` de una línea. */
-export function lastMeters(line: readonly Pt[], meters: number): Pt[] {
-  const out: Pt[] = [];
-  let left = meters;
-  for (let i = line.length - 1; i >= 0; i--) {
-    out.unshift(line[i]!);
-    if (!i) break;
+/** Los últimos `meters` de una línea. Con `step` saltea los puntos que están más cerca que eso del anterior; las puntas quedan. */
+export function lastMeters(line: readonly Pt[], meters: number, step = 0): Pt[] {
+  if (line.length < 2) return [...line];
+  const out: Pt[] = [line.at(-1)!];
+  let left = meters, skipped = 0;
+  for (let i = line.length - 1; i > 0; i--) {
     const [b, a] = [line[i]!, line[i - 1]!], m = metersBetween(a, b);
-    if (m >= left) { const t = m ? left / m : 0; if (t > 0) out.unshift([b[0] + (a[0] - b[0]) * t, b[1] + (a[1] - b[1]) * t]); break; }
+    if (m >= left) { const t = m ? left / m : 0; if (t > 0) out.push([b[0] + (a[0] - b[0]) * t, b[1] + (a[1] - b[1]) * t]); break; }
     left -= m;
+    skipped += m;
+    if (skipped >= step || i === 1) { out.push(a); skipped = 0; }
   }
-  return out;
+  return out.reverse();
 }
 
 interface State {

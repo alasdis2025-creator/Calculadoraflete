@@ -8,25 +8,27 @@ import { TRUCK_LENGTH_M } from './truck-scale.ts';
 import type { TruckSize } from './types.ts';
 
 /**
- * Los dos camiones, armados con piezas simples y fusionados en una sola geometría por modelo: cada modelo es un
+ * Los camiones, armados con piezas simples y fusionados en una sola geometría por modelo: cada modelo es un
  * único dibujo, sin importar cuántos camiones haya. Metros; x = derecha, y = adelante, z = arriba, origen en el
  * piso y al centro. Sin marcas: el grande es un europeo de cabina alta, rígido y de dos ejes; el chico, un
- * reparto liviano de cabina chata con caja cerrada.
+ * reparto liviano de cabina chata con caja cerrada; el abierto, un rígido mediano de barandas bajas cargado con chapas y caños.
  */
 export const TRUCK_DIMS: Record<TruckSize, { length: number; width: number; height: number; wheelR: number }> = {
   GRANDE: { length: TRUCK_LENGTH_M.GRANDE, width: 2.6, height: 4.05, wheelR: 0.52 },
   CHICO: { length: TRUCK_LENGTH_M.CHICO, width: 2.1, height: 3.25, wheelR: 0.39 },
+  ABIERTO: { length: TRUCK_LENGTH_M.ABIERTO, width: 2.5, height: 3.55, wheelR: 0.48 },
 };
 
 /** Dónde están los faros y las luces de atrás: a cuánto del eje, a lo largo y de alto. */
 export const TRUCK_LAMPS: Record<TruckSize, { front: readonly [number, number, number]; rear: readonly [number, number, number] }> = {
   GRANDE: { front: [0.93, 5, 0.85], rear: [0.975, -4.89, 1.12] },
   CHICO: { front: [0.65, 3.05, 0.98], rear: [0.81, -3.07, 0.9] },
+  ABIERTO: { front: [0.93, 4.38, 0.85], rear: [0.9, -4.28, 0.98] },
 };
 
 const C = {
   cab: '#1766A6', cabDark: '#0E3F6B', cabLight: '#2F86C9', box: '#FFFFFF', trim: '#D3DDE8', seam: '#C3CEDB', glass: '#1D2F42', dark: '#2A3645', chassis: '#3A4756',
-  tire: '#252C36', rim: '#E6EBF1', hub: '#8D9AA9', chrome: '#C9D3DE', lamp: '#FFF6DC', amber: '#FFB020', red: '#F0342C',
+  tire: '#252C36', rim: '#E6EBF1', hub: '#8D9AA9', chrome: '#C9D3DE', lamp: '#FFF6DC', amber: '#FFB020', red: '#F0342C', wood: '#B98A56', woodDark: '#94693B', sheet: '#C4CED8', sheetDark: '#93A1B0', pipe: '#7F8D9C', pipeAlt: '#A9B5C1', hole: '#26303C', strap: '#F08A24',
 };
 type V3 = [number, number, number];
 type Point = [number, number];
@@ -107,7 +109,7 @@ function cargo(y0: number, y1: number, z0: number, z1: number, w: number, band: 
 }
 
 /** Cabina alta del grande: frente casi vertical, visera, parrilla ancha de lamas, ópticas bajas y spoiler con faros. */
-function highCab(): BufferGeometry[] {
+function highCab(spoiler = true): BufferGeometry[] {
   const [back, front, floor, roof, w] = [4.65, 6.95, 0.72, 3.5, 2.5];
   const x = w / 2;
   const [sill, top, slope] = [2.02, 3, 0.2];
@@ -116,8 +118,10 @@ function highCab(): BufferGeometry[] {
   return [
     profile([[back, floor], [front - 0.04, floor], [front, floor + 0.35], [front, sill], [front - slope, top], [front - slope - 0.14, roof - 0.12], [front - slope - 0.45, roof], [back, roof]], w, 0.09, { color: C.cab }),
     // Spoiler del techo y deflectores laterales que cierran el hueco con la caja.
-    profile([[back - 0.1, roof - 0.05], [front - 0.75, roof - 0.05], [front - 1.25, roof + 0.3], [back + 0.35, 4.02], [back - 0.1, 4.02]], w * 0.88, 0.07, { color: C.cab }),
-    ...[-1, 1].map((s) => box([s * (x - 0.05), back - 0.2, 2.1], [0.07, 0.5, 2.7], { color: C.cabDark })),
+    ...(spoiler ? [
+      profile([[back - 0.1, roof - 0.05], [front - 0.75, roof - 0.05], [front - 1.25, roof + 0.3], [back + 0.35, 4.02], [back - 0.1, 4.02]], w * 0.88, 0.07, { color: C.cab }),
+      ...[-1, 1].map((s) => box([s * (x - 0.05), back - 0.2, 2.1], [0.07, 0.5, 2.7], { color: C.cabDark })),
+    ] : []),
     // Parabrisas grande y visera oscura.
     box([0, front - slope / 2 + 0.015, (sill + top) / 2], [w - 0.26, 0.05, Math.hypot(slope, top - sill) - 0.08], { color: C.glass }, lean),
     box([0, front - 0.02, top + 0.02], [w - 0.12, 0.34, 0.17], { color: C.dark }, -0.22),
@@ -205,7 +209,68 @@ function smallBox(y0: number, y1: number, z0: number, z1: number, w: number): Bu
   ];
 }
 
+/** Carrocería abierta: piso de madera, barandas bajas con parantes, reja detrás de la cabina, y chapas y caños a la vista. */
+function openBed(y0: number, y1: number, z0: number, w: number): BufferGeometry[] {
+  const y = (y0 + y1) / 2, L = y1 - y0, x = w / 2, top = z0 + 0.72, posts = 5;
+  const at = (i: number) => y0 + (L * i) / posts;
+  const deck = z0 + 0.1, mid = y - 0.1;
+  // A la izquierda, la pila de chapas acanaladas; a la derecha, los caños, acomodados unos en el hueco de los otros.
+  const sheets = 7, sx = -0.6, sw = 1.08, sl = L - 0.9, r = 0.125, rows = [4, 3, 4, 3], step = r * 1.74;
+  const stackTop = deck + 0.14 + sheets * 0.1, pipesTop = deck + 0.14 + 2 * r + (rows.length - 1) * step;
+  return [
+    box([0, y, z0], [w, L, 0.16], { color: C.cabDark }),
+    box([0, y, z0 + 0.09], [w - 0.12, L - 0.1, 0.03], { color: C.wood }),
+    ...Array.from({ length: 7 }, (_, i) => box([-x + 0.12 + ((w - 0.24) * (i + 0.5)) / 7 + 0.15, y, z0 + 0.11], [0.025, L - 0.12, 0.012], { color: C.woodDark })),
+    ...[-1, 1].flatMap((s) => [
+      // Dos tablas claras con luz entre ellas: se nota que es baranda y no caja.
+      box([s * x, y, z0 + 0.27], [0.06, L, 0.26], { color: C.box }),
+      box([s * x, y, z0 + 0.6], [0.06, L, 0.24], { color: C.box }),
+      ...Array.from({ length: posts + 1 }, (_, i) => box([s * (x + 0.02), at(i), z0 + 0.4], [0.1, 0.1, 0.78], { color: C.cab })),
+      ...Array.from({ length: posts }, (_, i) => box([s * (x + 0.03), at(i + 0.5), z0], [0.03, 0.16, 0.08], { color: C.amber, glow: 0.7 })),
+    ]),
+    // Portón de atrás.
+    box([0, y0, z0 + 0.27], [w, 0.06, 0.26], { color: C.box }),
+    box([0, y0, z0 + 0.6], [w, 0.06, 0.24], { color: C.box }),
+    ...[-0.4, 0.4].map((k) => box([k * w, y0 - 0.03, z0 + 0.4], [0.08, 0.06, 0.7], { color: C.cab })),
+    // Reja que protege la cabina.
+    ...[-1, 1].map((s) => box([s * (x - 0.05), y1, z0 + 0.95], [0.1, 0.1, 1.9], { color: C.cabDark })),
+    box([0, y1, z0 + 1.86], [w, 0.1, 0.1], { color: C.cabDark }),
+    ...[0.9, 1.22, 1.54].map((z) => box([0, y1, z0 + z], [w - 0.1, 0.05, 0.06], { color: C.cab })),
+    box([0, y1, z0 + 0.4], [w, 0.06, 0.72], { color: C.cab }),
+    ...[-0.36, 0, 0.36].map((k) => box([0, mid + k * L, deck + 0.05], [w - 0.24, 0.14, 0.1], { color: C.woodDark })),
+    // Ninguna chapa queda justo encima de la otra.
+    ...Array.from({ length: sheets }, (_, i) => box([sx + ((i * 37) % 5 - 2) * 0.012, mid + ((i * 53) % 7 - 3) * 0.035, deck + 0.14 + i * 0.1], [sw, sl, 0.06], { color: i % 2 ? C.sheetDark : C.sheet })),
+    ...Array.from({ length: 6 }, (_, i) => box([sx - sw / 2 + (sw * (i + 0.5)) / 6, mid, stackTop - 0.05], [0.07, sl, 0.05], { color: i % 2 ? C.sheet : C.trim })),
+    ...rows.flatMap((n, row) => Array.from({ length: n }, (_, i) => {
+      const px = 0.6 + (i - (n - 1) / 2) * r * 2.05, pz = deck + 0.1 + r + row * step, py = mid + ((row * 3 + i * 5) % 4 - 1.5) * 0.06, long = L - 0.55;
+      return [along([px, py, pz], r, long, 8, { color: (row + i) % 2 ? C.pipeAlt : C.pipe }), ...[-1, 1].map((e) => along([px, py + (e * long) / 2, pz], r * 0.72, 0.02, 8, { color: C.hole }))];
+    }).flat()),
+    // Cintas que atan cada pila.
+    ...[-0.27, 0.27].flatMap((k) => [
+      box([sx, mid + k * L, stackTop], [sw + 0.05, 0.08, 0.03], { color: C.strap }), box([0.6, mid + k * L, pipesTop], [0.86, 0.08, 0.03], { color: C.strap }),
+      ...[-1, 1].map((e) => box([sx + e * (sw / 2 + 0.02), mid + k * L, (deck + stackTop) / 2], [0.03, 0.08, stackTop - deck], { color: C.strap })),
+      ...[-1, 1].map((e) => box([0.6 + e * 0.52, mid + k * L, (deck + pipesTop) / 2 - 0.06], [0.03, 0.08, pipesTop - deck - 0.12], { color: C.strap })),
+    ]),
+    ...[-0.78, 0.78].map((k) => box([k * x, y0 - 0.02, z0 - 0.06], [0.42, 0.08, 0.16], { color: C.red, glow: 1 })),
+    ...[-1, 1].map((s) => box([s * (x - 0.02), y, top + 0.02], [0.09, L, 0.05], { color: C.trim })),
+  ];
+}
+
 function build(size: TruckSize): BufferGeometry[] {
+  if (size === 'ABIERTO') {
+    return [
+      ...highCab(false).map((g) => g.translate(0, -2.77, 0)),
+      ...openBed(-4.2, 1.68, 1.12, 2.46),
+      box([0, -0.7, 0.86], [0.96, 6.6, 0.26], { color: C.chassis }),
+      ...[-1, 1].flatMap((s) => [
+        along([s * 0.94, 1, 0.74], 0.28, 1, 12, { color: C.chrome }),
+        box([s * 1.14, -0.65, 0.76], [0.06, 1.7, 0.12], { color: C.trim }),
+        box([s * 0.98, -2.5, 1.02], [0.5, 1.2, 0.05], { color: C.dark }),
+      ]),
+      box([0, -4.14, 0.64], [2.2, 0.1, 0.16], { color: C.dark }),
+      ...wheels(1.04, [2.95], 0.48, 0.34), ...wheels(0.96, [-2.5], 0.48, 0.54),
+    ];
+  }
   if (size === 'CHICO') {
     return [
       ...smallCab(),
@@ -300,21 +365,23 @@ export function copyMaterial(texture: Texture): ShaderMaterial {
 export const groundGeometry = () => new PlaneGeometry(2, 2);
 export function groundMaterial(): ShaderMaterial {
   return new ShaderMaterial({
-    ...overMap, side: DoubleSide, uniforms: { uP: { value: null }, uShadow: { value: 0.34 } },
+    ...overMap, side: DoubleSide, uniforms: { uP: { value: null }, uShadow: { value: 0.34 }, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       uniform mat4 uP;
       /** medio ancho y medio largo de la base en px, elegido (0 o 1), escala de los trazos */
       attribute vec4 iBase;
       attribute vec4 iFill; attribute vec3 iRing;
-      varying vec2 vP; varying vec4 vBase; varying vec4 vFill; varying vec3 vRing;
+      /** onda del que está en marcha: fuerza (0 = sin onda) y desfase */
+      attribute vec2 iWave;
+      varying vec2 vP; varying vec4 vBase; varying vec4 vFill; varying vec3 vRing; varying vec2 vWave;
       void main() {
-        vP = position.xy * (iBase.xy + 16. * iBase.w); vBase = iBase; vFill = iFill; vRing = iRing;
+        vWave = iWave; vP = position.xy * (iBase.xy + (16. + 16. * iWave.x) * iBase.w); vBase = iBase; vFill = iFill; vRing = iRing;
         gl_Position = uP * instanceMatrix * vec4(vP, 0., 1.);
         gl_Position.z = 0.;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uShadow;
-      varying vec2 vP; varying vec4 vBase; varying vec4 vFill; varying vec3 vRing;
+      uniform float uShadow, uTime;
+      varying vec2 vP; varying vec4 vBase; varying vec4 vFill; varying vec3 vRing; varying vec2 vWave;
       float slab(vec2 p, vec2 h, float r) { vec2 q = abs(p) - h + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
       vec4 over(vec4 a, vec4 b) { return a + b * (1. - a.a); }
       void main() {
@@ -325,7 +392,9 @@ export function groundMaterial(): ShaderMaterial {
         vec4 halo = vec4(1.) * .9 * step(.01, vFill.a) * BAND(0., 2.4);
         vec4 ring = vec4(vRing, 1.) * step(.01, vFill.a) * BAND(0., 1.3);
         vec4 picked = vec4(.051, .357, .514, 1.) * vBase.z * BAND(6., 1.2);
-        gl_FragColor = over(picked, over(ring, over(halo, over(fill, shadow))));
+        float t = fract(uTime + vWave.y), reach = 8. + 18. * vWave.x;
+        vec4 wave = vec4(mix(vRing, vec3(.09, .45, .62), vBase.z), 1.) * vWave.x * .75 * (1. - t) * (1. - t) * BAND(3. + reach * t, 1.6 + 1.6 * t);
+        gl_FragColor = over(picked, over(ring, over(halo, over(fill, over(wave, shadow)))));
       }`,
   });
 }

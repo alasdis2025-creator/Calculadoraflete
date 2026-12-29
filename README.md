@@ -23,7 +23,7 @@ npm run demo
 npm run dev:web
 ```
 
-Abrí la dirección que muestra la segunda terminal. Usuarios: `admin`, `gerencia`, `operador`, `finanzas`. Clave: `demo-alas-2026`. Los proveedores, camiones, precios y recorridos son inventados y viven en una base aparte (`services/api/.data/demo`), que se crea de nuevo cada vez.
+Abrí la dirección que muestra la segunda terminal. Usuarios: `admin`, `gerencia`, `operador`, `finanzas`. Clave: `demo-alas-2026`; la de `admin` es `1234`. Los proveedores, camiones, precios y recorridos son inventados y viven en una base aparte (`services/api/.data/demo`), que se crea de nuevo cada vez.
 
 ## Empezar con datos reales en esta PC
 

@@ -3,13 +3,13 @@ import { collection } from './features.ts';
 
 export const SOURCE = {
   trucks: 'alas-camiones', selected: 'alas-elegido', accuracy: 'alas-precision', places: 'alas-lugares', stops: 'alas-paradas',
-  track: 'alas-recorrido', progress: 'alas-avance', ends: 'alas-extremos', playback: 'alas-reproduccion', trails: 'alas-estelas', light: 'alas-estela-luces', pois: 'alas-puntos',
+  track: 'alas-recorrido', progress: 'alas-avance', ends: 'alas-extremos', playback: 'alas-reproduccion', trails: 'alas-estelas', pois: 'alas-puntos',
 } as const;
 export type SourceId = (typeof SOURCE)[keyof typeof SOURCE];
 
 export const LAYER = {
   cluster: 'alas-grupo', truck: 'alas-camion', selected: 'alas-elegido-camion', stop: 'alas-parada', track: 'alas-recorrido-linea', playback: 'alas-reproduccion-punto',
-  trailOld: 'alas-estela-vieja', trail: 'alas-estela', trailSelected: 'alas-estela-elegida', trailEdge: 'alas-estela-borde', trailFlow: 'alas-estela-flujo', trailHalo: 'alas-estela-halo', trailGlow: 'alas-estela-brillo', trailCase: 'alas-estela-elegida-borde', trackCase: 'alas-recorrido-borde', poi: 'alas-punto', home: 'alas-casa',
+  trailOld: 'alas-estela-vieja', trail: 'alas-estela', trailSelected: 'alas-estela-elegida', trailEdge: 'alas-estela-borde', trailGlow: 'alas-estela-brillo', trailCase: 'alas-estela-elegida-borde', trackCase: 'alas-recorrido-borde', poi: 'alas-punto', home: 'alas-casa',
 } as const;
 
 const empty = collection<never, never>([]);
@@ -20,7 +20,7 @@ export function overlaySources(): Record<SourceId, GeoJSONSourceSpecification> {
     [SOURCE.places]: plain(), [SOURCE.track]: plain(), [SOURCE.progress]: plain(), [SOURCE.ends]: plain(), [SOURCE.stops]: plain(),
     [SOURCE.accuracy]: plain(), [SOURCE.playback]: plain(), [SOURCE.selected]: plain(),
     [SOURCE.trucks]: plain(),
-    [SOURCE.trails]: { ...plain(), lineMetrics: true } as GeoJSONSourceSpecification, [SOURCE.light]: { ...plain(), lineMetrics: true } as GeoJSONSourceSpecification, [SOURCE.pois]: plain(),
+    [SOURCE.trails]: plain(), [SOURCE.pois]: plain(),
   };
 }
 
@@ -95,34 +95,6 @@ const lineWidth = (base: number, extra = 0): ExpressionSpecification => ['interp
 
 export const glowOpacity = (night: boolean) => (night ? 0.5 : 0.28);
 
-/** La luz corre siempre los mismos píxeles, los últimos antes del camión: de cerca o de lejos se ve igual de larga e igual de rápida. */
-export const FLOW_PX = 620;
-
-/** Una luz con cola larga que recorre la línea hasta el camión. `k` va de 0 (todavía no entró) a 1 (ya salió). */
-export const FLOW_OPACITY = 0.95;
-export const HALO = '69,176,236';
-const COMET = 0.42, NOSE = 0.02;
-export function flowStops(k: number): [at: number, alpha: number][] {
-  const head = k * (1 + COMET + NOSE) - NOSE;
-  const shape: [number, number][] = [[head - COMET, 0], [head - COMET * 0.4, 0.4], [head, 1], [head + NOSE, 0]];
-  const alpha = (p: number) => {
-    const i = shape.findIndex(([at]) => p < at);
-    if (i <= 0) return 0;
-    const [[x0, a], [x1, b]] = [shape[i - 1]!, shape[i]!];
-    return a + ((b - a) * (p - x0)) / (x1 - x0);
-  };
-  return [[0, alpha(0)], ...shape.filter(([at]) => at > 0 && at < 1), [1, alpha(1)]];
-}
-export function flowLight(k: number, rgb = '255,255,255'): ExpressionSpecification {
-  return ['interpolate', ['linear'], ['line-progress'], ...flowStops(k).flatMap(([at, a]) => [at, `rgba(${rgb},${a.toFixed(3)})`])] as unknown as ExpressionSpecification;
-}
-
-/** La línea hasta `k` (0 a 1) de su largo, con la punta suave: para dibujarla de a poco. */
-export function drawnUntil(color: string, k: number): ExpressionSpecification {
-  const at = Math.min(0.98, Math.max(0.001, k)), clear = `${color}00`;
-  return ['interpolate', ['linear'], ['line-progress'], 0, color, at, color, at + 0.012, clear, 1, clear];
-}
-
 export function overlayLayers(night = false): LayerSpecification[] {
   const text = (day: string): LabelPaint => (night ? { 'text-color': '#D6E4F2', 'text-halo-color': '#0B1830', 'text-halo-width': 1.8 } : { 'text-color': day, 'text-halo-color': '#ffffff', 'text-halo-width': 1.8 });
   const round = { 'line-cap': 'round', 'line-join': 'round' } as const;
@@ -149,8 +121,6 @@ export function overlayLayers(night = false): LayerSpecification[] {
     { id: LAYER.track, type: 'line', source: SOURCE.track, filter: part('RECORRIDO'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': TRAIL.selected, 'line-width': lineWidth(TRAIL.selectedWidth) } },
     { id: LAYER.trailCase, type: 'line', source: SOURCE.trails, filter: ['==', ['get', 'id'], ''], layout: round, paint: { 'line-color': night ? '#0B1830' : '#ffffff', 'line-width': lineWidth(TRAIL.selectedWidth, 3.5) } },
     { id: LAYER.trailSelected, type: 'line', source: SOURCE.trails, filter: ['==', ['get', 'id'], ''], layout: round, paint: { 'line-color': TRAIL.selected, 'line-width': lineWidth(TRAIL.selectedWidth) } },
-    { id: LAYER.trailHalo, type: 'line', source: SOURCE.light, layout: round, paint: { 'line-opacity': night ? 0.75 : 0.6, 'line-blur': 7, 'line-width': lineWidth(TRAIL.selectedWidth, 12), 'line-gradient': flowLight(0, HALO) } },
-    { id: LAYER.trailFlow, type: 'line', source: SOURCE.light, layout: round, paint: { 'line-color': '#ffffff', 'line-opacity': FLOW_OPACITY, 'line-width': lineWidth(3.8), 'line-gradient': flowLight(0) } },
     // Hueco de señal: gris y punteado, para que no se confunda con recorrido medido.
     { id: 'alas-hueco', type: 'line', source: SOURCE.track, filter: part('HUECO'), paint: { 'line-color': GAP_COLOR, 'line-width': 2.5, 'line-dasharray': [1.5, 2] } },
     {

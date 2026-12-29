@@ -3,7 +3,7 @@ import type { Ref } from 'react';
 import type { GpsState, IsoTime, LinkState, PlaceKind, PointVerdict, StopKind, TrackGap, Uuid } from '@alas/core/types';
 
 /** Qué modelo se dibuja. No interviene en las tarifas. */
-export type TruckSize = 'CHICO' | 'GRANDE';
+export type TruckSize = 'CHICO' | 'GRANDE' | 'ABIERTO';
 
 /** Elemento de GET /live y de /live/stream (docs/CONTRATOS.md). */
 export interface LiveTruck {

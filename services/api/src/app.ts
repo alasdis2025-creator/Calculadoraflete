@@ -165,10 +165,8 @@ export async function buildApp(o: AppOptions) {
     });
     r.get('/trips/:id/cities', roles(AOP), async (rq) => {
       await F.assertVisible(ctx, rq.me, id(rq.params));
-      const { points, gaps } = await T.getTrack(ctx, id(rq.params)), cut = new Set(gaps.map((g: any) => g.toPointId)), index = await geo();
-      const ok = points.filter((p) => p.verdict === 'OK' && p.cumM !== null), breaks = new Set(ok.flatMap((p, i) => (cut.has(p.id) ? [i] : [])));
-      const items = index?.passed(ok.map((p) => ({ lat: p.lat, lon: p.lon, cumM: p.cumM!, at: +new Date(p.t) })), breaks) ?? [];
-      return { ready: index !== null, distanceM: ok.at(-1)?.cumM ?? 0, items: items.map((c) => ({ ...c, at: new Date(c.at).toISOString() })) };
+      const index = await geo(), { distanceM, items } = R.citiesOf(await T.getTrack(ctx, id(rq.params)), index);
+      return { ready: index !== null, distanceM, items: items.map((c) => ({ ...c, at: new Date(c.at).toISOString() })) };
     });
     r.get('/trips/:id/track', roles(AOP), async (rq) => { await F.assertVisible(ctx, rq.me, id(rq.params)); return T.getTrack(ctx, id(rq.params)); });
     r.post('/trips/:id/adjust-km', roles(A), async (rq) => { const b = reason.extend({ correctedM: z.int().min(0).max(10_000_000) }).parse(rq.body); return T.adjustKm(ctx, rq.me, id(rq.params), b.correctedM, b.reason); });
@@ -208,7 +206,7 @@ export async function buildApp(o: AppOptions) {
     });
     // POST porque trae la foto del mapa; no cambia nada.
     r.post('/reports/trips/:id/pdf', { ...roles(AOFP), bodyLimit: 4 * 1024 * 1024 }, async (rq, rp) => {
-      const f = await R.tripSheet(ctx, rq.me, id(rq.params), R.SheetBody.parse(rq.body ?? {}));
+      const f = await R.tripSheet(ctx, rq.me, id(rq.params), R.SheetBody.parse(rq.body ?? {}), await geo());
       await audit(ctx.db, rq.me, 'EXPORTAR', 'trips', id(rq.params), null, { formato: 'pdf' }, rq.ip);
       return rp.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="${f.name}"`).send(f.data);
     });

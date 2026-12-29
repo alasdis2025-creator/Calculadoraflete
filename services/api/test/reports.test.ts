@@ -1,6 +1,7 @@
 // Reportes de viajes terminados y sus PDF.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { passesOf } from '../src/reports.ts';
 import { fullTrip, PASS, setup } from './helpers.ts';
 import type { Env } from './helpers.ts';
 
@@ -44,6 +45,15 @@ test('el importe ya fijado manda sobre la tarifa', async () => {
   await e.ok('admin2', 'POST', `/settlements/${s.id}/approve`);
   const t = (await mine('GET', '/reports/trips')).body.items[0];
   assert.equal(t.price.final, true); assert.equal(t.price.totalMinor, '100000');
+});
+test('el PDF lista salida, ciudades en orden y llegada, sin repetir las puntas', () => {
+  const t = { originName: 'Depósito', destinationName: null, startedAt: '2026-06-10T11:31:00Z', finishedAt: '2026-06-10T13:38:00Z' }, at = Date.parse('2026-06-10T12:15:00Z');
+  const city = (name: string, atM: number) => ({ name, detail: '', atM, at });
+  const r = passesOf(t, { distanceM: 100_000, items: [city('San Lorenzo', 900), city('Ypacaraí', 24_000), city('Caacupé', 41_000), city('Coronel Oviedo', 99_500)] });
+  assert.deepEqual(r.map((p) => [p.name, p.m]), [['Depósito', 0], ['Ypacaraí', 24_000], ['Caacupé', 41_000], ['Llegada', 100_000]]);
+  assert.equal(r[1]!.at, '09:15');
+  // Finanzas no ve por dónde anduvo: solo las puntas, sin km de paso.
+  assert.deepEqual(passesOf(t, null).map((p) => [p.name, p.m]), [['Depósito', null], ['Llegada', null]]);
 });
 test('la foto del mapa tiene que ser un JPEG, y un viaje en curso no tiene reporte', async () => {
   assert.equal((await mine('POST', `/reports/trips/${one.id}/pdf`, { map: Buffer.from('<svg/>').toString('base64') })).status, 400);

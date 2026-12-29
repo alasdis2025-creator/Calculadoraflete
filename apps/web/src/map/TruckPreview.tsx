@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { TruckArt } from './truck-preview.ts';
 import type { TruckPreviewProps, TruckSize } from './types.ts';
 
-const LABEL: Record<TruckSize, string> = { CHICO: 'Camión chico', GRANDE: 'Camión grande' };
+const LABEL: Record<TruckSize, string> = { CHICO: 'Camión chico', GRANDE: 'Camión grande', ABIERTO: 'Camión abierto' };
 
 let images: Record<TruckSize, TruckArt> | null = null;
 let request: Promise<void> | null = null;
-/** Una vez por sesión: se dibujan los dos y quedan como imagen. three se baja recién acá. */
+/** Una vez por sesión: se dibujan todos y quedan como imagen. three se baja recién acá. */
 const load = () => (request ??= import('./truck-preview.ts').then(async (m) => { images = await m.renderPreviews(); }).catch((error: unknown) => { request = null; throw error; }));
 
 function useArt(): 'ESPERA' | 'LISTA' | 'FALLA' {

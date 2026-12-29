@@ -1,9 +1,9 @@
 import { InstancedBufferAttribute, InstancedMesh, Matrix4, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import type { BufferGeometry } from 'three';
 import { TRUCK_DIMS, groundGeometry, groundMaterial, truckGeometry, truckMaterial } from './truck-model.ts';
+import { TRUCK_SIZES } from './truck-scale.ts';
 import type { TruckSize } from './types.ts';
 
-const SIZES: TruckSize[] = ['CHICO', 'GRANDE'];
 const WIDTH = 480;
 const HEIGHT = 240;
 /** Cuánto llena la imagen: el grande topa a lo ancho y el chico a lo alto, así el grande se sigue viendo más largo. */
@@ -24,7 +24,7 @@ export interface TruckArt {
   road: { from: [number, number]; to: [number, number]; perMeter: [number, number] };
 }
 
-/** Dibuja los dos modelos con un solo contexto WebGL, los guarda como imagen y suelta el contexto. */
+/** Dibuja los modelos con un solo contexto WebGL, los guarda como imagen y suelta el contexto. */
 export async function renderPreviews(): Promise<Record<TruckSize, TruckArt>> {
   const body = truckMaterial();
   const ground = groundMaterial();
@@ -48,10 +48,10 @@ export async function renderPreviews(): Promise<Record<TruckSize, TruckArt>> {
     body.uniforms['uLight']!.value = SIDE_LIGHT;
     ground.uniforms['uShadow']!.value = 0.22;
     const out = {} as Record<TruckSize, TruckArt>;
-    for (const size of SIZES) {
+    for (const size of TRUCK_SIZES) {
       const { width, length } = TRUCK_DIMS[size];
       const truck = one(truckGeometry(size).clone(), body, { iState: [0.4, 0] });
-      const shadow = one(groundGeometry(), ground, { iBase: [width / 2, length / 2, 0, 0.09], iFill: [0, 0, 0, 0], iRing: [0, 0, 0] });
+      const shadow = one(groundGeometry(), ground, { iBase: [width / 2, length / 2, 0, 0.09], iFill: [0, 0, 0, 0], iRing: [0, 0, 0], iWave: [0, 0] });
       truck.renderOrder = 1;
       const uP = frame(view, truck.geometry);
       body.uniforms['uP']!.value = ground.uniforms['uP']!.value = uP;
@@ -69,7 +69,7 @@ export async function renderPreviews(): Promise<Record<TruckSize, TruckArt>> {
         pen.drawImage(renderer.domElement, f * WIDTH, 0);
         if (f === 0) image = renderer.domElement.toDataURL('image/png');
       }
-      body.uniforms['uP']!.value = ground.uniforms['uP']!.value = frame(facing, truck.geometry, 0.94);
+      body.uniforms['uP']!.value = ground.uniforms['uP']!.value = frame(facing, truck.geometry, size === 'ABIERTO' ? 0.78 : 0.94);
       body.uniforms['uLight']!.value = new Vector3(0.35, 0.8, 0.5).normalize();
       renderer.render(scene, face);
       body.uniforms['uLight']!.value = SIDE_LIGHT;

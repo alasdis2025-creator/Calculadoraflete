@@ -136,7 +136,7 @@ Del motor de distancia: los códigos de `DistanceIssue`. De la API: `CAMION_NO_A
 
 ## Tamaño del camión
 
-`size` (`CHICO` o `GRANDE`) en `/trucks` y `/live` define el modelo 3D del mapa. Si no se eligió, sale de `vehicleType`. No interviene en las tarifas.
+`size` (`CHICO`, `GRANDE` o `ABIERTO`) en `/trucks` y `/live` define el modelo 3D del mapa. Si no se eligió, sale de `vehicleType`. No interviene en las tarifas.
 
 ## Aclaraciones de sincronización
 

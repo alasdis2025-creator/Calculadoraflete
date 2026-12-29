@@ -30,6 +30,8 @@ test('tamaño del camión: sale del tipo, se puede elegir y lo cambia solo un ad
   const t = await e.ok('admin', 'PATCH', `/trucks/${id}`, { size: other });
   assert.equal(t.size, other);
   assert.equal(await size(), other);
+  await e.ok('admin', 'PATCH', `/trucks/${id}`, { size: 'ABIERTO' });
+  assert.equal(await size(), 'ABIERTO');
   assert.equal((await e.call('chofer', 'PATCH', `/trucks/${id}`, { size: 'CHICO' })).status, 403);
   assert.equal((await e.call('admin', 'PATCH', `/trucks/${id}`, { size: 'ENORME' })).status, 400);
   assert.equal((await e.call('chofer', 'GET', '/live/tracks')).status, 403);

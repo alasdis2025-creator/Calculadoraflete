@@ -1,4 +1,4 @@
-import { type BufferGeometry, Matrix4, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { Matrix4, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { poiGeometry } from './poi-model.ts';
 import { POI, POI_ART, POI_KINDS } from './pois.ts';
 import { truckMaterial } from './truck-model.ts';
@@ -9,7 +9,8 @@ const { w: W, h: H } = POI_ART, OBJECT = 112;
 export type PoiArt = Record<PoiKind, ImageData>;
 
 /** Base redonda vista en perspectiva, con canto de color: el objeto queda parado sobre el punto exacto del mapa. */
-export function stand(c: CanvasRenderingContext2D, color: string, night: boolean, { x, y, rx, ry } = { x: W / 2, y: POI_ART.foot, rx: 46, ry: 18 }) {
+function stand(c: CanvasRenderingContext2D, color: string, night: boolean) {
+  const x = W / 2, y = POI_ART.foot, rx = 46, ry = 18;
   const disc = (dy: number, k: number, fill: string) => { c.beginPath(); c.ellipse(x, y + dy, rx * k, ry * k, 0, 0, Math.PI * 2); c.fillStyle = fill; c.fill(); };
   c.save(); c.shadowColor = night ? 'rgba(0, 0, 0, .6)' : 'rgba(11, 40, 70, .42)'; c.shadowBlur = 12; c.shadowOffsetY = 5; disc(7, 1, color); c.restore();
   c.fillStyle = color; c.fillRect(x - rx, y, rx * 2, 7);
@@ -18,49 +19,42 @@ export function stand(c: CanvasRenderingContext2D, color: string, night: boolean
   c.save(); c.filter = 'blur(3px)'; disc(1, 0.6, 'rgba(19, 36, 55, .32)'); c.restore();
 }
 
-/** Presta un contexto WebGL y lo suelta. `shoot` devuelve el dibujo cuadrado y hasta dónde llega por abajo, de 0 a 1. */
-export function studio<T>(work: (shoot: (g: BufferGeometry) => { image: HTMLCanvasElement; bottom: number }) => T, size = OBJECT): T {
+/** Dibuja una vez los cinco lugares con un contexto WebGL propio, y lo suelta. En el mapa son imágenes: cientos no pesan. */
+function render(night: boolean): PoiArt {
   const body = truckMaterial(), renderer = new WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
   try {
-    renderer.setSize(size * 2, size * 2, false);
+    renderer.setSize(OBJECT * 2, OBJECT * 2, false);
     renderer.setClearColor(0, 0);
     const camera = new PerspectiveCamera(14, 1, 1, 100);
     camera.up.set(0, 0, 1);
     camera.position.set(28, 12, 11);
     camera.lookAt(0, 0, 1);
     camera.updateMatrixWorld();
-    const view = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const view = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), out = {} as PoiArt;
     body.uniforms['uSway']!.value = 0;
     body.uniforms['uLight']!.value = new Vector3(0.72, -0.1, 0.68).normalize();
-    return work((g) => {
-      const mesh = one(g, body, { iState: [0, 0] });
+    for (const kind of POI_KINDS) {
+      const mesh = one(poiGeometry(kind), body, { iState: [0, 0] }), canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const c = canvas.getContext('2d', { willReadFrequently: true })!;
       body.uniforms['uP']!.value = frame(view, mesh.geometry, 0.94);
       renderer.render(new Scene().add(mesh), camera);
+      stand(c, POI[kind].color, night);
+      c.imageSmoothingQuality = 'high';
+      // Lo de abajo del dibujo apoya en el centro de la base.
+      const box = bounds(renderer.domElement);
+      c.drawImage(renderer.domElement, (W - OBJECT) / 2, POI_ART.foot + 8 - (box * OBJECT) / (OBJECT * 2), OBJECT, OBJECT);
+      out[kind] = c.getImageData(0, 0, W, H);
       mesh.geometry.dispose();
       mesh.dispose();
-      return { image: renderer.domElement, bottom: bounds(renderer.domElement) / (size * 2) };
-    });
+    }
+    return out;
   } finally {
     body.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
   }
 }
-/** Dibuja una vez los cinco lugares. En el mapa son imágenes: cientos no pesan. */
-const render = (night: boolean): PoiArt => studio((shoot) => {
-  const out = {} as PoiArt;
-  for (const kind of POI_KINDS) {
-    const { image, bottom } = shoot(poiGeometry(kind)), canvas = document.createElement('canvas');
-    canvas.width = W; canvas.height = H;
-    const c = canvas.getContext('2d', { willReadFrequently: true })!;
-    stand(c, POI[kind].color, night);
-    c.imageSmoothingQuality = 'high';
-    // Lo de abajo del dibujo apoya en el centro de la base.
-    c.drawImage(image, (W - OBJECT) / 2, POI_ART.foot + 8 - bottom * OBJECT, OBJECT, OBJECT);
-    out[kind] = c.getImageData(0, 0, W, H);
-  }
-  return out;
-});
 /** Última fila con algo dibujado. */
 function bounds(source: HTMLCanvasElement): number {
   const { width, height } = source, copy = document.createElement('canvas');
