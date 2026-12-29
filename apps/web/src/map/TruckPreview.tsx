@@ -7,14 +7,14 @@ const LABEL: Record<TruckSize, string> = { CHICO: 'Camión chico', GRANDE: 'Cami
 let images: Record<TruckSize, TruckArt> | null = null;
 let request: Promise<void> | null = null;
 /** Una vez por sesión: se dibujan todos y quedan como imagen. three se baja recién acá. */
-const load = () => (request ??= import('./truck-preview.ts').then(async (m) => { images = await m.renderPreviews(); }).catch((error: unknown) => { request = null; throw error; }));
+export const loadPreviews = () => (request ??= import('./truck-preview.ts').then(async (m) => { images = await m.renderPreviews(); }).catch((error: unknown) => { request = null; throw error; }));
 
 function useArt(): 'ESPERA' | 'LISTA' | 'FALLA' {
   const [state, setState] = useState<'ESPERA' | 'LISTA' | 'FALLA'>(images ? 'LISTA' : 'ESPERA');
   useEffect(() => {
     if (images) return;
     let on = true;
-    load().then(() => { if (on) setState('LISTA'); }, (error: unknown) => { console.error('[mapa]', error); if (on) setState('FALLA'); });
+    loadPreviews().then(() => { if (on) setState('LISTA'); }, (error: unknown) => { console.error('[mapa]', error); if (on) setState('FALLA'); });
     return () => { on = false; };
   }, []);
   return state;

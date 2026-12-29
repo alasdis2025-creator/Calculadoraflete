@@ -1,3 +1,4 @@
+export { dropMap, warmMap } from './warm.ts';
 export { FleetMap } from './FleetMap.tsx';
 // Fuera de una pantalla que ya cargó el mapa, importalo de './MiniMap.tsx': este índice arrastra MapLibre.
 export { MiniMap } from './MiniMap.tsx';

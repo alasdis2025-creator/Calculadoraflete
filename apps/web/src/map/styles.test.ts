@@ -3,7 +3,7 @@ import type { StyleSpecification } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
 import { overlayLayers, overlaySources } from './overlay.ts';
 import { PLACE_CLASSES, describePlace } from './place-icons.ts';
-import { BUILDINGS_3D, MAP_STYLES, fleetStyle, plainStyle, resolveStyle } from './styles.ts';
+import { BUILDINGS_3D, MAP_STYLES, fleetStyle, plainStyle, resolveStyle, setSatellite } from './styles.ts';
 
 /** Lo que se aprovecha de un estilo publicado: la fuente vectorial y las letras. */
 const base: StyleSpecification = {
@@ -26,7 +26,7 @@ describe('estilos', () => {
 
   it('usa las teselas configuradas y ninguna capa, cámara ni imagen ajena', () => {
     const s = fleetStyle(base, 'estandar', false);
-    expect(Object.keys(s.sources)).toEqual(['planeta', 'alas-exterior']);
+    expect(Object.keys(s.sources)).toEqual(['planeta', 'alas-detalle', 'alas-exterior']);
     expect(s.center).toBeUndefined();
     expect(s.sprite).toBeUndefined();
     // Solo las propias.
@@ -67,5 +67,20 @@ describe('estilos', () => {
     const satelital = MAP_STYLES.find((s) => s.id === 'satelital')!;
     expect(satelital.available).toBe(false);
     expect(resolveStyle('satelital')).toEqual({ id: 'estandar', notice: satelital.reason });
+  });
+
+  it('con la clave cargada, satelital muestra la foto y deja las rutas y los nombres encima', () => {
+    const photo = { tiles: 'https://fotos.example/{z}/{y}/{x}', maxzoom: 19, attribution: 'Fotos' };
+    try {
+      expect(setSatellite(photo)).toBe(true); expect(setSatellite({ ...photo })).toBe(false);
+      expect(resolveStyle('satelital')).toEqual({ id: 'satelital', notice: null });
+      const s = fleetStyle(base, 'satelital', true), ids = s.layers.map((l) => l.id);
+      expect(validateStyleMin(s)).toEqual([]);
+      expect(ids.slice(0, 2)).toEqual(['fondo', 'alas-foto']);
+      expect(s.sources['alas-satelite']).toMatchObject({ tiles: [photo.tiles], attribution: 'Fotos' });
+      for (const id of ['alas-agua', 'alas-edificios-3d', 'alas-casas-3d', 'alas-vegetacion']) expect(ids).not.toContain(id);
+      for (const id of ['alas-ruta-nacionales', 'alas-calle-nombre', 'alas-lugar-osm-ciudad', 'alas-negocios', 'alas-frontera']) expect(ids).toContain(id);
+    } finally { setSatellite(null); }
+    expect(resolveStyle('satelital').id).toBe('estandar');
   });
 });

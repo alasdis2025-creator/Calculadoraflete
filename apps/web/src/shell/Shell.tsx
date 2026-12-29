@@ -59,7 +59,7 @@ function UserMenu() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const onMap = useLocation().pathname === '/', { dark } = useMapPref(), phone = usePhone(), head = useRef<HTMLElement>(null);
+  const onMap = useLocation().pathname === '/', { dark, styleId } = useMapPref(), overDark = onMap && (dark || styleId === 'satelital'), phone = usePhone(), head = useRef<HTMLElement>(null);
   useIntro(head); useOutboxRunner(); useNotices(); useFresh(); useServer();
   const navigate = useNavigate(), [params, setParams] = useSearchParams(), chat = params.get('chat');
   usePushSync(useCallback((url: string) => { void navigate(url); }, [navigate]));
@@ -71,8 +71,8 @@ export function Shell({ children }: { children: ReactNode }) {
       {/* Lo que se desplaza se desvanece antes de llegar al encabezado. */}
       {!onMap && !phone && <div aria-hidden className="pointer-events-none absolute left-0 right-2.5 top-0 z-10 h-[92px] bg-linear-to-b from-page from-80% to-transparent" />}
       {!phone && <header ref={head} className="pointer-events-none absolute inset-x-8 top-5 z-20 grid grid-cols-[1fr_auto_1fr] items-center gap-3 max-[480px]:gap-2 angosto:inset-x-4 angosto:top-4 [&>*]:pointer-events-auto">
-        <Link data-in="down" to="/" aria-label="ALAS Fleet, inicio" className={cx('flex items-center gap-3 justify-self-start rounded-lg transition-colors', onMap && dark ? 'text-white' : 'text-brand-700')}>
-          <img src="/logo-alas.png" alt="" width={315} height={100} className={cx('h-[30px] w-auto max-[480px]:h-[17px]', onMap && dark && 'brightness-0 invert')} />
+        <Link data-in="down" to="/" aria-label="ALAS Fleet, inicio" className={cx('flex items-center gap-3 justify-self-start rounded-lg transition-colors', overDark ? 'text-white' : 'text-brand-700')}>
+          <img src="/logo-alas.png" alt="" width={315} height={100} className={cx('h-[30px] w-auto max-[480px]:h-[17px]', overDark && 'brightness-0 invert')} />
           <i aria-hidden className="h-6 w-px bg-current opacity-25 max-md:hidden ancho:max-[1300px]:hidden" /><span className="text-[26px] font-light leading-none tracking-[-.01em] max-md:hidden ancho:max-[1300px]:hidden">Fleet</span>
         </Link>
         <div data-in="down"><Nav /></div>

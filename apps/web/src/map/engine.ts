@@ -18,7 +18,7 @@ import { LAYER, ONLY_ICONS, ONLY_MODELS, SOURCE, TRAIL, glowOpacity, lineWidthAt
 import type { SourceId } from './overlay.ts';
 import { addBaseIcons, poiFeatures, showPoiArt } from './pois.ts';
 import { addPlaceIcons, describePlace } from './place-icons.ts';
-import { BUILDINGS_3D, FIRST_PLACE_LABEL, REFERENCES, STYLE_URL, fleetStyle, plainStyle, resolveStyle, usesOwnServer } from './styles.ts';
+import { BUILDINGS_3D, FIRST_PLACE_LABEL, HOUSES_3D, REFERENCES, SHOPS, STYLE_URL, fleetStyle, plainStyle, resolveStyle, usesOwnServer } from './styles.ts';
 import { Quality } from './quality.ts';
 import { MODEL_DOT_PX, MODEL_STEM_PX, fitPadding, layoutTags } from './tag-layout.ts';
 import type { TagPlacement } from './tag-layout.ts';
@@ -54,6 +54,7 @@ const VIEW_MS = 100;
 const UNDER_POIS: ReadonlySet<string> = new Set([SOURCE.trails, SOURCE.track, SOURCE.progress]);
 /** Vacías la mayor parte del tiempo. El mapa pide y procesa teselas de cada fuente a la vista, tenga datos o no: sin datos se esconden. */
 const OFTEN_EMPTY: ReadonlySet<string> = new Set([SOURCE.stops, SOURCE.track, SOURCE.progress, SOURCE.ends, SOURCE.accuracy, SOURCE.pois]);
+const VOLUMES = [BUILDINGS_3D, HOUSES_3D];
 const PITCH_3D = 55;
 /** Siguiendo a un camión se mira más hacia adelante. */
 const PITCH_FOLLOW = 60;
@@ -84,7 +85,7 @@ type BaseState = 'OK' | 'SIN_ESTILO' | 'SIN_TESELAS';
 /** Dueño de la instancia de MapLibre. React solo le pasa propiedades y muestra su estado. */
 export class FleetMapEngine implements FleetMapHandle {
   readonly #map: MapLibreMap;
-  readonly #onStatus: (s: MapStatus) => void;
+  #onStatus: (s: MapStatus) => void;
   readonly #motion = new TruckMotion();
   readonly #reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   readonly #abort = new AbortController();
@@ -206,6 +207,9 @@ export class FleetMapEngine implements FleetMapHandle {
     import('./truck-layer.ts').then((m) => { this.#TruckLayer = m.TruckLayer; this.#addModels(); }, (error: unknown) => { console.error('[mapa]', error); });
   }
 
+  /** Otra pantalla se queda con este mapa, ya armado. */
+  adopt(props: EngineProps, onStatus: (s: MapStatus) => void): void { this.#onStatus = onStatus; this.#report(); this.update(props); }
+
   update(next: EngineProps): void {
     const prev = this.#props;
     this.#props = next;
@@ -278,6 +282,8 @@ export class FleetMapEngine implements FleetMapHandle {
       const timer = window.setInterval(look, 60);
     });
   }
+  /** Avisa cuando el mapa quedó quieto y completo, o al pasar `ms`. */
+  rested(ms: number): Promise<void> { return new Promise((done) => { const end = () => { clearTimeout(timer); done(); }, timer = window.setTimeout(end, ms); this.#map.once('idle', end); }); }
   flyTo(lat: number, lon: number, zoom = Math.max(this.#map.getZoom(), 12)): void { this.#lookAhead(false); this.#camera().flyTo({ center: [lon, lat], zoom, duration: 1200 }); }
   fitTrucks(duration = 900): void {
     const box = boundsOf(this.#props.trucks.map((t) => ({ lat: t.lat ?? NaN, lon: t.lon ?? NaN })));
@@ -391,7 +397,7 @@ export class FleetMapEngine implements FleetMapHandle {
       const under = layer.id === LAYER.poi ? FIRST_PLACE_LABEL : layer.type === 'line' && UNDER_POIS.has(layer.source as string) ? LAYER.poi : null;
       map.addLayer(layer, under && map.getLayer(under) ? under : undefined);
     }
-    if (map.getLayer(BUILDINGS_3D)) map.setLayoutProperty(BUILDINGS_3D, 'visibility', this.#props.threeD ? 'visible' : 'none');
+    for (const id of VOLUMES) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', this.#props.threeD ? 'visible' : 'none');
     this.#light.night = this.#night;
     if (!map.getLayer(this.#light.id)) map.addLayer(this.#light, LAYER.poi);
     this.#ready = true;
@@ -444,7 +450,7 @@ export class FleetMapEngine implements FleetMapHandle {
 
   #applyThreeD(): void {
     const { threeD } = this.#props;
-    if (this.#ready && this.#map.getLayer(BUILDINGS_3D)) this.#map.setLayoutProperty(BUILDINGS_3D, 'visibility', threeD ? 'visible' : 'none');
+    for (const id of VOLUMES) if (this.#ready && this.#map.getLayer(id)) this.#map.setLayoutProperty(id, 'visibility', threeD ? 'visible' : 'none');
     this.#camera().easeTo({ pitch: threeD ? PITCH_3D : 0, bearing: threeD ? this.#map.getBearing() : 0, duration: 600 });
   }
 
@@ -1037,7 +1043,7 @@ export class FleetMapEngine implements FleetMapHandle {
   }
 
   /** Sin mapa base no están. */
-  #references(): string[] { return this.#map.getLayer(REFERENCES) ? [REFERENCES] : []; }
+  #references(): string[] { return [REFERENCES, SHOPS].filter((id) => this.#map.getLayer(id)); }
 
   #updateCursor(): void {
     this.#map.getCanvas().style.cursor = this.#props.onPickLocation ? 'crosshair' : '';

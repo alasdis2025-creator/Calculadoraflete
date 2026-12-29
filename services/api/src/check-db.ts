@@ -21,7 +21,7 @@ try {
   const [o] = await all(`select (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('v','m') and n.nspname ${own}) as views, (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname ${own} and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')) as functions`);
   console.log(`Vistas: ${o!.views} · Funciones: ${o!.functions}`);
   for (const [name, table] of [['Usuarios de Supabase', 'auth.users'], ['Archivos guardados', 'storage.objects']] as const) {
-    const [x] = await all(`select case when to_regclass('${table}') is null then null else has_table_privilege('${table}', 'select') end as ok`);
+    const [x] = await all(`select exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname || '.' || c.relname = '${table}' and has_schema_privilege(n.oid, 'usage') and has_table_privilege(c.oid, 'select')) as ok`);
     if (x!.ok) console.log(`${name}: ${(await all(`select count(*) as n from ${table}`))[0]!.n}`);
   }
 } catch (e: any) {

@@ -6,8 +6,8 @@ import type { Me } from './auth.ts';
 
 export interface AlertConfig { offlineMin: number; syncLateMin: number; gpsLostMin: number; maxTripHours: number; noMovementHours: number; finishPendingHours: number; routeDeviationM: number; }
 export const DEFAULT_ALERTS: AlertConfig = { offlineMin: 5, syncLateMin: 60, gpsLostMin: 10, maxTripHours: 18, noMovementHours: 6, finishPendingHours: 2, routeDeviationM: 1500 };
-export interface Settings { tracking: TrackingConfig; validation: ValidationConfig; alerts: AlertConfig; map: { styleUrl: string | null }; retention: { gpsDays: number | null }; }
-export const DEFAULT_SETTINGS: Settings = { tracking: DEFAULT_TRACKING, validation: DEFAULT_VALIDATION, alerts: DEFAULT_ALERTS, map: { styleUrl: null }, retention: { gpsDays: null } };
+export interface Settings { tracking: TrackingConfig; validation: ValidationConfig; alerts: AlertConfig; map: { styleUrl: string | null; /** Clave de ArcGIS Location Platform. El nombre termina en Token para que la auditoría no la guarde. */ satelliteToken: string | null }; retention: { gpsDays: number | null }; }
+export const DEFAULT_SETTINGS: Settings = { tracking: DEFAULT_TRACKING, validation: DEFAULT_VALIDATION, alerts: DEFAULT_ALERTS, map: { styleUrl: null, satelliteToken: null }, retention: { gpsDays: null } };
 
 export interface Ctx { db: Db; now: () => Date; routing: RoutingProvider; gatewayKey: string | null; emitTruck: (truckId: string) => void; }
 

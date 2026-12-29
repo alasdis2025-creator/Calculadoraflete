@@ -4,6 +4,7 @@ import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { FleetMapEngine, INITIAL_STATUS, fatalStatus } from './engine.ts';
 import type { MapStatus } from './engine.ts';
+import { takeMap } from './warm.ts';
 import { resolveStyle } from './styles.ts';
 import type { FleetMapHandle, FleetMapProps } from './types.ts';
 
@@ -39,7 +40,9 @@ export function FleetMap({ className, ref, ...props }: FleetMapProps) {
   useEffect(() => {
     const el = container.current!;
     try {
-      engine.current = new FleetMapEngine(el, latest.current, setStatus);
+      const ready = takeMap();
+      if (ready) { el.append(ready.box); ready.box.style.visibility = ''; ready.engine.adopt(latest.current, setStatus); }
+      engine.current = ready?.engine ?? new FleetMapEngine(el, latest.current, setStatus);
     } catch (error) {
       console.error('[mapa]', error);
       el.replaceChildren();
@@ -48,6 +51,7 @@ export function FleetMap({ className, ref, ...props }: FleetMapProps) {
     return () => {
       engine.current?.destroy();
       engine.current = null;
+      el.replaceChildren();
       setStatus(INITIAL_STATUS);
     };
   }, []);

@@ -32,11 +32,14 @@ export async function toApiError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, code, message);
 }
 
+/** Dónde está el servidor. Vacío = en la misma dirección que el panel. En Vercel se completa con VITE_API_URL. */
+export const SERVER: string = ((import.meta.env['VITE_API_URL'] as string | undefined) ?? '').trim().replace(/\/+$/, '');
+
 export function buildUrl(path: string, params?: Params): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params ?? {})) if (v !== null && v !== undefined && v !== '') q.set(k, String(v));
   const s = q.toString();
-  return `/v1${path}${s ? `?${s}` : ''}`;
+  return `${SERVER}/v1${path}${s ? `?${s}` : ''}`;
 }
 
 export interface ApiDeps {

@@ -19,8 +19,8 @@ import { statusText, TRUCK_STATUS, truckStatus } from '../map/truck-status.ts';
 import type { FleetMapHandle, MapViewState,  } from '../map/types.ts';
 import { cx, Empty, ErrorState, IconButton, Loading, NoData, Segmented, useMedia, useNow } from '../ui/kit.tsx';
 import { BarButton, BarLine, MapView, StyleButtons } from '../ui/MapView.tsx';
-import { entering, uncover } from '../ui/entry.ts';
-import { ALAS } from '../ui/paraguay-map.ts';
+import { entering, settled, uncover } from '../ui/entry.ts';
+import { ALAS, ARRIVE_ZOOM } from '../ui/paraguay-map.ts';
 import { Appear, useAppear, useCascade, useIntro } from '../ui/motion.tsx';
 import { ProviderList } from './control/Providers.tsx';
 import { Drive } from './control/Drive.tsx';
@@ -128,7 +128,6 @@ function Mini({ sink, trucks, selected, onPick }: { sink: RefObject<((v: MapView
 const typing = (e: KeyboardEvent) => (e.target as HTMLElement).closest?.('input,textarea,select,[contenteditable]') !== null;
 type Panel = 'proveedores' | 'camiones' | null;
 type Tab = 'camiones' | 'proveedores' | 'resumen';
-const ARRIVE_ZOOM = 10.5;
 export function Control() {
   const me = useMe(), admin = me.can('users.view');
   const live = useLive(), now = useNow(), places = useCatalog('places').data, wide = useMedia('(min-width: 1100px)'), phone = usePhone();
@@ -159,7 +158,7 @@ export function Control() {
   useEffect(() => {
     if (!mapReady || !arriving) return;
     let on = true; const open = (to: { x: number; y: number } | null) => { if (!on) return; uncover(to); setArriving(false); };
-    if (selected || framed.current) open(null); else void map.current?.arrive(ALAS.lat, ALAS.lon, ARRIVE_ZOOM).then(open);
+    if (selected || framed.current) open(null); else void map.current?.arrive(ALAS.lat, ALAS.lon, ARRIVE_ZOOM).then(async (to) => { await settled(); open(to); });
     return () => { on = false; };
   }, [mapReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const entered = useRef(arriving);

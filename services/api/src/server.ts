@@ -24,12 +24,14 @@ if (ADMIN_USER && ADMIN_PASSWORD && !(await db.query('select 1 from users limit 
   await db.query(`insert into users(username, full_name, role, password_hash) values ($1,$2,'ADMIN',$3)`, [ADMIN_USER.trim().toLowerCase(), ADMIN_NAME?.trim() || 'Administrador', await hashPassword(ADMIN_PASSWORD)]);
 }
 const demoTools = process.env.DEMO_TOOLS === '1';
+const webOrigins = (process.env.WEB_ORIGINS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+for (const x of webOrigins) if (!URL.canParse(x) || new URL(x).origin !== x) throw new Error(`WEB_ORIGINS: "${x}" no es una dirección. Ejemplo: https://alasfleet.vercel.app`);
 /** Lo levantó keep.ts: puede reiniciarse porque hay quien lo vuelva a encender. */
 const kept = process.env.ALAS_KEEP === '1' && !!process.send, { ALAS_DOWN_FROM } = process.env;
 const web = resolve(process.env.WEB_DIR || '../../apps/web/dist'), webDir = await access(web).then(() => web, () => undefined);
 const dir = process.env.KEEP_DIR || '.data/servidor', journal = `${dir}/diario.jsonl`; let workAt = Date.now();
 await trimJournal(journal);
-const { app, ctx, push, upkeep, processDirty, evaluateAlerts, moveDemo } = await buildApp({ db, demoTools, gatewayKey: GATEWAY_KEY || null, routing, logger: true, webDir, upkeep: { restart: kept ? () => void close(RESTART_CODE) : undefined, downFrom: ALAS_DOWN_FROM ? new Date(ALAS_DOWN_FROM) : null, probe: systemProbe(db, () => workAt), journal, freeSpace: () => dropLogs(dir) } });
+const { app, ctx, push, upkeep, processDirty, evaluateAlerts, moveDemo } = await buildApp({ db, demoTools, webOrigins, gatewayKey: GATEWAY_KEY || null, routing, logger: true, webDir, upkeep: { restart: kept ? () => void close(RESTART_CODE) : undefined, downFrom: ALAS_DOWN_FROM ? new Date(ALAS_DOWN_FROM) : null, probe: systemProbe(db, () => workAt), journal, freeSpace: () => dropLogs(dir) } });
 if (applied.length) app.log.info({ applied }, 'migraciones aplicadas');
 
 /** Repite sin solaparse: la próxima vuelta empieza cuando terminó la anterior. */

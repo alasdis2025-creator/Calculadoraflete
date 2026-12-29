@@ -1,7 +1,7 @@
 // El enlace que se envía: instala la app sin ingresar al sistema.
 import { useEffect, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
-import { ApiError } from '../lib/api.ts';
+import { ApiError, SERVER } from '../lib/api.ts';
 import { DOWNLOAD, installUrl, megabytes, type LatestApp } from '../lib/release.ts';
 import { cx, ErrorState, Loading } from '../ui/kit.tsx';
 import { useCascade } from '../ui/motion.tsx';
@@ -10,7 +10,7 @@ import { QrCode } from '../ui/QrCode.tsx';
 const STEPS = ['Descargá', 'Abrí el archivo', 'Permití e instalá'];
 export function Install() {
   const [app, setApp] = useState<LatestApp | null | undefined>(undefined), [error, setError] = useState<unknown>(null), box = useRef<HTMLDivElement>(null), android = /Android/i.test(navigator.userAgent), phone = android || /iPhone|iPad/.test(navigator.userAgent);
-  const load = () => { setError(null); fetch('/v1/app/android', { cache: 'no-store' }).then(async (r) => { if (!r.ok) throw new ApiError(r.status, 'ERROR', 'El servidor tuvo un problema.'); setApp(((await r.json()) as { release: LatestApp | null }).release); }).catch((e: unknown) => setError(e instanceof ApiError ? e : new ApiError(0, 'SIN_RED', 'Sin conexión con el servidor.'))); };
+  const load = () => { setError(null); fetch(`${SERVER}/v1/app/android`, { cache: 'no-store' }).then(async (r) => { if (!r.ok) throw new ApiError(r.status, 'ERROR', 'El servidor tuvo un problema.'); setApp(((await r.json()) as { release: LatestApp | null }).release); }).catch((e: unknown) => setError(e instanceof ApiError ? e : new ApiError(0, 'SIN_RED', 'Sin conexión con el servidor.'))); };
   useEffect(load, []);
   useCascade(box, 0);
   return (

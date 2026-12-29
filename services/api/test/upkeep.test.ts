@@ -1,3 +1,5 @@
+import { extname } from 'node:path';
+import { readdir } from 'node:fs/promises';
 // El servidor: reinicios con aviso, revisión propia y el panel servido por la misma API.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -8,6 +10,7 @@ import { createAgent, dropLogs, judge } from '../src/agent.ts';
 import type { Sample } from '../src/agent.ts';
 import { setup } from './helpers.ts';
 import type { Env } from './helpers.ts';
+import { TYPES } from '../src/web.ts';
 
 let e: Env, dir: string, restarts = 0;
 const fine: Sample = { dbMs: 5, online: true, diskFree: 200e9, rss: 200e6, memFree: 8e9, memTotal: 16e9, workAge: 0 };
@@ -33,6 +36,12 @@ test('todos ven el reinicio programado; solo el administrador lo maneja', async 
 });
 test('sin el arranque automático no se puede reiniciar: no volvería', async () => {
   const x = await setup(); try { const r = await x.call('admin', 'POST', '/server/restart', { minutes: 5 }); assert.deepEqual([r.status, r.body.error.code], [409, 'SIN_VIGILANTE']); assert.equal((await x.ok('admin', 'GET', '/server/health')).available, false); } finally { await x.close(); }
+});
+test('cada archivo del panel armado sale con un tipo conocido', async (t) => {
+  const files = await readdir(new URL('../../../apps/web/dist/assets/', import.meta.url)).catch(() => null);
+  if (!files) return t.skip('el panel no está armado');
+  // Con un tipo genérico el navegador rechaza los módulos: así se quedó una vez sin mapa.
+  assert.deepEqual([...new Set(files.map((x) => extname(x)))].filter((x) => !TYPES[x]), []);
 });
 test('el panel sale de la misma dirección, sin dejar ver otros archivos', async () => {
   const get = (url: string, headers = {}) => e.app.inject({ url, headers });

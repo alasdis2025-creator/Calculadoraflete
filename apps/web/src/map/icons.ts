@@ -21,12 +21,13 @@ const BADGE: Record<string, { icon: string; fill: string; ring: string }> = {
   [TRUCK_BADGES.sinNada]: { icon: TRUCK_ICONS.sinConexion, fill: TRUCK_STATUS.SIN_CONEXION.color, ring: TRUCK_STATUS.SIN_SENAL_GPS.color },
 };
 
+/** `willReadFrequently`: se leen enseguida; dibujados en la placa de video, traerlos de vuelta frena todo. */
 export function addTruckIcons(map: MapLibreMap): void {
   for (const [id, draw] of Object.entries(DRAW)) {
     if (map.hasImage(id)) continue;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = SIZE;
-    const c = canvas.getContext('2d');
+    const c = canvas.getContext('2d', { willReadFrequently: true });
     if (!c) return;
     c.fillStyle = c.strokeStyle = '#ffffff';
     c.beginPath();
@@ -37,7 +38,7 @@ export function addTruckIcons(map: MapLibreMap): void {
     if (map.hasImage(id)) continue;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 36;
-    const c = canvas.getContext('2d');
+    const c = canvas.getContext('2d', { willReadFrequently: true });
     if (!c) return;
     c.beginPath(); c.arc(18, 18, 15, 0, Math.PI * 2);
     c.fillStyle = fill; c.fill();

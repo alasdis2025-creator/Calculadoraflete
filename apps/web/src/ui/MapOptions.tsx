@@ -1,7 +1,7 @@
 import { modeReason, setMapView, useMapPref, type MapMode } from '../lib/mapview.ts';
 import { Segmented, Switch } from './kit.tsx';
 
-const MODES: { value: MapMode; label: string }[] = [{ value: 'auto', label: 'Auto' }, { value: 'estandar', label: 'Claro' }, { value: 'navegacion', label: 'Navegar' }, { value: 'oscuro', label: 'Oscuro' }];
+const MODES: { value: MapMode; label: string }[] = [{ value: 'auto', label: 'Auto' }, { value: 'estandar', label: 'Claro' }, { value: 'navegacion', label: 'Navegar' }, { value: 'oscuro', label: 'Oscuro' }, { value: 'satelital', label: 'Satélite' }];
 /** Cómo se ve el mapa en este equipo. */
 export function MapOptions() {
   const { mode, threeD, trails } = useMapPref();

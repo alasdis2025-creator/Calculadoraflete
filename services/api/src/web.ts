@@ -5,11 +5,11 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import type { FastifyInstance } from 'fastify';
 
-const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
+export const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', /* El mapa carga una parte así: con otro tipo, el navegador la rechaza. */ '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm',
 };
-const TEXT = new Set(['.html', '.js', '.css', '.json', '.webmanifest', '.svg']), TILES = 'https://tiles.openfreemap.org', zip = promisify(gzip);
+const TEXT = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.svg']), /** El mapa base y, si hay clave, las fotos del satélite. */ TILES = 'https://tiles.openfreemap.org https://ibasemaps-api.arcgis.com', zip = promisify(gzip);
 /** Solo lo propio y el mapa base. Sin subir a https por la fuerza: en la red local se entra por http. */
 export const CSP = `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${TILES}; font-src 'self' data:; connect-src 'self' data: blob: ${TILES}; worker-src 'self' blob:; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'`;
 

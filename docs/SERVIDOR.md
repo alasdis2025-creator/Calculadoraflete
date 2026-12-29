@@ -23,6 +23,8 @@ npm run create-admin -w @alas/api
 powershell -ExecutionPolicy Bypass -File servidor\instalar.ps1
 ```
 
+Si la ventana se abre con otra cuenta, agregar `-Cuenta DOMINIO\usuario`: la que va a correr el servidor.
+
 Revisa la base antes de instalar; si algo falta, avisa y no instala nada. Para sacarlo, `servidor\quitar.ps1`: no borra datos.
 
 ## Qué hace solo
@@ -46,6 +48,6 @@ Los registros quedan en `services/api/.data/servidor`, 14 días.
 
 ## Lo que falta para usarlo desde afuera
 
-- **HTTPS y dirección pública**, por túnel o proxy, a coordinar con IT. Hasta entonces abre solo en esta PC, y los teléfonos no pueden enviar.
+- **HTTPS y dirección pública**, a coordinar con IT: [INTERNET.md](INTERNET.md). Hasta entonces abre solo en esta PC, y los teléfonos no pueden enviar.
 - **Copias de seguridad** de la base y de `services/api/.data/app`.
 - La PC, el módem y el router, los tres en la UPS.

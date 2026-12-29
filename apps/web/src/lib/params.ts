@@ -6,6 +6,7 @@ export interface Param {
   key: string; label: string; unit?: string; /** Aclaración de una línea, detrás de un ícono. */ tip?: string;
   /** Valor guardado = valor escrito × factor. */ factor?: number;
   integer?: boolean; min?: number; max?: number; /** Texto libre en vez de número. */ text?: boolean;
+  /** Clave: guardada no se vuelve a mostrar. */ secret?: boolean;
   /** Se puede dejar vacío (null) y esto dice qué significa. */ empty?: string;
 }
 export interface Group { key: string; title: string; /** Al confirmar: lo que no se puede deshacer. */ warn?: string; fields: Param[] }
@@ -26,6 +27,7 @@ const GROUPS: Group[] = [
     { key: 'offlineMin', label: 'Sin conexión desde', unit: 'minutos' }, { key: 'syncLateMin', label: 'Sin datos desde', unit: 'minutos' }, { key: 'gpsLostMin', label: 'Sin GPS desde', unit: 'minutos' }, { key: 'maxTripHours', label: 'Viaje largo desde', unit: 'horas' },
     { key: 'noMovementHours', label: 'Sin movimiento desde', unit: 'horas' }, { key: 'finishPendingHours', label: 'Viaje sin cerrar', unit: 'horas', tip: 'Desde que llegó a destino' }, { key: 'routeDeviationM', label: 'Fuera de ruta', unit: 'metros' },
   ] },
+  { key: 'map', title: 'Mapa', fields: [{ key: 'satelliteToken', label: 'Clave del satélite', text: true, secret: true, empty: 'Sin satélite', tip: 'De ArcGIS Location Platform' }] },
   { key: 'retention', title: 'Conservación', warn: 'Los puntos GPS más viejos se borran para siempre.', fields: [{ key: 'gpsDays', label: 'Conservar puntos GPS', unit: 'días', integer: true, min: 30, max: 36_500, empty: 'Siempre' }] },
 ];
 /** Los grupos conocidos, en orden, más cualquier parámetro numérico que el servidor agregue y acá todavía no tenga nombre. */
@@ -41,10 +43,12 @@ export function paramShow(group: string | null, key: string, v: unknown): { labe
   return { label: f?.label ?? fieldLabel(key), value: text ? `${text}${f?.unit ? ` ${f.unit}` : ''}` : f?.empty ?? NO_DATA };
 }
 const round = (n: number) => Number(n.toFixed(6));
-export const paramText = (f: Param, v: unknown): string => (typeof v === 'number' ? toInput(round(v / (f.factor ?? 1))) : typeof v === 'string' ? v : '');
+const HIDDEN = '••••••••';
+export const paramText = (f: Param, v: unknown): string => (typeof v === 'number' ? toInput(round(v / (f.factor ?? 1))) : typeof v === 'string' ? (f.secret && v ? HIDDEN : v) : '');
 export function parseParam(f: Param, text: string): { value: number | string | null } | { error: string } {
   const s = text.trim();
   if (!s) return f.empty !== undefined ? { value: null } : { error: 'Completá este dato.' };
+  if (f.secret) return /^[\w.~-]{20,2000}$/.test(s) ? { value: s } : { error: 'Pegá la clave completa.' };
   if (f.text) return /^https?:\/\/\S+$/.test(s) ? { value: s } : { error: 'Empieza con https://' };
   const d = parseDecimal(s), n = d === null ? NaN : Number(d);
   if (Number.isNaN(n)) return { error: 'Número no válido. Ejemplo: 1,5' };

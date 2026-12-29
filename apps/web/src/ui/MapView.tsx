@@ -1,7 +1,7 @@
 import { lazy, Suspense, useRef, type ReactNode, type Ref } from 'react';
-import { Box, Clock3, Minus, Moon, Navigation, Plus, Sun } from 'lucide-react';
+import { Box, Clock3, Satellite, Minus, Moon, Navigation, Plus, Sun } from 'lucide-react';
 import type { FleetMapHandle, FleetMapProps } from '../map/types.ts';
-import { modeReason, setMapView, useMapPref, type MapMode } from '../lib/mapview.ts';
+import { modeReason, setMapView, useMapPref, useSatellite, type MapMode } from '../lib/mapview.ts';
 import { cx } from './kit.tsx';
 
 // El mapa pesa más que todo el resto junto: se baja recién cuando una pantalla lo necesita.
@@ -21,11 +21,11 @@ export function BarButton({ label, icon, children, pressed, primary, onClick, di
 export const BarLine = () => <i aria-hidden className="mx-1.5 h-5 w-px shrink-0 bg-ink-200" />;
 
 const MODES: { id: MapMode; label: string; icon: typeof Sun }[] = [
-  { id: 'estandar', label: 'Mapa claro', icon: Sun }, { id: 'navegacion', label: 'Mapa de navegación', icon: Navigation }, { id: 'oscuro', label: 'Mapa oscuro', icon: Moon }, { id: 'auto', label: 'Automático según la hora', icon: Clock3 },
+  { id: 'estandar', label: 'Mapa claro', icon: Sun }, { id: 'navegacion', label: 'Mapa de navegación', icon: Navigation }, { id: 'oscuro', label: 'Mapa oscuro', icon: Moon }, { id: 'satelital', label: 'Satélite', icon: Satellite }, { id: 'auto', label: 'Automático según la hora', icon: Clock3 },
 ];
 export function StyleButtons() {
   const { mode, threeD } = useMapPref();
-  return <><BarButton label="Vista 3D" pressed={threeD} icon={<Box size={18} aria-hidden />} onClick={() => setMapView({ threeD: !threeD })}>{threeD && '3D'}</BarButton><BarLine />{MODES.map(({ id, label, icon: Icon }) => { const reason = modeReason(id); return <BarButton key={id} label={label} reason={reason} disabled={!!reason} pressed={mode === id} icon={<Icon size={18} aria-hidden />} onClick={() => setMapView({ mode: id })}>{id === 'auto' && mode === id && 'Auto'}</BarButton>; })}</>;
+  return <><BarButton label="Vista 3D" pressed={threeD} icon={<Box size={18} aria-hidden />} onClick={() => setMapView({ threeD: !threeD })}>{threeD && '3D'}</BarButton><BarLine />{MODES.filter((m) => m.id !== 'satelital' || !modeReason(m.id)).map(({ id, label, icon: Icon }) => { const reason = modeReason(id); return <BarButton key={id} label={label} reason={reason} disabled={!!reason} pressed={mode === id} icon={<Icon size={18} aria-hidden />} onClick={() => setMapView({ mode: id })}>{id === 'auto' && mode === id && 'Auto'}</BarButton>; })}</>;
 }
 
 /** `className` va en un contenedor propio y tiene que darle alto ("h-…") o posición ("absolute inset-0"): adentro no se mezcla con ninguna otra posición.
@@ -33,6 +33,7 @@ export function StyleButtons() {
 type Props = Partial<Omit<FleetMapProps, 'styleId' | 'threeD' | 'className' | 'ref'>> & { className?: string; bare?: boolean; ref?: Ref<FleetMapHandle> };
 export function MapView({ className, bare, ref, ...p }: Props) {
   const { styleId, threeD } = useMapPref(), own = useRef<FleetMapHandle>(null);
+  useSatellite();
   return (
     <div className={className}><div className="relative h-full w-full overflow-hidden rounded-[inherit] bg-page">
       <Suspense fallback={<div role="status" className="late grid h-full place-items-center text-body text-ink-600">Cargando mapa…</div>}>

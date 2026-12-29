@@ -1,12 +1,12 @@
 // La app Android: su última versión, el enlace para instalarla y cómo publicar otra.
-import { ApiError, NO_NETWORK, toApiError } from './api.ts';
+import { ApiError, NO_NETWORK, SERVER, toApiError } from './api.ts';
 import { dec, int } from './format.ts';
 
 export interface LatestApp { versionCode: number; versionName: string; sizeBytes: number; sha256: string; notes: string | null; createdAt: string }
 export interface AppRelease extends LatestApp { id: string; active: boolean; createdByName: string }
 
 /** Siempre baja la última: el enlace no cambia con cada versión. */
-export const DOWNLOAD = '/v1/app/android/download';
+export const DOWNLOAD = `${SERVER}/v1/app/android/download`;
 export const INSTALL_PATH = '/app';
 export const installUrl = (origin: string) => `${origin}${INSTALL_PATH}`;
 /** Desde otro teléfono, "localhost" es ese mismo teléfono. */
@@ -24,7 +24,7 @@ export function checkApk(f: { name: string; size: number }): string | null {
 export function publish(file: File, notes: string, token: string, onProgress: (ratio: number) => void): Promise<AppRelease> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open('POST', `/v1/app/releases${notes.trim() ? `?notes=${encodeURIComponent(notes.trim())}` : ''}`);
+    x.open('POST', `${SERVER}/v1/app/releases${notes.trim() ? `?notes=${encodeURIComponent(notes.trim())}` : ''}`);
     x.setRequestHeader('authorization', `Bearer ${token}`); x.setRequestHeader('content-type', APK_TYPE);
     x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
     x.onerror = () => reject(new ApiError(0, 'SIN_RED', NO_NETWORK));

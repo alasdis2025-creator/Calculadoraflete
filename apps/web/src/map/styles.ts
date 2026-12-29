@@ -3,9 +3,10 @@ import type { ExpressionSpecification, FilterSpecification, LayerSpecification, 
 import { PARAGUAY_RING } from './paraguay.ts';
 import { ONE_WAY, PLACE_CLASSES, TREES, placeIcon } from './place-icons.ts';
 import { CITY_DOT, ROAD_SHIELD } from './pois.ts';
+import { SERVER } from '../lib/api.ts';
 import type { MapStyleId, MapStyleOption } from './types.ts';
 
-export type DrawableStyle = Exclude<MapStyleId, 'satelital'>;
+export type DrawableStyle = MapStyleId;
 
 /**
  * Del estilo publicado se toman las teselas y las fuentes de letra; las capas son propias. Para pasar a un servidor
@@ -19,18 +20,34 @@ export const MAP_STYLES: MapStyleOption[] = [
   { id: 'estandar', label: 'Estándar', available: true },
   { id: 'oscuro', label: 'Oscuro', available: true },
   { id: 'navegacion', label: 'Navegación', available: true },
-  { id: 'satelital', label: 'Satelital', available: false, reason: 'Sin proveedor de imágenes satelitales.' },
+  { id: 'satelital', label: 'Satelital', available: false, reason: 'Falta la clave del satélite.' },
 ];
+/** Las fotos del satélite, cuando la empresa cargó su clave. Las da el servidor después de ingresar. */
+export interface Satellite { tiles: string; maxzoom: number; attribution: string }
+let satellite: Satellite | null = null;
+/** Devuelve si cambió. */
+export function setSatellite(next: Satellite | null): boolean {
+  if (next?.tiles === satellite?.tiles) return false;
+  satellite = next;
+  const option = MAP_STYLES.find((o) => o.id === 'satelital')!;
+  option.available = !!next; if (next) delete option.reason; else option.reason = 'Falta la clave del satélite.';
+  return true;
+}
 
 /** Estilo que se puede dibujar y, si no es el pedido, por qué. */
 export function resolveStyle(id: MapStyleId): { id: DrawableStyle; notice: string | null } {
-  if (id !== 'satelital') return { id, notice: null };
+  if (id !== 'satelital' || satellite) return { id, notice: null };
   return { id: 'estandar', notice: MAP_STYLES.find((o) => o.id === id)?.reason ?? null };
 }
 
 export const BUILDINGS_3D = 'alas-edificios-3d';
+/** Las casas que le faltan al mapa base. */
+export const HOUSES_3D = 'alas-casas-3d';
 /** Negocios e instituciones del mapa base. Se pueden tocar. */
 export const REFERENCES = 'alas-referencias';
+/** Los que se suman de datos abiertos. También se pueden tocar. */
+export const SHOPS = 'alas-negocios';
+const DETAIL = 'alas-detalle';
 /** Nombre de lugar con menos prioridad: lo que se ponga debajo cede ante todos los nombres. */
 export const FIRST_PLACE_LABEL = 'alas-lugar-osm-barrio';
 
@@ -56,7 +73,11 @@ const NIGHT: Palette = {
 };
 /** Misma base, con las rutas en color para seguirlas de un vistazo. */
 const NAVIGATION: Palette = { ...LIGHT, roadEdge: '#AFBEDD', national: '#FFC46B', nationalEdge: '#B7791F' };
-const PALETTE: Record<DrawableStyle, Palette> = { estandar: LIGHT, oscuro: NIGHT, navegacion: NAVIGATION };
+/** Sobre la foto: los nombres en claro con borde oscuro, y las rutas apenas marcadas. */
+const PHOTO: Palette = { ...NIGHT, land: '#1B2A38', road: '#FFFFFF', roadEdge: '#0C192C', national: '#FFFFFF', border: '#FFFFFF', departmentOpacity: 0.4, text: '#FFFFFF', halo: '#0B1727', soft: '#E4ECF6', waterText: '#CDE6F8', ref: LIGHT.ref };
+const PALETTE: Record<DrawableStyle, Palette> = { estandar: LIGHT, oscuro: NIGHT, navegacion: NAVIGATION, satelital: PHOTO };
+/** Lo que la foto ya muestra no se dibuja encima. */
+const IN_PHOTO = /^alas-(vegetacion|parques|urbano|predios|arbolado|rios|arroyos|agua|costa|aeropuerto|pistas|edificios.*|casas.*|puente.*|carriles|ruta-tierra.*|ruta-(huellas|servicio|calles|terciarias)(-borde)?)$/;
 
 /** Nombre en español si OpenStreetMap lo tiene; si no, el nombre local. */
 const SPANISH_NAME: ExpressionSpecification = ['coalesce', ['get', 'name:es'], ['get', 'name:latin'], ['get', 'name']];
@@ -72,6 +93,9 @@ const FADE_ABROAD: ExpressionSpecification = ['case', ['within', PARAGUAY], 1, 0
 const byZoom = (...stops: number[]): ExpressionSpecification =>
   ['interpolate', ['exponential', 1.4], ['zoom'], ...stops] as unknown as ExpressionSpecification;
 const fade = (from: number, to: number, opacity = 1): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], from, 0, to, opacity];
+/** El ícono según el rubro. */
+const PLACE_IMAGE = ['match', ['get', 'class'], ...(Object.entries(PLACE_CLASSES) as [keyof typeof PLACE_CLASSES, string[]][]).flatMap(([k, c]) => [c, placeIcon(k)]), ''] as unknown as ExpressionSpecification;
+const DROP = ['interpolate', ['exponential', 2], ['zoom'], 14.5, ['literal', [1, 0.8]], 18, ['literal', [11, 8]]] as unknown as ExpressionSpecification;
 const isLine: ExpressionSpecification = ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false];
 const classIn = (...names: string[]): ExpressionSpecification => ['match', ['get', 'class'], names, true, false];
 const borderLevel = (level: number): FilterSpecification => ['all', ['==', ['get', 'admin_level'], level], ['!=', ['get', 'maritime'], 1]];
@@ -106,7 +130,7 @@ export function fleetStyle(base: StyleSpecification, id: DrawableStyle, threeD: 
   if (!entry) throw new Error('El estilo configurado no tiene una fuente vectorial.');
   const [source, tiles] = entry;
   const p = PALETTE[id];
-  const nav = id === 'navegacion';
+  const nav = id === 'navegacion', photo = id === 'satelital' ? satellite : null;
   const from = (layer: string) => ({ source, 'source-layer': layer });
   // Navegación muestra las huellas desde más lejos.
   const roads = ROADS.map((r) => (nav && r.id === 'huellas' ? { ...r, minzoom: 11 } : r));
@@ -180,7 +204,9 @@ export function fleetStyle(base: StyleSpecification, id: DrawableStyle, threeD: 
     { id: 'alas-aeropuerto', type: 'fill', ...from('aeroway'), minzoom: 11, filter: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false], paint: { 'fill-color': p.campus } },
     { id: 'alas-pistas', type: 'line', ...from('aeroway'), minzoom: 11, filter: ['all', isLine, classIn('runway', 'taxiway')], paint: { 'line-color': p.road, 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 10, ['match', ['get', 'class'], 'runway', 1.6, 0.5], 14, ['match', ['get', 'class'], 'runway', 9, 3], 18, ['match', ['get', 'class'], 'runway', 60, 20]] } },
     // Sombra corrida, todos hacia el mismo lado: despega el edificio del piso sin costo.
-    { id: 'alas-edificios-sombra', type: 'fill', ...from('building'), minzoom: 14.5, paint: { 'fill-color': p.shadow, 'fill-opacity': fade(14.5, 15.5, id === 'oscuro' ? 0.4 : 0.16), 'fill-antialias': false, 'fill-translate-anchor': 'map', 'fill-translate': ['interpolate', ['exponential', 2], ['zoom'], 14.5, ['literal', [1, 0.8]], 18, ['literal', [11, 8]]] } },
+    { id: 'alas-edificios-sombra', type: 'fill', ...from('building'), minzoom: 14.5, paint: { 'fill-color': p.shadow, 'fill-opacity': fade(14.5, 15.5, id === 'oscuro' ? 0.4 : 0.16), 'fill-antialias': false, 'fill-translate-anchor': 'map', 'fill-translate': DROP } },
+    { id: 'alas-casas-sombra', type: 'fill', source: DETAIL, 'source-layer': 'casas', minzoom: 14.5, paint: { 'fill-color': p.shadow, 'fill-opacity': fade(14.5, 15.5, id === 'oscuro' ? 0.4 : 0.16), 'fill-antialias': false, 'fill-translate-anchor': 'map', 'fill-translate': DROP } },
+    { id: 'alas-casas', type: 'fill', source: DETAIL, 'source-layer': 'casas', minzoom: 14, paint: { 'fill-color': p.building, 'fill-opacity': fade(14, 14.6) } },
     { id: 'alas-edificios', type: 'fill', ...from('building'), minzoom: 13, paint: { 'fill-color': p.building, 'fill-opacity': fade(13, 14) } },
     ...lights,
     ...roads.map((r) => roadLayer(r, true)),
@@ -200,6 +226,15 @@ export function fleetStyle(base: StyleSpecification, id: DrawableStyle, threeD: 
       },
     },
     {
+      id: HOUSES_3D, type: 'fill-extrusion', source: DETAIL, 'source-layer': 'casas', minzoom: 14,
+      layout: { visibility: threeD ? 'visible' : 'none' },
+      paint: {
+        'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'alto'], 0], 4, p.building, 18, p.building3d, 60, p.tall], 'fill-extrusion-opacity': 0.92,
+        // Sin altura conocida, la misma que el mapa base le da a una casa.
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, ['coalesce', ['get', 'alto'], 5]],
+      },
+    },
+    {
       id: 'alas-sentido', type: 'symbol', ...from('transportation'), minzoom: 15.5, filter: ['all', isLine, ['match', ['get', 'oneway'], [1, -1], true, false], classIn('trunk', 'motorway', 'primary', 'secondary', 'tertiary', 'minor')],
       layout: { 'symbol-placement': 'line', 'symbol-spacing': 170, 'icon-image': ONE_WAY, 'icon-size': byZoom(15.5, 0.6, 18, 1), 'icon-rotate': ['case', ['==', ['get', 'oneway'], -1], 180, 0], 'icon-padding': 1 },
       paint: { 'icon-opacity': fade(15.5, 16) },
@@ -214,11 +249,20 @@ export function fleetStyle(base: StyleSpecification, id: DrawableStyle, threeD: 
       // De a poco: primero las más importantes de cada cuadra.
       filter: ['all', ['has', 'name'], classIn(...Object.values(PLACE_CLASSES).flat()), ['<=', ['coalesce', ['get', 'rank'], 999], ['step', ['zoom'], 6, 15, 14, 16, 40, 17, 9999]]],
       layout: {
-        'icon-image': ['match', ['get', 'class'], ...(Object.entries(PLACE_CLASSES) as [keyof typeof PLACE_CLASSES, string[]][]).flatMap(([k, c]) => [c, placeIcon(k)]), ''] as unknown as ExpressionSpecification,
+        'icon-image': PLACE_IMAGE,
         'icon-size': byZoom(14.5, 0.72, 18, 1), 'icon-padding': 6, 'text-field': ['step', ['zoom'], '', 15.5, SPANISH_NAME], 'text-font': REGULAR, 'text-size': 10.5, 'text-max-width': 8,
         'text-anchor': 'top', 'text-offset': [0, 0.95], 'text-optional': true, 'symbol-sort-key': ['-', ['coalesce', ['get', 'rank'], 999], ['match', ['get', 'class'], ['fuel', 'border_control', 'hospital'], 500, 0]],
       },
       paint: { ...label, 'text-color': p.soft, 'icon-opacity': fade(14.5, 15), 'text-opacity': fade(15.5, 16) },
+    },
+    {
+      id: SHOPS, type: 'symbol', source: DETAIL, 'source-layer': 'negocios', minzoom: 15,
+      filter: ['<=', ['get', 'rank'], ['step', ['zoom'], 40, 15.8, 120, 16.5, 9999]],
+      layout: {
+        'icon-image': PLACE_IMAGE, 'icon-size': byZoom(14.5, 0.72, 18, 1), 'icon-padding': 8, 'text-field': ['step', ['zoom'], '', 16, ['get', 'name']], 'text-font': REGULAR, 'text-size': 10.5, 'text-max-width': 8,
+        'text-anchor': 'top', 'text-offset': [0, 0.95], 'text-optional': true, 'symbol-sort-key': ['get', 'rank'],
+      },
+      paint: { ...label, 'text-color': p.soft, 'icon-opacity': fade(15, 15.4), 'text-opacity': fade(16, 16.4) },
     },
     {
       id: 'alas-rio-nombre', type: 'symbol', ...from('waterway'), minzoom: 11.5, filter: ['all', isLine, ['has', 'name']],
@@ -274,13 +318,20 @@ export function fleetStyle(base: StyleSpecification, id: DrawableStyle, threeD: 
     light: { anchor: 'viewport', color: '#ffffff', intensity: 0.25 },
     sources: {
       [source]: tiles,
+      [DETAIL]: { type: 'vector', tiles: [`${SERVER || (globalThis.location?.origin ?? '')}/v1/mapa/detalle/{z}/{x}/{y}`], minzoom: 14, maxzoom: 14, bounds: [-62.65, -27.61, -54.24, -19.28], attribution: '<a href="https://docs.overturemaps.org/attribution" target="_blank" rel="noreferrer">© Overture</a>' },
+      ...(photo ? { 'alas-satelite': { type: 'raster' as const, tiles: [photo.tiles], tileSize: 256, maxzoom: photo.maxzoom, attribution: photo.attribution } } : {}),
       'alas-exterior': {
         type: 'geojson',
         data: { type: 'Feature', properties: null, geometry: { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]], PARAGUAY_RING] } },
       },
     },
-    layers,
+    layers: photo ? [layers[0]!, { id: 'alas-foto', type: 'raster', source: 'alas-satelite', paint: { 'raster-saturation': -0.12, 'raster-contrast': 0.04, 'raster-fade-duration': 260 } }, ...layers.slice(1).filter((l) => !IN_PHOTO.test(l.id)).map(over)] : layers,
   };
+}
+/** Las rutas sobre la foto se afinan al acercarse: ahí ya se ven. */
+function over(l: LayerSpecification): LayerSpecification {
+  if (l.id === 'alas-exterior') return { ...l, paint: { 'fill-color': '#0B1727', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 8, 0.35, 11, 0] } } as LayerSpecification;
+  return l.type === 'line' && l.id.startsWith('alas-ruta-') ? { ...l, paint: { ...l.paint, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 5, l.id.endsWith('-borde') ? 0.35 : 0.8, 12, l.id.endsWith('-borde') ? 0.25 : 0.6, 15, 0.12, 16.5, 0] } } as LayerSpecification : l;
 }
 
 /** Fondo liso, con el contorno del país, para seguir mostrando los camiones cuando el mapa base no carga. Sin `glyphs`, el texto usa fuentes locales. */

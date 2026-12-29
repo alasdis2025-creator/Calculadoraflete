@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import Fastify from 'fastify';
+import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import { z, ZodError } from 'zod';
@@ -29,6 +30,8 @@ import { AccessQuery, AuditQuery, listAccess, listAudit } from './access.ts';
 import * as M from './messages.ts';
 import { createPush, Endpoint, Subscription } from './push.ts';
 import type { PushSend } from './push.ts';
+import { DETAIL_DIR, DETAIL_ZOOM, detailTiles, inParaguay } from './detail.ts';
+import type { DetailSource } from './detail.ts';
 import { GEO_FILE, geoLoader } from './geo.ts';
 import { handleSync } from './sync.ts';
 import { ingestTraccar } from './telematics.ts';
@@ -41,12 +44,12 @@ declare module 'fastify' {
   interface FastifyRequest { me: Me }
   interface FastifyContextConfig { roles?: string[]; public?: boolean }
 }
-export interface AppOptions { db: Db; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Dónde se guardan los APK. */ appDir?: string; /** Cargar la demostración y borrar datos desde Ajustes. */ demoTools?: boolean; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; /** Carpeta del panel ya compilado, para servirlo desde acá. */ webDir?: string | undefined; upkeep?: UpkeepOptions; }
+export interface AppOptions { db: Db; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Casas y negocios que se suman al mapa: dónde se guardan y de dónde salen. */ detailDir?: string; detailSource?: DetailSource; /** Otras direcciones desde las que se abre el panel, como la de Vercel. */ webOrigins?: string[]; /** Dónde se guardan los APK. */ appDir?: string; /** Cargar la demostración y borrar datos desde Ajustes. */ demoTools?: boolean; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; /** Carpeta del panel ya compilado, para servirlo desde acá. */ webDir?: string | undefined; upkeep?: UpkeepOptions; }
 
 export async function buildApp(o: AppOptions) {
   // Un recorrido de 500 puntos pesa ~200 KB. Detrás de un proxy, la IP real llega por X-Forwarded-For solo desde la propia máquina.
   const app = Fastify({ logger: o.logger ? { redact: ['req.headers.authorization', 'req.headers["x-gateway-key"]'] } : false, bodyLimit: 1024 * 1024, trustProxy: 'loopback' });
-  const geo = geoLoader(o.geoFile ?? GEO_FILE);
+  const geo = geoLoader(o.geoFile ?? GEO_FILE), detail = detailTiles(o.detailDir ?? DETAIL_DIR, o.detailSource, undefined, (e) => app.log.error(e, 'detalle del mapa'));
   /** Paneles mirando el mapa. Los avisos de un cuarto de segundo se juntan: una consulta para todos. Con proveedor, el panel recibe solo sus camiones. */
   const panels = new Map<ServerResponse, string | undefined>(), moved = new Set<string>(); let timer: NodeJS.Timeout | null = null;
   const publish = async () => {
@@ -64,6 +67,8 @@ export async function buildApp(o: AppOptions) {
   // Los mapas abiertos no se cierran solos: sin esto, apagar el servidor quedaría esperando.
   app.addHook('preClose', async () => { for (const p of panels.keys()) p.end(); });
   await app.register(helmet);
+  // Sin cookies: la sesión va en una cabecera, y solo la puede mandar un panel de esta lista.
+  if (o.webOrigins?.length) await app.register(cors, { origin: o.webOrigins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], allowedHeaders: ['authorization', 'content-type'], exposedHeaders: ['content-disposition', 'date'], maxAge: 7200 });
   await app.register(rateLimit, { global: false });
 
   app.setErrorHandler((e: any, rq, rp) => {
@@ -147,7 +152,7 @@ export async function buildApp(o: AppOptions) {
     r.get('/live/stream', roles(AOP), (rq, rp) => {
       const scope = F.scopeOf(rq.me);
       rp.hijack();
-      rp.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+      rp.raw.writeHead(200, { ...(rp.getHeaders() as Record<string, string>), 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
       rp.raw.write(': conectado\n\n');
       const auth = rq.headers.authorization;
       // Cada 25 s mantiene viva la conexión y comprueba que la sesión siga vigente.
@@ -264,10 +269,21 @@ export async function buildApp(o: AppOptions) {
       await audit(ctx.db, rq.me, 'RESOLVER_ALERTA', 'alerts', x.id, null, b, rq.ip);
       return { ok: true };
     });
+    // Datos abiertos, los mismos para todos: el mapa los pide sin sesión, antes de ingresar.
+    r.get('/mapa/detalle/:z/:x/:y', { config: { public: true, rateLimit: { max: 900, timeWindow: '1 minute' } } }, async (rq, rp) => {
+      const n = z.coerce.number().int().min(0).max(2 ** DETAIL_ZOOM), t = z.object({ z: n, x: n, y: n }).parse(rq.params), tile = inParaguay(t.z, t.x, t.y) ? await detail(t.z, t.x, t.y) : null;
+      rp.header('access-control-allow-origin', '*').header('cross-origin-resource-policy', 'cross-origin').header('cache-control', tile ? 'public, max-age=604800' : 'public, max-age=300');
+      return tile?.length ? rp.type('application/vnd.mapbox-vector-tile').header('content-encoding', 'gzip').send(tile) : rp.code(204).send();
+    });
+    // Se arma solo con la clave de la empresa: sin ella no hay vista satelital.
+    r.get('/mapa', roles(ALL), async () => {
+      const { satelliteToken: key } = (await loadSettings(ctx.db)).map;
+      return { satellite: key ? { tiles: `https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=${encodeURIComponent(key)}`, maxzoom: 19, attribution: 'Powered by <a href="https://www.esri.com">Esri</a> · Esri, Vantor, Earthstar Geographics, GIS User Community' } : null };
+    });
     r.get('/settings', roles(AO), async () => loadSettings(ctx.db));
     r.put('/settings/:key', roles(A), async (rq) => {
       const { key } = z.object({ key: z.enum(['tracking', 'validation', 'alerts', 'map', 'retention']) }).parse(rq.params), all = await loadSettings(ctx.db);
-      const pos = z.number().positive().max(1_000_000), shape: Record<string, z.ZodType> = key === 'map' ? { styleUrl: z.url({ protocol: /^https?$/ }).nullable() } : key === 'retention' ? { gpsDays: z.int().min(30).max(36_500).nullable() }
+      const pos = z.number().positive().max(1_000_000), shape: Record<string, z.ZodType> = key === 'map' ? { styleUrl: z.url({ protocol: /^https?$/ }).nullable(), satelliteToken: z.string().trim().min(20).max(2000).regex(/^[\w.~-]+$/).nullable() } : key === 'retention' ? { gpsDays: z.int().min(30).max(36_500).nullable() }
         : Object.fromEntries(Object.keys(DEFAULT_SETTINGS[key]).map((k) => [k, k === 'minCoverage' ? z.number().min(0).max(1) : pos]));
       const value = z.strictObject(shape).partial().parse(rq.body), next: any = { ...all[key], ...value };
       if (key === 'tracking' && !(next.minStopS <= next.longStopS && next.longStopS <= next.alertStopS)) throw bad('PARAMETROS', 'Los tiempos de parada van de menor a mayor.');

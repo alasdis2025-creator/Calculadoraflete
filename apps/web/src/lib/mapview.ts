@@ -1,10 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { MAP_STYLES } from '../map/styles.ts';
+import { useQuery } from '@tanstack/react-query';
+import { api } from './session.tsx';
+import { MAP_STYLES, setSatellite, type Satellite } from '../map/styles.ts';
 import type { MapStyleId, PoiKind } from '../map/types.ts';
 import { isNight } from './sun.ts';
 
 /** `auto` pasa a oscuro cuando el sol se pone en Paraguay y vuelve a claro cuando sale. */
-export type MapMode = 'estandar' | 'navegacion' | 'oscuro' | 'auto';
+export type MapMode = 'estandar' | 'navegacion' | 'oscuro' | 'satelital' | 'auto';
 interface Pref { mode: MapMode; /** Recorridos en vivo de todos los camiones. */ trails: boolean; pois: PoiKind[]; /** Inclinado, con los edificios en volumen. */ threeD: boolean }
 
 const available = (id: MapStyleId) => MAP_STYLES.some((s) => s.id === id && s.available);
@@ -15,7 +17,7 @@ export function styleFor(mode: MapMode, night: boolean, has: (id: MapStyleId) =>
 }
 export const modeReason = (m: MapMode) => (m === 'auto' ? undefined : MAP_STYLES.find((s) => s.id === m && !s.available)?.reason);
 
-const KEY = 'alas-fleet-mapa', POIS: PoiKind[] = ['COMBUSTIBLE', 'TALLER', 'SALUD', 'POLICIA', 'COMIDA'], MODES: MapMode[] = ['estandar', 'navegacion', 'oscuro', 'auto'];
+const KEY = 'alas-fleet-mapa', POIS: PoiKind[] = ['COMBUSTIBLE', 'TALLER', 'SALUD', 'POLICIA', 'COMIDA'], MODES: MapMode[] = ['estandar', 'navegacion', 'oscuro', 'satelital', 'auto'];
 const listeners = new Set<() => void>();
 let pref: Pref | null = null;
 function read(): Pref {
@@ -33,8 +35,16 @@ export function setMapView(change: Partial<Pref>) {
   try { localStorage.setItem(KEY, JSON.stringify({ ...pref, v: 2 })); } catch { /* sin almacenamiento */ }
   listeners.forEach((f) => f());
 }
+/** La vista satelital aparece cuando el servidor tiene la clave de la empresa. */
+export function useSatellite(): boolean {
+  const { data } = useQuery({ queryKey: ['mapa'], staleTime: 10 * 60_000, queryFn: ({ signal }) => api.get<{ satellite: Satellite | null }>('/mapa', undefined, signal).catch(() => ({ satellite: null })) });
+  useEffect(() => { if (data && setSatellite(data.satellite)) { pref = { ...read() }; listeners.forEach((f) => f()); } }, [data]);
+  return !!data?.satellite;
+}
 /** ¿El mapa abre de noche? */
 export const opensDark = () => styleFor(read().mode, isNight(Date.now())) === 'oscuro';
+/** Cómo va a abrir, para armarlo antes de entrar. */
+export const openingView = () => ({ styleId: styleFor(read().mode, isNight(Date.now())), threeD: read().threeD });
 /** Vista del mapa de esta persona. La comparten todas las pantallas con mapa. */
 export function useMapPref() {
   const p = useSyncExternalStore((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, read);

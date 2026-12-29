@@ -34,7 +34,7 @@ export function poiFeatures(points: readonly PoiPoint[]): FeatureCollection<Poin
 export function drawIcon(width: number, height: number, paint: (c: CanvasRenderingContext2D) => void): ImageData | null {
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
-  const c = canvas.getContext('2d');
+  const c = canvas.getContext('2d', { willReadFrequently: true });
   if (!c) return null;
   paint(c);
   return c.getImageData(0, 0, width, height);

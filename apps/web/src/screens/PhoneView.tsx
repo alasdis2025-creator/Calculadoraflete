@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { RotateCw, Smartphone } from 'lucide-react';
+import { SERVER } from '../lib/api.ts';
 import { ROLE } from '../lib/labels.ts';
 import { onPreviewEnded, type PreviewFrame } from '../lib/preview.ts';
 import { useCatalog } from '../lib/queries.ts';
@@ -11,7 +12,7 @@ import { Badge, Button, Empty, ErrorState, IconButton, Loading, Page, Segmented,
 
 /** Pantalla de un teléfono corriente y el borde que la rodea. */
 const W = 390, H = 800, EDGE = 12;
-const close = (token: string) => { void fetch('/v1/auth/logout', { method: 'POST', keepalive: true, headers: { authorization: `Bearer ${token}` } }).catch(() => undefined); };
+const close = (token: string) => { void fetch(`${SERVER}/v1/auth/logout`, { method: 'POST', keepalive: true, headers: { authorization: `Bearer ${token}` } }).catch(() => undefined); };
 /** Las cuentas que entran por el navegador. Primero los proveedores, que lo usan en el teléfono. */
 export const viewable = (users: readonly UserRow[]): UserRow[] => users.filter((u) => u.active && u.role !== 'ADMIN' && u.role !== 'CONDUCTOR')
   .toSorted((a, b) => Number(b.role === 'PROVEEDOR') - Number(a.role === 'PROVEEDOR') || a.fullName.localeCompare(b.fullName, 'es'));

@@ -119,6 +119,8 @@ export class TruckLayer implements CustomLayerInterface {
   /** Camiones que aparecieron en este cuadro: entran uno detrás del otro. */
   #arrivals = 0;
   #unsettled = false;
+  /** Los programas de la placa se preparan aparte: hacerlo al dibujar el primer camión frenaba el mapa. */
+  #built: 'NO' | 'ESPERA' | 'LISTO' = 'NO';
 
   constructor(frame: () => TruckFrame, onFail: (error: unknown) => void) {
     this.#frame = frame;
@@ -165,6 +167,7 @@ export class TruckLayer implements CustomLayerInterface {
     const target = this.#target;
     if (!map || !renderer || !target || !this.#trucks || !this.#ground || !this.#tails || !this.#beams || !this.#flares) return;
     try {
+      if (this.#built !== 'LISTO') { if (this.#built === 'NO') this.#build(renderer, target); return; }
       const { items, night, still } = this.#frame();
       const now = performance.now(), dt = Math.min(100, now - this.#last);
       this.#last = now;
@@ -195,8 +198,20 @@ export class TruckLayer implements CustomLayerInterface {
     }
   }
 
+  #build(renderer: WebGLRenderer, target: WebGLRenderTarget): void {
+    this.#built = 'ESPERA';
+    renderer.resetState();
+    renderer.setRenderTarget(target);
+    const scene = renderer.compileAsync(this.#scene, this.#camera);
+    renderer.setRenderTarget(null);
+    const copy = renderer.compileAsync(this.#copy, this.#camera);
+    renderer.resetState();
+    Promise.all([scene, copy]).then(() => { if (this.#renderer !== renderer) return; this.#built = 'LISTO'; this.#map?.triggerRepaint(); }, this.#onFail);
+  }
+
   dispose(): void {
     this.#map = null;
+    this.#built = 'NO';
     for (const b of [this.#ground, this.#tails, this.#beams, this.#flares, ...Object.values(this.#trucks ?? {})]) b?.dispose();
     for (const m of this.#materials) m.dispose();
     this.#target?.dispose();

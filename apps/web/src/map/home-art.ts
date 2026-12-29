@@ -3,7 +3,7 @@ import { drawPin, PIN } from './home-pin.ts';
 import { LAYER } from './overlay.ts';
 
 const { width: S, height: H, tip: TIP, ratio: RATIO } = PIN, IMAGE = 'alas-casa';
-const draw = async (night: boolean) => (await drawPin(night)).getContext('2d')!.getImageData(0, 0, S, H);
+const draw = async (night: boolean) => (await drawPin(night, true)).getContext('2d')!.getImageData(0, 0, S, H);
 const made = new Map<boolean, Promise<ImageData>>();
 export const homeArt = (night: boolean) => { let art = made.get(night); if (!art) { art = draw(night); art.catch(() => made.delete(night)); made.set(night, art); } return art; };
 

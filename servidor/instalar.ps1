@@ -1,5 +1,7 @@
 # Deja el servidor de ALAS Fleet andando solo: arranca con Windows, sin que nadie inicie sesion.
 # Se corre una vez, en una ventana de PowerShell abierta como administrador.
+# Si quien instala entra con otra cuenta: instalar.ps1 -Cuenta DOMINIO\usuario (la que va a correr el servidor).
+param([string]$Cuenta)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot; $api = Join-Path $root 'services\api'
 function Stop-Here($text) { Write-Host $text -ForegroundColor Yellow; exit 1 }
@@ -20,7 +22,7 @@ if ($old) { Stop-ScheduledTask -TaskName $name; Start-Sleep -Seconds 5 }
 if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { Stop-Here "El puerto $port esta ocupado. No se instalo nada." }
 
 $action = New-ScheduledTaskAction -Execute $node -Argument 'src/keep.ts' -WorkingDirectory $api
-$principal = New-ScheduledTaskPrincipal -UserId $me.Name -LogonType S4U -RunLevel Limited
+$principal = New-ScheduledTaskPrincipal -UserId $(if ($Cuenta) { $Cuenta } else { $me.Name }) -LogonType S4U -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -Priority 4
 Register-ScheduledTask -TaskName $name -Description 'Servidor de ALAS Fleet' -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName $name
