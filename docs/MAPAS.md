@@ -51,7 +51,8 @@ Todo en la gama lavanda: el color queda para los camiones. Lo que no está carga
 
 - El arbolado es una textura sobre las zonas con vegetación: no marca árboles reales uno por uno.
 - Los íconos y las clases que se muestran están en `place-icons.ts`. Tocar una referencia abre su ficha y permite guardarla como lugar.
-- La vista 3D se prende con el botón del cubo, en pantallas medianas o grandes, y queda guardada en ese navegador.
+- La vista 3D viene prendida. En pantallas medianas o grandes se apaga con el botón del cubo, y queda guardado en ese navegador.
+- Al seguir a un camión la cámara se pone detrás de él, con la ruta de frente, y gira con las curvas. Al dejar de seguir, el norte vuelve arriba; si se gira el mapa a mano, se respeta.
 
 ### Qué hay en las teselas para Paraguay
 

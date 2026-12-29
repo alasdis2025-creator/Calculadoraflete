@@ -47,7 +47,7 @@ export function useNotices() {
         notify({ id: `chat:${c.providerId}`, icon: <MessageCircle size={18} />, title: me.role === 'PROVEEDOR' ? 'Administración' : c.providerName, text: c.lastBody ?? '', go: () => openChat(c.providerId) });
     }
   }, [chats, view, me.role, qc]);
-  // Se ofrece una vez por equipo; después queda en "Tu cuenta".
+  // Se ofrece una vez por equipo; después queda en Ajustes.
   const push = usePush().state;
   useEffect(() => {
     if (push !== 'apagadas' || offered.get()) return;

@@ -54,7 +54,7 @@ function Summary({ trucks, error, retry, open, onToggle, onFilter }: { trucks: L
         {!!q.error && !d && <div className="mt-3"><ErrorState compact error={q.error} retry={q.refetch} /></div>}
         {d && <div className="mt-3 space-y-2">
           <div data-a className="relative overflow-hidden rounded-2xl bg-linear-to-br from-brand-500 to-brand-800 px-4 pb-4 pt-3.5 text-white">
-            <i aria-hidden className="absolute -right-10 -top-14 h-36 w-36 rounded-full bg-white/[.07]" /><i aria-hidden className="absolute -bottom-16 right-10 h-32 w-32 rounded-full bg-white/[.06]" />
+            <img src="/marca-alas.png" alt="" width={256} height={201} className="pointer-events-none absolute right-3 top-1/2 h-[86%] w-auto max-w-none -translate-y-1/2 select-none opacity-[.18]" />
             <p className="relative flex items-center gap-2 text-meta font-medium text-white/85"><Wallet size={15} aria-hidden />Estimado a pagar</p>
             <p className="relative mt-1.5 break-words text-[28px] font-light leading-tight tracking-[-.02em] tabular-nums">{amounts}</p>
           </div>

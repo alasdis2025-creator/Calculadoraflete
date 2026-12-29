@@ -55,6 +55,10 @@ const UNDER_POIS: ReadonlySet<string> = new Set([SOURCE.trails, SOURCE.track, SO
 /** Vacías la mayor parte del tiempo. El mapa pide y procesa teselas de cada fuente a la vista, tenga datos o no: sin datos se esconden. */
 const OFTEN_EMPTY: ReadonlySet<string> = new Set([SOURCE.stops, SOURCE.track, SOURCE.progress, SOURCE.ends, SOURCE.accuracy, SOURCE.pois]);
 const PITCH_3D = 55;
+/** Siguiendo a un camión se mira más hacia adelante. */
+const PITCH_FOLLOW = 60;
+/** Y el camión queda más abajo, para ver la ruta que viene: parte del alto libre que se deja arriba. */
+const ROOM_AHEAD = 0.45;
 const NO_PADDING: MapPadding = { top: 0, right: 0, bottom: 0, left: 0 };
 const EMPTY = collection<never, never>([]);
 
@@ -180,7 +184,10 @@ export class FleetMapEngine implements FleetMapHandle {
     map.on('moveend', () => { this.#drawTrucks(); this.#reportView(); });
     map.on('resize', () => this.#applyPadding());
     map.on('movestart', (e) => { if (e.originalEvent) this.#atHome = false; });
-    map.on('dragstart', (e) => { if (e.originalEvent && this.#props.follow) this.#props.onFollowEnd?.(); });
+    map.on('dragstart', (e) => { if (e.originalEvent && this.#props.follow) { this.#dragged = true; this.#props.onFollowEnd?.(); } });
+    // Correr el relleno durante el arrastre lo cortaría.
+    map.on('dragend', () => { if (this.#dragged) this.#lookAhead(false); });
+    map.on('rotatestart', (e) => { if (e.originalEvent) this.#headUp = false; });
     this.#tags = new TruckTags(map.getCanvasContainer(), { onSelect: (id) => this.#select(id), onPoint: (id) => this.#point(id) });
     const { signal } = this.#abort;
     document.addEventListener('visibilitychange', () => this.#onVisibility(), { signal });
@@ -218,7 +225,10 @@ export class FleetMapEngine implements FleetMapHandle {
       this.#drawTrucks();
       this.#focusSelected();
     }
-    if (next.follow && (!prev.follow || next.selectedTruckId !== prev.selectedTruckId)) this.#closeIn(); else if (next.follow && next.trucks !== prev.trucks) this.#chase();
+    const following = Boolean(next.follow) && next.selectedTruckId !== null;
+    if (!following && !this.#dragged) this.#lookAhead(false);
+    if (next.follow && (!prev.follow || next.selectedTruckId !== prev.selectedTruckId)) this.#closeIn(); else if (next.follow && (next.trucks !== prev.trucks || next.trails !== prev.trails || track)) this.#chase();
+    if (prev.follow && prev.selectedTruckId !== null && (!next.follow || next.selectedTruckId === null)) this.#straighten(next.selectedTruckId === prev.selectedTruckId);
     if (next.trucks !== prev.trucks) this.#drawFlow();
     if (next.pois !== prev.pois) { this.#set(SOURCE.pois, () => poiFeatures(next.pois ?? [])); void this.#solidPois(); this.#fadePois(); }
     if (next.pin?.lat !== prev.pin?.lat || next.pin?.lon !== prev.pin?.lon) this.#drawPin();
@@ -246,10 +256,10 @@ export class FleetMapEngine implements FleetMapHandle {
     const center = p && this.#map.getBounds().contains(p) ? { center: p } : {};
     this.#camera().easeTo({ zoom: this.#map.getZoom() + step, duration: 250, ...center });
   }
-  rotate(deg: number): void { this.#camera().easeTo({ bearing: this.#map.getBearing() + deg, duration: 350 }); }
+  rotate(deg: number): void { this.#headUp = false; this.#camera().easeTo({ bearing: this.#map.getBearing() + deg, duration: 350 }); }
   resetNorth(): void { this.#camera().easeTo({ bearing: 0, duration: 350 }); }
-  home(): void { this.#atHome = true; this.#map.fitBounds(PARAGUAY, { padding: 24, bearing: 0, duration: 900 }); }
-  flyTo(lat: number, lon: number, zoom = Math.max(this.#map.getZoom(), 12)): void { this.#camera().flyTo({ center: [lon, lat], zoom, duration: 1200 }); }
+  home(): void { this.#lookAhead(false); this.#atHome = true; this.#map.fitBounds(PARAGUAY, { padding: 24, bearing: 0, duration: 900 }); }
+  flyTo(lat: number, lon: number, zoom = Math.max(this.#map.getZoom(), 12)): void { this.#lookAhead(false); this.#camera().flyTo({ center: [lon, lat], zoom, duration: 1200 }); }
   fitTrucks(): void {
     const box = boundsOf(this.#props.trucks.map((t) => ({ lat: t.lat ?? NaN, lon: t.lon ?? NaN })));
     if (!box) return this.home();
@@ -423,6 +433,7 @@ export class FleetMapEngine implements FleetMapHandle {
   #applyPadding(): void {
     const { clientWidth: width, clientHeight: height } = this.#map.getContainer();
     const padding = fitPadding(this.#props.padding ?? NO_PADDING, width, height);
+    if (this.#ahead) padding.top += (height - padding.top - padding.bottom) * ROOM_AHEAD;
     this.#map.getContainer().style.setProperty('--map-pad-right', `${padding.right}px`);
     if (this.#atHome) {
       this.#map.jumpTo({ padding });
@@ -858,14 +869,38 @@ export class FleetMapEngine implements FleetMapHandle {
 
   // ───────── Seguir ─────────
 
-  /** Se acerca al camión y desde ahí lo acompaña. */
+  /** Gira el mapa para que la ruta quede de frente. Si la persona lo gira a mano, se respeta. */
+  #headUp = true;
+  #ahead = false;
+  #dragged = false;
+
+  /** Se pone detrás del camión, mirando hacia donde va, y desde ahí lo acompaña. */
   #closeIn(): void {
     const { selectedTruckId } = this.#props;
     const p = selectedTruckId === null ? null : this.#motion.position(selectedTruckId, performance.now());
     if (!p) return;
     this.#focusPending = false;
-    this.#camera().easeTo({ center: [p.lon, p.lat], zoom: Math.max(this.#map.getZoom(), FOLLOW_ZOOM), duration: this.#reducedMotion.matches ? 0 : 1400 });
+    this.#headUp = true;
+    this.#dragged = false;
+    this.#lookAhead(true);
+    this.#camera().easeTo({
+      center: [p.lon, p.lat], zoom: Math.max(this.#map.getZoom(), FOLLOW_ZOOM), bearing: p.facing ?? this.#map.getBearing(), pitch: this.#props.threeD ? PITCH_FOLLOW : 0,
+      duration: this.#reducedMotion.matches ? 0 : 1400,
+    });
     this.#chase();
+  }
+
+  #lookAhead(on: boolean): void {
+    if (on === this.#ahead) return;
+    this.#ahead = on;
+    this.#applyPadding();
+  }
+
+  /** Al dejar de seguir, el norte vuelve arriba. No si se soltó arrastrando, ni si la cámara ya va a otro lado. */
+  #straighten(sameTruck: boolean): void {
+    if (this.#dragged || this.#atHome || (!sameTruck && this.#map.isMoving())) return;
+    const { selectedTruckId } = this.#props, p = selectedTruckId === null ? null : this.#motion.position(selectedTruckId, performance.now());
+    this.#camera().easeTo({ ...(p && { center: [p.lon, p.lat] as Pt }), bearing: 0, pitch: this.#props.threeD ? PITCH_3D : 0, duration: this.#reducedMotion.matches ? 0 : 700 });
   }
 
   /** Corre la cámara hacia el camión un poco en cada cuadro: sin saltos, aunque la posición llegue cada varios segundos. */
@@ -882,16 +917,19 @@ export class FleetMapEngine implements FleetMapHandle {
     if (!p) return;
     const dt = Math.min(100, Math.max(0, now - this.#chaseAt));
     this.#chaseAt = now;
-    let off = 0;
+    let off = 0, turn = 0;
     // Un acercamiento en curso, propio o de la persona, termina primero.
     if (this.#map.isMoving()) off = Infinity;
     else {
       const center = this.#map.project(this.#map.getCenter()), at = this.#map.project([p.lon, p.lat]);
       off = Math.hypot(at.x - center.x, at.y - center.y);
-      const k = this.#reducedMotion.matches ? 1 : 1 - Math.exp(-dt / 320);
-      if (off > 0.4) this.#camera().jumpTo({ center: this.#map.unproject([center.x + (at.x - center.x) * k, center.y + (at.y - center.y) * k]) });
+      const ease = (ms: number) => (this.#reducedMotion.matches ? 1 : 1 - Math.exp(-dt / ms)), k = ease(320), from = this.#map.getBearing();
+      // El giro va más lento que el avance: en las curvas acompaña sin marear.
+      if (this.#headUp && p.facing !== null) turn = ((((p.facing - from) % 360) + 540) % 360) - 180;
+      if (Math.abs(turn) < 0.3) turn = 0;
+      if (off > 0.4 || turn) this.#camera().jumpTo({ center: this.#map.unproject([center.x + (at.x - center.x) * k, center.y + (at.y - center.y) * k]), bearing: from + turn * ease(800) });
     }
-    if (off > 0.4 || this.#motion.isMoving(now)) this.#chaseFrame = requestAnimationFrame(this.#chaseStep);
+    if (off > 0.4 || turn || this.#motion.isMoving(now)) this.#chaseFrame = requestAnimationFrame(this.#chaseStep);
   };
 
   // ───────── Recorrido ─────────

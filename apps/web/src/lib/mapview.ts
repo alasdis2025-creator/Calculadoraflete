@@ -20,16 +20,17 @@ const listeners = new Set<() => void>();
 let pref: Pref | null = null;
 function read(): Pref {
   if (pref) return pref;
-  pref = { mode: 'auto', trails: true, pois: ['COMBUSTIBLE'], threeD: false };
+  pref = { mode: 'auto', trails: true, pois: ['COMBUSTIBLE'], threeD: true };
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Pref> | null;
-    if (v) pref = { mode: MODES.includes(v.mode as MapMode) ? v.mode! : 'auto', trails: v.trails !== false, pois: Array.isArray(v.pois) ? POIS.filter((k) => v.pois!.includes(k)) : pref.pois, threeD: v.threeD === true };
+    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as (Partial<Pref> & { v?: number }) | null;
+    // Lo guardado antes de la versión 2 traía el 3D apagado sin que nadie lo eligiera.
+    if (v) pref = { mode: MODES.includes(v.mode as MapMode) ? v.mode! : 'auto', trails: v.trails !== false, pois: Array.isArray(v.pois) ? POIS.filter((k) => v.pois!.includes(k)) : pref.pois, threeD: v.v !== 2 || v.threeD !== false };
   } catch { /* preferencia dañada: se usa la inicial */ }
   return pref;
 }
 export function setMapView(change: Partial<Pref>) {
   pref = { ...read(), ...change };
-  try { localStorage.setItem(KEY, JSON.stringify(pref)); } catch { /* sin almacenamiento */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ ...pref, v: 2 })); } catch { /* sin almacenamiento */ }
   listeners.forEach((f) => f());
 }
 /** Vista del mapa de esta persona. La comparten todas las pantallas con mapa. */

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, type ComponentType } from 'react';
 import { Navigate, NavLink, useParams } from 'react-router';
-import { Building2, Factory, IdCard, MapPin, PackageCheck, PackageOpen, Route as RouteIcon, SatelliteDish, SlidersHorizontal, Tag, Truck as TruckIcon, Users, Warehouse, type LucideIcon } from 'lucide-react';
+import { Bell, Building2, Factory, IdCard, MapPin, PackageCheck, PackageOpen, Route as RouteIcon, SatelliteDish, SlidersHorizontal, Tag, Truck as TruckIcon, Users, Warehouse, type LucideIcon } from 'lucide-react';
 import type { FieldDef } from '../../lib/form.ts';
 import { ago, km, meters } from '../../lib/format.ts';
 import { options, PLACE_KIND, ROLE } from '../../lib/labels.ts';
@@ -14,6 +14,7 @@ import { useMarker } from '../../ui/motion.tsx';
 import { RoleIcon } from '../../ui/RoleIcon.tsx';
 import type { Column } from '../../ui/table.tsx';
 import { activeColumn, CatalogScreen, Mark, Slide, Who } from './Catalog.tsx';
+import { Notifications } from './Notifications.tsx';
 import { Params } from './Params.tsx';
 import { Tariffs } from './Tariffs.tsx';
 import { Trucks } from './Trucks.tsx';
@@ -91,6 +92,7 @@ const SECTIONS: { id: string; label: string; need: Action; icon: typeof Tag; vie
   { id: 'proveedores', label: 'Proveedores', need: 'catalog.view', icon: Building2, view: Providers }, { id: 'camiones', label: 'Camiones', need: 'catalog.view', icon: TruckIcon, view: Trucks }, { id: 'conductores', label: 'Conductores', need: 'catalog.view', icon: IdCard, view: Drivers },
   { id: 'lugares', label: 'Lugares', need: 'catalog.view', icon: MapPin, view: Places }, { id: 'rutas', label: 'Rutas', need: 'catalog.view', icon: RouteIcon, view: RoutesSection }, { id: 'tarifas', label: 'Tarifas', need: 'catalog.view', icon: Tag, view: Tariffs },
   { id: 'usuarios', label: 'Usuarios', need: 'users.view', icon: Users, view: UsersSection }, { id: 'rastreadores', label: 'Rastreadores', need: 'devices.view', icon: SatelliteDish, view: Devices }, { id: 'parametros', label: 'Parámetros', need: 'params.view', icon: SlidersHorizontal, view: Params },
+  { id: 'notificaciones', label: 'Notificaciones', need: 'catalog.view', icon: Bell, view: Notifications },
 ];
 export function SettingsPage() {
   const me = useMe(), { section } = useParams(), allowed = SECTIONS.filter((s) => me.can(s.need)), current = allowed.find((s) => s.id === section);
