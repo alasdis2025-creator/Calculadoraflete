@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { CalendarX2, Plus, Tag } from 'lucide-react';
 import type { Currency, TariffLevel } from '@alas/core/types';
 import { date, dayPy, money, NO_DATA, parseDecimal, parseMinor, price } from '../../lib/format.ts';
 import { CURRENCY, options, TARIFF_LEVEL, VEHICLE, type Tone } from '../../lib/labels.ts';
@@ -12,7 +12,7 @@ import { Button, Empty, Field, Input, Segmented, Select, StateBadge, Textarea, V
 import { Changes, FormDialog } from '../../ui/dialog.tsx';
 import { DataTable, type Column } from '../../ui/table.tsx';
 import { toast } from '../../ui/toast.tsx';
-import { SectionHead } from './Catalog.tsx';
+import { SectionHead, Who } from './Catalog.tsx';
 
 type Row = TariffRow & { providerName?: string | null; plate?: string | null; routeName?: string | null };
 const STATE: Record<Validity, { label: string; tone: Tone }> = { VIGENTE: { label: 'Vigente', tone: 'green' }, FUTURA: { label: 'Futura', tone: 'brand' }, CERRADA: { label: 'Cerrada', tone: 'slate' } };
@@ -23,17 +23,16 @@ export function Tariffs() {
   const [show, setShow] = useState<'vigentes' | 'todas'>('vigentes'), [creating, setCreating] = useState(false), [closing, setClosing] = useState<Row | null>(null);
   const rows = useMemo(() => (q.data as Row[] | undefined)?.filter((t) => show === 'todas' || validity(t, today) !== 'CERRADA').sort((a, b) => LEVELS.indexOf(levelOf(a)) - LEVELS.indexOf(levelOf(b)) || b.validFrom.localeCompare(a.validFrom)), [q.data, show, today]);
   const columns: Column<Row>[] = [
-    { key: 'l', head: 'Prioridad', w: 'minmax(200px,1.3fr)', cell: (t) => { const l = levelOf(t); return <><span className="mr-2 inline-grid h-5 w-5 place-items-center rounded-full bg-brand-50 text-caption font-bold text-brand-700">{LEVELS.indexOf(l) + 1}</span>{TARIFF_LEVEL[l]}</>; } },
-    { key: 's', head: 'Se aplica a', w: 'minmax(150px,1.5fr)', cell: (t) => <span title={scopeText(t)}>{scopeText(t)}</span> },
+    { key: 'l', head: 'Se aplica a', w: 'minmax(240px,2fr)', cell: (t) => { const l = levelOf(t); return <Who icon={<span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 font-bold tabular-nums text-brand-700">{LEVELS.indexOf(l) + 1}</span>} name={scopeText(t)} note={TARIFF_LEVEL[l]} />; } },
     { key: 'p', head: 'Precio', w: '176px', right: true, cell: (t) => <Val strong>{priceText(t, t.currency)}</Val> },
     { key: 'v', head: 'Vigencia', w: '176px', cell: (t) => <span className="tabular-nums">{date(t.validFrom)} {t.validTo ? `a ${date(t.validTo)}` : 'en adelante'}</span> },
-    { key: 'e', head: 'Estado', w: '130px', cell: (t) => <StateBadge meta={STATE[validity(t, today)]} /> },
+    { key: 'e', head: 'Estado', w: '130px', cell: (t) => <StateBadge chip meta={STATE[validity(t, today)]} /> },
     ...(canEdit ? [{ key: 'a', head: '', w: '78px', right: true, cell: (t: Row) => validity(t, today) !== 'CERRADA' && <Button small onClick={() => setClosing(t)}>Cerrar</Button> }] : []),
   ];
   const add = canEdit && <Button kind="primary" icon={<Plus size={16} aria-hidden />} onClick={() => setCreating(true)}>Nueva tarifa</Button>;
   return <>
-    <SectionHead title="Tarifas" right={add}><Segmented label="Mostrar" value={show} onChange={setShow} options={[{ value: 'vigentes', label: 'Vigentes' }, { value: 'todas', label: 'Todas' }]} /></SectionHead>
-    <DataTable label="Tarifas" rows={rows} columns={columns} rowKey={(t) => t.id} error={q.error} retry={q.refetch} dim={(t) => validity(t, today) === 'CERRADA'} empty={<Empty title={q.data?.length ? 'Sin tarifas vigentes' : 'Sin tarifas'} />} />
+    <SectionHead title="Tarifas" count={rows?.length} right={add}><Segmented label="Mostrar" value={show} onChange={setShow} options={[{ value: 'vigentes', label: 'Vigentes' }, { value: 'todas', label: 'Todas' }]} /></SectionHead>
+    <DataTable label="Tarifas" rowHeight={60} rows={rows} columns={columns} rowKey={(t) => t.id} error={q.error} retry={q.refetch} dim={(t) => validity(t, today) === 'CERRADA'} empty={<Empty title={q.data?.length ? 'Sin tarifas vigentes' : 'Sin tarifas'} />} />
     {creating && <NewTariff onClose={() => setCreating(false)} />}
     {closing && <Close t={closing} today={today} onClose={() => setClosing(null)} />}
   </>;
@@ -50,7 +49,7 @@ function NewTariff({ onClose }: { onClose: () => void }) {
   const cur = f.currency as Currency, amount = mode === 'km' ? parseDecimal(f.price) : parseMinor(f.price, cur);
   const badPrice = amount === null || Number(amount) <= 0 || (mode === 'km' ? (amount.split('.')[1]?.length ?? 0) > 4 : amount.length > 15), badDates = !f.validFrom || (!!f.validTo && f.validTo < f.validFrom), needs = NEEDS[level];
   return (
-    <FormDialog title="Nueva tarifa" submit="Crear tarifa" size="md" onClose={onClose} onSubmit={async () => {
+    <FormDialog title="Nueva tarifa" icon={<Tag size={19} />} submit="Crear tarifa" size="md" onClose={onClose} onSubmit={async () => {
       setTried(true);
       if (badPrice || badDates || needs.some((k) => !f[k])) return false;
       await api.post('/tariffs', { ...Object.fromEntries(needs.map((k) => [k, f[k]])), ...(mode === 'km' ? { pricePerKm: amount } : { fixedMinor: amount }), currency: f.currency, validFrom: f.validFrom, validTo: f.validTo || null, notes: f.notes.trim() || null });
@@ -76,7 +75,7 @@ function Close({ t, today, onClose }: { t: Row; today: string; onClose: () => vo
   const qc = useQueryClient(), [validTo, setTo] = useState(today < t.validFrom ? t.validFrom : t.validTo && t.validTo < today ? t.validTo : today);
   const bad = !validTo || validTo < t.validFrom || (t.validTo !== null && validTo > t.validTo);
   return (
-    <FormDialog title="Cerrar tarifa" submit="Cerrar tarifa" danger onClose={onClose} disabled={bad} onSubmit={async () => { await api.post(`/tariffs/${t.id}/close`, { validTo }); await refresh(qc, 'catalog'); void refresh(qc, 'dashboard'); toast('Tarifa cerrada'); }}>
+    <FormDialog title="Cerrar tarifa" icon={<CalendarX2 size={19} />} submit="Cerrar tarifa" danger onClose={onClose} disabled={bad} onSubmit={async () => { await api.post(`/tariffs/${t.id}/close`, { validTo }); await refresh(qc, 'catalog'); void refresh(qc, 'dashboard'); toast('Tarifa cerrada'); }}>
       <Field label="Último día de vigencia" required error={bad ? `Desde el ${date(t.validFrom)}${t.validTo ? ` hasta el ${date(t.validTo)}` : ''}.` : null}><Input type="date" min={t.validFrom} max={t.validTo ?? undefined} value={validTo} onChange={(e) => setTo(e.target.value)} /></Field>
       <Changes items={[{ label: 'Se aplica a', to: scopeText(t) }, { label: 'Precio', to: priceText(t, t.currency), strong: true }, { label: 'Vigente hasta', from: t.validTo ? date(t.validTo) : 'Sin fecha', to: bad ? NO_DATA : date(validTo) }]} />
     </FormDialog>

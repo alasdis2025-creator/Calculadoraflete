@@ -95,13 +95,14 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | GET `/alerts` `?open&kind&q&providerId&truckId&from&to`, POST `/alerts/:id/resolve` `{resolution}` | A O | |
 | GET `/activity` `?kind&providerId&truckId&q&from&to` | A O | lo que pasó en la flota, de lo último a lo primero: `INICIO`, `PARADA`, `LLEGADA`, `FIN`, `REPORTE`, `ALERTA`. Sale de los datos de los viajes; `endedAt: null` en una parada = sigue detenido |
 | GET `/chats` | A O Proveedor | una conversación por proveedor, con `unread` y `unreadReports` del usuario. El proveedor recibe solo la suya |
-| GET `/chats/:providerId/messages` `?limit&before` | A O Proveedor | `{ items, nextCursor, seenSeq }`, del más viejo al más nuevo. `seenSeq`: hasta dónde leyó el otro lado |
+| GET `/chats/:providerId/messages` `?limit&before` | A O Proveedor | `{ items, auto, nextCursor, seenSeq }`, del más viejo al más nuevo. `auto`: inicio, parada larga, llegada, fin y qué pasó con cada aviso; se calcula, no se guarda y no cuenta como sin leer. `seenSeq`: hasta dónde leyó el otro lado |
 | POST `/chats/:providerId/messages` `{id,kind,body,tripId?,lat?,lon?,sentAt?}` | A O Proveedor | idempotente por `id`. `ACCIDENTE`, `AVERIA`, `DEMORA` y `OTRO` los manda solo el proveedor y abren una alerta `REPORTE` |
 | POST `/chats/:providerId/read` `{seq}` | A O Proveedor | leído hasta ese mensaje, por usuario |
 | GET `/push/key` | A O Proveedor | clave pública para suscribir el navegador |
 | POST `/push/subscribe` `{endpoint,keys:{p256dh,auth},trips?}` · POST `/push/unsubscribe` `{endpoint}` | A O Proveedor | solo servicios de Google, Mozilla, Apple y Microsoft. `trips: false` = solo mensajes y avisos. Se corta al salir de la sesión |
 | GET `/settings`, PUT `/settings/:key` | leer A O · escribir A | claves `tracking`, `validation`, `alerts`, `map`, `retention` |
 | GET `/audit` | A | |
+| GET `/access` `?kind&userId&q&from&to` | A | entradas al sistema e intentos fallidos, con equipo, IP y última vez. `kind`: `EN_LINEA`, `ENTRADA`, `FALLIDO`. Lo que se escribió en un intento fallido no se guarda |
 | POST `/telematics/traccar` | clave de gateway `X-Gateway-Key` | rastreadores dedicados vía Traccar |
 
 ```ts

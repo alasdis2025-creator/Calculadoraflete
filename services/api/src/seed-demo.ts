@@ -30,6 +30,7 @@ type Dest = 'cde' | 'ovi' | 'enc';
 clock = Date.now() - 12 * 86_400_000;
 const place = (name: string, kind: string, c: string, radiusM = 400) => call('admin', 'POST', '/places', { name, kind, lat: C[c]![0], lon: C[c]![1], radiusM });
 const P: Record<string, any> = { slo: await place('Depósito San Lorenzo DEMO', 'DEPOSITO', 'slo'), cde: await place('Sucursal Ciudad del Este DEMO', 'SUCURSAL', 'cde'), enc: await place('Cliente Encarnación DEMO', 'CLIENTE', 'enc'), ovi: await place('Descarga Coronel Oviedo DEMO', 'DESCARGA', 'ovi') };
+await call('admin', 'POST', '/places', { name: 'ALAS S.A.', kind: 'CENTRAL', lat: -25.28328, lon: -57.52729, radiusM: 150, address: 'Luque, Central' });
 const units: any[] = [];
 for (const [i, [name, n]] of ([['Transportes Norte DEMO', 3], ['Fletes del Sur DEMO', 2], ['Logística Este DEMO', 2]] as [string, number][]).entries()) {
   const p = await call('admin', 'POST', '/providers', { legalName: name, ruc: `8009990${i}-${i}`, paymentTerms: '30 días' });
@@ -102,7 +103,8 @@ await processDirty(); await evaluateAlerts();
 // Conversación de ejemplo entre la oficina y un proveedor.
 const norte = units[0].providerId, [enViaje] = await db.query("select id from trips where truck_id = $1 and status = 'EN_CURSO'", [units[2].truckId]), at = C.ita!;
 for (const [who, minAgo, body] of [['proveedor', 95, { body: 'Buen día, salimos con la carga completa', tripId: enViaje!.id }], ['operador', 92, { body: 'Buen día. Entrega en Ciudad del Este antes de las 18' }], ['proveedor', 40, { kind: 'AVERIA', body: 'Pinchó una cubierta, ya la estamos cambiando', tripId: enViaje!.id, lat: at[0], lon: at[1] }]] as [string, number, object][])
-  await call(who, 'POST', `/chats/${norte}/messages`, { id: randomUUID(), sentAt: new Date(Date.now() - minAgo * 60_000).toISOString(), ...body });
+{ clock = Date.now() - minAgo * 60_000; await call(who, 'POST', `/chats/${norte}/messages`, { id: randomUUID(), ...body }); }
+clock = null;
 await app.listen({ port: Number(process.env.PORT ?? 4100), host: '127.0.0.1' });
 console.log(`DEMO lista en http://127.0.0.1:${process.env.PORT ?? 4100} · usuarios admin, gerencia, operador, finanzas, proveedor · clave ${DEMO_PASSWORD}`);
 let busy = false;

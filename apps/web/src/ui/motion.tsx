@@ -66,12 +66,12 @@ export function Appear({ as: Tag = 'div', from = { y: -8, scale: 0.97 }, origin 
   return <Tag ref={ref} {...p} />;
 }
 
-/** Marca que se desliza hasta la opción elegida (`aria-pressed`). `line`: solo a lo ancho, para un subrayado. */
+/** Marca que se desliza hasta la opción elegida (`aria-pressed` o la página actual). `line`: solo a lo ancho, para un subrayado. */
 export function useMarker(box: RefObject<HTMLElement | null>, mark: RefObject<HTMLElement | null>, value: unknown, line = false) {
   const placed = useRef(false);
   useLayoutEffect(() => {
     const move = (animate: boolean) => {
-      const on = box.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+      const on = box.current?.querySelector<HTMLElement>('[aria-pressed="true"],[aria-current="page"]');
       if (!mark.current) return;
       if (!on) { gsap.set(mark.current, { autoAlpha: 0 }); return; }
       const to = { x: on.offsetLeft, width: on.offsetWidth, ...(line ? {} : { y: on.offsetTop, height: on.offsetHeight }), autoAlpha: 1, overwrite: true };

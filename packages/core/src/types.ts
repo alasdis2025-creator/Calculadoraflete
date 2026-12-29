@@ -71,7 +71,8 @@ export interface TrackResult {
 
 // ───────── Paradas ─────────
 export type StopKind = 'NORMAL' | 'PROLONGADA' | 'EN_DEPOSITO' | 'EN_DESTINO' | 'POSIBLE_INCIDENCIA';
-export type PlaceKind = 'DEPOSITO' | 'SUCURSAL' | 'CLIENTE' | 'CARGA' | 'DESCARGA' | 'POI';
+/** CENTRAL: la casa de ALAS. Para las paradas cuenta como depósito. */
+export type PlaceKind = 'CENTRAL' | 'DEPOSITO' | 'SUCURSAL' | 'CLIENTE' | 'CARGA' | 'DESCARGA' | 'POI';
 export interface Geofence { id: Uuid; name: string; kind: PlaceKind; lat: number; lon: number; radiusM: number; isDestination?: boolean; }
 export interface DetectedStop {
   lat: number; lon: number;

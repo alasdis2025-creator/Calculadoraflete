@@ -24,40 +24,50 @@ const ME = `select u.id, u.username, u.full_name, u.role, u.privacy_accepted_at,
 export const ALLOWED = `(u.active and (u.provider_id is null or exists (select 1 from providers p where p.id = u.provider_id and p.active)))`;
 const toMe = (r: any): Me => ({ id: r.id, username: r.username, fullName: r.full_name, role: r.role, driverId: r.driver_id ?? null, providerId: r.provider_id ?? null, privacyAcceptedAt: r.privacy_accepted_at?.toISOString?.() ?? null });
 
+/** De dónde viene el pedido. */
+export interface From { ip?: string | undefined; agent?: string | undefined }
+const agentOf = (f: From) => f.agent?.slice(0, 300) ?? null;
+
 /** Intentos fallidos sobre usuarios que no existen: se bloquean igual que los reales, para no revelar cuáles existen. */
 const ghosts = new Map<string, { n: number; until: number }>();
 
-export async function login(q: Q, username: string, password: string, deviceId: string | null, now: Date) {
+export async function login(q: Q, username: string, password: string, deviceId: string | null, now: Date, from: From = {}) {
   const fail = new ApiError(401, 'CREDENCIALES', 'Usuario o contraseña incorrectos.');
   const locked = new ApiError(429, 'BLOQUEADO', 'Demasiados intentos. Probá de nuevo en 15 minutos.'), name = username.trim().toLowerCase();
+  const failed = (userId: string | null, lock = false) => q.query('insert into login_failures(at, user_id, locked, ip, user_agent) values ($1,$2,$3,$4,$5)', [now, userId, lock, from.ip ?? null, agentOf(from)]);
   const [u] = await q.query(`select u.*, ${ALLOWED} as allowed from users u where u.username = $1`, [name]);
   // Mismo trabajo exista o no el usuario: la demora no revela cuáles existen.
   if (!u || !u.allowed) {
     const g = ghosts.get(name) ?? { n: 0, until: 0 };
-    if (g.until > +now) throw locked;
+    if (g.until > +now) { await failed(u?.id ?? null, true); throw locked; }
     await verify(password, await (dummy ??= hashPassword('x')));
     if (ghosts.size > 5000) ghosts.clear();
     ghosts.set(name, g.n >= 4 ? { n: 0, until: +now + 15 * 60_000 } : { n: g.n + 1, until: 0 });
+    await failed(u?.id ?? null);
     throw fail;
   }
-  if (u.locked_until && u.locked_until > now) throw locked;
+  if (u.locked_until && u.locked_until > now) { await failed(u.id, true); throw locked; }
   if (!(await verify(password, u.password_hash))) {
     await q.query(`update users set failed_logins = case when failed_logins >= 4 then 0 else failed_logins + 1 end,
       locked_until = case when failed_logins >= 4 then $2::timestamptz else locked_until end where id = $1`, [u.id, new Date(+now + 15 * 60_000)]);
+    await failed(u.id, u.failed_logins >= 4);
     throw fail;
   }
   await q.query('update users set failed_logins = 0, locked_until = null where id = $1', [u.id]);
   const token = randomBytes(32).toString('base64url');
   // Quien va en el camión puede pasar días sin cobertura; la oficina no.
   const expiresAt = new Date(+now + (['CONDUCTOR', 'PROVEEDOR'].includes(u.role) ? 30 * 24 : 12) * 3600_000);
-  await q.query('insert into sessions(token_hash, user_id, device_id, created_at, expires_at) values ($1,$2,$3,$4,$5)', [sha(token), u.id, deviceId, now, expiresAt]);
+  await q.query('insert into sessions(token_hash, user_id, device_id, created_at, expires_at, ip, user_agent, last_seen_at) values ($1,$2,$3,$4,$5,$6,$7,$4)', [sha(token), u.id, deviceId, now, expiresAt, from.ip ?? null, agentOf(from)]);
   const [me] = await q.query(`${ME} where u.id = $1`, [u.id]);
   return { token, expiresAt: expiresAt.toISOString(), user: toMe(me) };
 }
+const SEEN_MS = 30_000;
 export async function authenticate(q: Q, header: string | undefined, now: Date): Promise<Me> {
   const token = header?.startsWith('Bearer ') ? header.slice(7) : null;
-  const [r] = token ? await q.query(`${ME} join sessions s on s.user_id = u.id where s.token_hash = $1 and s.revoked_at is null and s.expires_at > $2 and ${ALLOWED}`, [sha(token), now]) : [];
+  const [r] = token ? await q.query(`${ME.replace(' from users u', ', s.last_seen_at from users u')} join sessions s on s.user_id = u.id where s.token_hash = $1 and s.revoked_at is null and s.expires_at > $2 and ${ALLOWED}`, [sha(token), now]) : [];
   if (!r) throw new ApiError(401, 'SESION', 'Tu sesión venció. Iniciá sesión de nuevo.');
+  // Una escritura cada tanto alcanza para saber quién está.
+  if (!r.last_seen_at || +now - +r.last_seen_at > SEEN_MS) await q.query('update sessions set last_seen_at = $2 where token_hash = $1', [sha(token!), now]);
   return toMe(r);
 }
 export const logout = (q: Q, header: string, now: Date) => q.query('update sessions set revoked_at = $2 where token_hash = $1', [sha(header.slice(7)), now]);

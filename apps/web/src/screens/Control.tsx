@@ -193,7 +193,7 @@ export function Control() {
   return (
     <div ref={root} className="glass h-full">
       <h1 className="sr-only">Centro de control</h1>
-      <MapView bare ref={attach} className="absolute inset-0" trucks={shown} selectedTruckId={selected} onSelectTruck={select} places={active} trails={lines} pois={pois} onPickPoi={setFound} pin={found} follow={follow} onFollowEnd={() => setFollow(false)} padding={padding} onView={onView} track={tripId ? track.data ?? null : null} stops={tripId ? trip.data?.stops ?? NONE : NONE} />
+      <MapView bare ref={attach} className="absolute inset-0" trucks={shown} selectedTruckId={selected} onSelectTruck={select} places={active} trails={lines} pois={pois} onPickPoi={setFound} pin={found?.home ? null : found} follow={follow} onFollowEnd={() => setFollow(false)} padding={padding} onView={onView} track={tripId ? track.data ?? null : null} stops={tripId ? trip.data?.stops ?? NONE : NONE} />
 
       <section data-in="right" aria-label={truck ? `Camión ${truck.plate}` : 'Resumen de camiones'} className={cx('panel absolute z-10 overflow-y-auto overflow-x-hidden p-5 ancho:right-4 ancho:top-1/2 ancho:max-h-[calc(100%-184px)] ancho:w-[340px] ancho:-translate-y-1/2 angosto:inset-x-4 angosto:bottom-[194px] angosto:max-h-[calc(100%-412px)]', panel && !found && 'angosto:hidden')}>
         <div ref={card}>{truck ? <TruckCard t={truck} trip={trip.data} now={now} open={fold.open} fold={<Fold {...fold} />} onBack={() => setSelected(null)} />
@@ -203,7 +203,7 @@ export function Control() {
       <div className="pointer-events-none absolute z-20 flex flex-col gap-2.5 [&>*]:pointer-events-auto ancho:bottom-[172px] ancho:left-4 ancho:top-[92px] ancho:w-[344px] angosto:inset-x-4 angosto:bottom-[88px] angosto:top-[76px]">
         <SearchBox inputRef={input} trucks={trucks} places={active} near={near} onOpen={setSearching} onTruck={(id) => { setFound(null); select(id); }} onPlace={goTo} />
         {!searching && <FilterChips trucks={scoped} value={filter} onChange={setFilter} provider={panel === 'proveedores' ? null : provider?.name ?? null} onClearProvider={() => setProvider(null)} />}
-        {!searching && found && <PlaceCard key={`${found.lat},${found.lon}`} found={found} trucks={trucks} onClose={() => setFound(null)} onSaved={(placeId) => setFound({ ...found, placeId })} onTruck={(id) => { setFound(null); select(id); }} />}
+        {!searching && found && <PlaceCard key={`${found.lat},${found.lon}`} found={found} trucks={trucks} onClose={() => setFound(null)} onSaved={(placeId, home) => setFound({ ...found, placeId, home, detail: home ? 'Casa central' : found.detail })} onTruck={(id) => { setFound(null); select(id); }} />}
         {!searching && !found && panel && <Appear as="section" from={{ x: -28 }} key={panel === 'camiones' ? panel + (provider?.id ?? '') : panel} id="camiones" aria-label={panel === 'proveedores' ? 'Proveedores' : 'Lista de camiones'} className="panel flex min-h-0 flex-col overflow-hidden">
           {panel === 'proveedores' ? (providers.data ? <ProviderList rows={rows} trucks={trucks} openId={provider?.id ?? null} selected={selected} onClose={closePanel} onOpen={(p) => { setSelected(null); setFilter('TODOS'); setProvider(p); }} onSelect={(id) => { select(id === selected ? null : id); if (!wide) setPanel(null); }} /> : providers.error ? <ErrorState error={providers.error} retry={providers.refetch} /> : <Loading />)
             : <>

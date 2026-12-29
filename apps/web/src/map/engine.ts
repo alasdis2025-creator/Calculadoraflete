@@ -220,7 +220,7 @@ export class FleetMapEngine implements FleetMapHandle {
     if (next.trucks !== prev.trucks) this.#drawFlow();
     if (next.pois !== prev.pois) { this.#set(SOURCE.pois, () => poiFeatures(next.pois ?? [])); void this.#solidPois(); this.#fadePois(); }
     if (next.pin?.lat !== prev.pin?.lat || next.pin?.lon !== prev.pin?.lon) this.#drawPin();
-    if (next.places !== prev.places) this.#set(SOURCE.places, () => placeFeatures(next.places));
+    if (next.places !== prev.places) { this.#set(SOURCE.places, () => placeFeatures(next.places)); void this.#drawHome(); }
     if (next.stops !== prev.stops) { this.#popup.remove(); this.#set(SOURCE.stops, () => stopFeatures(next.stops)); }
     if (track) {
       this.#drawTrack();
@@ -366,6 +366,7 @@ export class FleetMapEngine implements FleetMapHandle {
     this.#set(SOURCE.pois, () => poiFeatures(this.#props.pois ?? []));
     void this.#solidPois();
     this.#set(SOURCE.places, () => placeFeatures(this.#props.places));
+    void this.#drawHome();
     this.#set(SOURCE.stops, () => stopFeatures(this.#props.stops));
     this.#drawTrack();
     this.#drawPlayback();
@@ -585,6 +586,16 @@ export class FleetMapEngine implements FleetMapHandle {
       const { poiArt } = await import('./poi-art.ts');
       if (this.#ready && night === this.#night && !this.#abort.signal.aborted) showPoiArt(this.#map, LAYER.poi, poiArt(night));
     } catch (error) { console.error('[lugares 3D]', error); }
+  }
+
+  /** La casa de ALAS, en 3D y con su logo. */
+  async #drawHome(): Promise<void> {
+    if (!this.#props.places.some((p) => p.kind === 'CENTRAL' && p.active !== false)) return;
+    const night = this.#night;
+    try {
+      const { homeArt, showHome } = await import('./home-art.ts'), art = await homeArt(night);
+      if (this.#ready && night === this.#night && !this.#abort.signal.aborted && this.#map.getLayer(LAYER.home)) showHome(this.#map, art);
+    } catch (error) { console.error('[casa de ALAS]', error); }
   }
 
   /** Los puntos de una capa recién prendida bajan hasta su lugar. */

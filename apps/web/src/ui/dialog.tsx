@@ -1,22 +1,42 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowRight, X } from 'lucide-react';
 import { Button, cx, ErrorState, Field, IconButton, NoData, Textarea } from './kit.tsx';
 import { NO_DATA } from '../lib/format.ts';
 import { gsap, reduced, useGSAP } from './motion.tsx';
 
 const WIDTH = { sm: 'w-[440px]', md: 'w-[620px]', lg: 'w-[920px]', xl: 'w-[1220px]' };
+/** Al cerrar, por el camino que sea, una copia quieta se despide mientras el diálogo ya no está. */
+function farewell(box: HTMLElement) {
+  const r = box.getBoundingClientRect(), veil = document.createElement('div'), copy = box.cloneNode(true) as HTMLElement;
+  veil.setAttribute('aria-hidden', 'true'); veil.inert = true;
+  veil.style.cssText = 'position:fixed;inset:0;z-index:70;pointer-events:none;background:rgba(6,47,68,.42)';
+  copy.style.cssText = `position:absolute;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;max-height:none`;
+  copy.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
+  veil.append(copy); document.body.append(veil);
+  gsap.to(copy, { y: 14, scale: 0.96, opacity: 0, duration: 0.2, ease: 'power2.in' });
+  gsap.to(veil, { backgroundColor: 'rgba(6,47,68,0)', duration: 0.24, onComplete: () => veil.remove() });
+}
 /** <dialog> nativo: el navegador encierra el foco, cierra con Escape y devuelve el foco al salir. */
-export function Dialog({ title, onClose, children, size = 'sm', busy = false, banner }: { /** Encabezado lleno, con esto debajo del título. */ banner?: ReactNode; title: string; onClose: () => void; children: ReactNode; size?: keyof typeof WIDTH; busy?: boolean }) {
+export function Dialog({ title, onClose, children, size = 'sm', busy = false, banner, icon }: { /** Al lado del título. */ icon?: ReactNode; /** Encabezado lleno, con esto debajo del título. */ banner?: ReactNode; title: string; onClose: () => void; children: ReactNode; size?: keyof typeof WIDTH; busy?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null), box = useRef<HTMLDivElement>(null), id = useId();
   useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); return () => d?.close(); }, []);
-  useGSAP(() => { if (box.current && !reduced()) gsap.from(box.current, { y: 26, scale: 0.95, opacity: 0, duration: 0.5, ease: 'expo.out', clearProps: 'opacity,transform' }); }, []);
+  useGSAP(() => {
+    if (!box.current || reduced()) return;
+    gsap.from(box.current, { y: 26, scale: 0.95, opacity: 0, duration: 0.5, ease: 'expo.out', clearProps: 'opacity,transform' });
+    const parts = box.current.querySelectorAll('[data-field]');
+    if (parts.length) gsap.from(parts, { y: 12, opacity: 0, duration: 0.45, delay: 0.08, stagger: { each: 0.03, amount: Math.min(0.3, parts.length * 0.03) }, clearProps: 'opacity,transform' });
+  }, []);
+  useLayoutEffect(() => {
+    const el = box.current, since = performance.now();
+    return () => { if (el?.isConnected && !reduced() && performance.now() - since > 150) farewell(el); };
+  }, []);
   return (
     <dialog ref={ref} aria-labelledby={id} className={cx('modal', WIDTH[size])} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); if (!busy) onClose(); }}
       // Un segundo Escape seguido lo cierra el navegador sin preguntar: se acompaña, o se reabre si hay un envío en curso.
       onClose={() => { const d = ref.current; if (!d || d.open) return; if (busy) d.showModal(); else onClose(); }}>
       <div ref={box} className="flex max-h-[calc(100dvh-32px)] flex-col rounded-2xl bg-white shadow-e3">
         {banner ? <header className="relative shrink-0 rounded-t-2xl bg-linear-to-r from-brand-700 to-brand-500 px-6 py-5 text-white max-md:px-5 max-md:py-4"><h2 id={id} className="pr-12 text-[26px] font-light leading-none tracking-[-.01em]">{title}</h2>{banner}<IconButton label="Cerrar" onClick={onClose} disabled={busy} className="!absolute right-4 top-3.5 !text-white hover:!bg-white/15"><X size={18} aria-hidden /></IconButton></header>
-        : <header className="flex items-center justify-between gap-3 px-6 pb-1 pt-5"><h2 id={id} className="title text-xl">{title}</h2><IconButton label="Cerrar" onClick={onClose} disabled={busy} className="-mr-2"><X size={18} aria-hidden /></IconButton></header>}
+        : <header className="flex items-center justify-between gap-3 px-6 pb-1 pt-5"><div className="flex min-w-0 items-center gap-3">{icon && <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-linear-to-br from-brand-500 to-brand-700 text-white">{icon}</span>}<h2 id={id} className="title min-w-0 truncate text-xl">{title}</h2></div><IconButton label="Cerrar" onClick={onClose} disabled={busy} className="-mr-2"><X size={18} aria-hidden /></IconButton></header>}
         {children}
       </div>
     </dialog>
@@ -26,7 +46,7 @@ export const DialogBody = ({ children }: { children: ReactNode }) => <div classN
 export const DialogActions = ({ children }: { children: ReactNode }) => <footer className="flex flex-wrap justify-end gap-2 px-6 pb-5 pt-3">{children}</footer>;
 
 /** Formulario en un diálogo: maneja envío, espera y error. `onSubmit` devuelve false si hay algo que corregir. */
-export function FormDialog({ title, submit, size, onClose, onSubmit, children, danger, disabled }: { title: string; submit: string; size?: 'sm' | 'md' | 'lg'; onClose: () => void; onSubmit: () => Promise<void | false>; children: ReactNode; danger?: boolean; disabled?: boolean }) {
+export function FormDialog({ title, submit, size, onClose, onSubmit, children, danger, disabled, icon }: { icon?: ReactNode; title: string; submit: string; size?: 'sm' | 'md' | 'lg'; onClose: () => void; onSubmit: () => Promise<void | false>; children: ReactNode; danger?: boolean; disabled?: boolean }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>(null);
   const run = async (e: FormEvent) => {
     e.preventDefault(); e.stopPropagation();
@@ -36,7 +56,7 @@ export function FormDialog({ title, submit, size, onClose, onSubmit, children, d
     setBusy(false);
   };
   return (
-    <Dialog title={title} onClose={onClose} busy={busy} {...(size ? { size } : {})}>
+    <Dialog title={title} onClose={onClose} busy={busy} icon={icon} {...(size ? { size } : {})}>
       <form noValidate onSubmit={(e) => { void run(e); }} className="flex min-h-0 flex-1 flex-col">
         <DialogBody>{children}{error !== null && <ErrorState compact error={error} />}</DialogBody>
         <DialogActions><Button onClick={onClose} disabled={busy}>Cancelar</Button><Button type="submit" kind={danger ? 'danger' : 'primary'} busy={busy} disabled={disabled}>{submit}</Button></DialogActions>

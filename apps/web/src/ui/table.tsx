@@ -25,12 +25,12 @@ export function DataTable<T>({ label, rows, columns, rowKey, error, retry, empty
     <div className={cx('card flex flex-1 flex-col overflow-hidden', className)} style={{ minHeight }}>
       {rows === undefined ? (error ? <ErrorState error={error} retry={retry} /> : <Loading rows={9} />) : (
         <div ref={scroller} tabIndex={0} role="table" aria-label={label} aria-rowcount={hasMore ? -1 : count + 1} className="min-h-0 flex-1 overflow-auto">
-          <div role="row" aria-rowindex={1} className="label sticky top-0 z-[1] grid items-center gap-4 border-b border-ink-100 bg-white px-6 pb-2.5 pt-4" style={grid}>{columns.map((c) => <span key={c.key} role="columnheader" className={cx('truncate', c.right && 'text-right')}>{c.head}</span>)}</div>
+          <div role="row" aria-rowindex={1} className="label sticky top-0 z-[1] grid items-center gap-4 border-b border-ink-100 bg-ink-50 px-6 py-2.5 !font-semibold" style={grid}>{columns.map((c) => <span key={c.key} role="columnheader" className={cx('truncate', c.right && 'text-right')}>{c.head}</span>)}</div>
           {count === 0 ? empty : (
             <div role="rowgroup" className="relative" style={{ height: v.getTotalSize(), minWidth }}>
               {items.map((it) => { const r = rows[it.index]!; return (
                 <div key={it.key} role="row" aria-rowindex={it.index + 2} onClick={onRow && click(r)} style={{ ...grid, height: it.size, transform: `translateY(${it.start}px)` }}
-                  className={cx('absolute left-0 top-0 grid w-full items-center gap-4 border-b border-ink-100 px-6 text-body transition-colors', onRow && 'cursor-pointer hover:bg-tint', dim?.(r) && 'text-ink-500')}>
+                  className={cx('group/row absolute left-0 top-0 grid w-full items-center gap-4 border-b border-ink-100 px-6 text-body transition-colors before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:origin-center before:scale-y-0 before:rounded-r-full before:bg-brand-500 before:transition-transform before:duration-200', onRow && 'cursor-pointer hover:bg-tint hover:before:scale-y-100', dim?.(r) && 'text-ink-500')}>
                   {columns.map((c) => <div key={c.key} role="cell" className={cx('min-w-0 truncate', c.right && 'text-right tabular-nums')}>{c.cell(r)}</div>)}
                 </div>); })}
             </div>

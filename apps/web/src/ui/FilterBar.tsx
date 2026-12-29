@@ -13,8 +13,8 @@ export function useFilters(period: Period) {
   const [text, setText] = useState(get('q')), q = useDebounced(text.trim());
   const from = get('from'), to = get('to'), kind: Period = from || to ? 'fechas' : ([...PERIODS.map((p) => p.value)] as string[]).includes(get('periodo')) ? (get('periodo') as Period) : period;
   const range = kind === 'fechas' ? { from, to } : periodRange(kind, api.now());
-  const values = { q, providerId: get('proveedor'), truckId: get('camion'), status: get('estado'), ...range };
-  const count = [q, values.providerId, values.truckId, values.status, kind !== period].filter(Boolean).length;
+  const values = { q, providerId: get('proveedor'), truckId: get('camion'), status: get('estado'), userId: get('usuario'), ...range };
+  const count = [q, values.providerId, values.truckId, values.status, values.userId, kind !== period].filter(Boolean).length;
   return { values, kind, text, setText, set, count, /** La vista elegida (`ver`) no es un filtro: queda. */ clear: () => { setText(''); setParams((p) => { const ver = p.get('ver'); return new URLSearchParams(ver ? { ver } : {}); }, { replace: true }); } };
 }
 export type Filters = ReturnType<typeof useFilters>;

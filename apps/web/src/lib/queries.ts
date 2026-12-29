@@ -55,7 +55,7 @@ export function usePaged<T extends { id: string | number }>(path: string, params
   });
   // Si entró algo nuevo entre una página y la siguiente, la API repite filas: queda una sola.
   const rows = useMemo(() => q.data && [...new Map(q.data.pages.flatMap((p) => p.items).map((r) => [r.id, r])).values()], [q.data]);
-  return { rows, error: q.error, retry: () => (q.isFetchNextPageError ? q.fetchNextPage() : q.refetch()), hasMore: q.hasNextPage, loadMore: q.fetchNextPage, loadingMore: q.isFetchingNextPage };
+  return { rows, pages: q.data?.pages, error: q.error, retry: () => (q.isFetchNextPageError ? q.fetchNextPage() : q.refetch()), hasMore: q.hasNextPage, loadMore: q.fetchNextPage, loadingMore: q.isFetchingNextPage };
 }
 
 /** Después de cambiar algo se vuelve a pedir todo lo que pudo cambiar con eso. */

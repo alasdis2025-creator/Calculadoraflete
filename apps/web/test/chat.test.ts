@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { byDay, mapLink, noticeKey, tell, worthTelling } from '../src/lib/activity.ts';
 import { ApiError } from '../src/lib/api.ts';
-import { createOutbox, freshFix, type Draft } from '../src/lib/chat.ts';
-import type { ActivityRow, Message } from '../src/lib/types.ts';
+import { createOutbox, freshFix, quickReplies, tellAuto, weave, type Draft } from '../src/lib/chat.ts';
+import type { ActivityRow, AutoMessage, Message } from '../src/lib/types.ts';
 
 const draft = (id: string): Draft => ({ id, providerId: 'p', kind: 'TEXTO', body: id, tripId: null, lat: null, lon: null, sentAt: '2026-12-28T12:00:00Z' });
 const memory = () => { const m = new Map<string, string>(); return { m, get: (k: string) => m.get(k) ?? null, set: (k: string, v: string) => { m.set(k, v); } }; };
@@ -56,5 +56,24 @@ describe('actividad', () => {
   it('lleva al punto del aviso, o al camión si sigue en viaje', () => {
     expect(mapLink(row({ lat: -25.3, lon: -57.4 }), 'Avería')).toBe('/?punto=-25.3%2C-57.4%2CAver%C3%ADa+ABC123');
     expect(mapLink(row({}), 'x')).toBe('/?camion=k'); expect(mapLink(row({ tripStatus: 'FINALIZADO' }), 'x')).toBeNull();
+  });
+});
+
+const auto = (x: Partial<AutoMessage>): AutoMessage => ({ id: 'a', kind: 'INICIO', at: '2026-12-28T12:00:00Z', sub: null, plate: 'ABC123', destination: 'Encarnación', distanceM: null, ...x });
+describe('mensajes automáticos', () => {
+  it('van en su momento sin desordenar los mensajes', () => {
+    const m = [{ id: '1', sentAt: '2026-12-28T12:05:00Z' }, { id: '2', sentAt: '2026-12-28T12:03:00Z' }];
+    const got = weave(m, [auto({ id: 'fin', at: '2026-12-28T13:00:00Z' }), auto({ id: 'ini' })]).map((x) => x.m?.id ?? x.auto!.id);
+    expect(got).toEqual(['ini', '1', '2', 'fin']);
+  });
+  it('se entienden solos', () => {
+    expect(tellAuto(auto({}))).toEqual({ text: 'ABC123 inició viaje', detail: 'Hacia Encarnación' });
+    expect(tellAuto(auto({ kind: 'FIN', distanceM: 120_400 })).detail).toBe('120,4 km');
+    expect(tellAuto(auto({ kind: 'RESUELTO', sub: 'AVERIA' })).text).toBe('Avería resuelta');
+    expect(tellAuto(auto({ kind: 'RECIBIDO', sub: 'ACCIDENTE' })).text).toContain('911');
+  });
+  it('las respuestas rápidas siguen el momento y no se repiten', () => {
+    expect(quickReplies({ office: true, onTrip: true, last: { mine: false, kind: 'ACCIDENTE', body: '' } })).toContain('¿Están bien?');
+    expect(quickReplies({ office: false, onTrip: true, last: { mine: true, kind: 'TEXTO', body: 'Ya llegué' } })).not.toContain('Ya llegué');
   });
 });

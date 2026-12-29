@@ -75,8 +75,10 @@ export type MessageKind = 'TEXTO' | ReportKind;
 /** Una conversación por proveedor. */
 export interface ChatRow { providerId: Uuid; providerName: string; lastKind: MessageKind | null; lastBody: string | null; lastAt: IsoTime | null; lastFromOffice: boolean | null; lastSeq: number; onTrip: number; unread: number; unreadReports: number }
 export interface Message { id: Uuid; seq: number; providerId: Uuid; fromOffice: boolean; kind: MessageKind; body: string; tripId: Uuid | null; tripCode: string | null; truckId: Uuid | null; plate: string | null; lat: number | null; lon: number | null; sentAt: IsoTime; createdAt: IsoTime; senderName: string; resolved: boolean }
+/** Lo que el sistema cuenta solo. `sub`: de qué aviso habla. */
+export interface AutoMessage { id: string; kind: 'INICIO' | 'PARADA' | 'LLEGADA' | 'FIN' | 'RECIBIDO' | 'RESUELTO'; at: IsoTime; sub: ReportKind | null; plate: string | null; destination: string | null; distanceM: number | null }
 /** `seenSeq`: hasta dónde leyó el otro lado. */
-export interface Thread { items: Message[]; nextCursor: string | null; seenSeq: number }
+export interface Thread { items: Message[]; auto: AutoMessage[]; nextCursor: string | null; seenSeq: number }
 export type ActivityKind = 'INICIO' | 'PARADA' | 'LLEGADA' | 'FIN' | 'REPORTE' | 'ALERTA';
 export interface ActivityRow {
   id: string; kind: ActivityKind; at: IsoTime; endedAt: IsoTime | null; tripId: Uuid | null; tripCode: string | null; tripStatus: TripStatus | null; truckId: Uuid | null; plate: string | null; providerId: Uuid | null; providerName: string | null; driverName: string | null;
@@ -86,7 +88,9 @@ export interface AlertRow {
   id: Uuid; kind: AlertKind; tripId: Uuid | null; tripCode?: string | null; truckId: Uuid | null; plate?: string | null; providerId: Uuid | null; providerName?: string | null; detail: string;
   createdAt: IsoTime; resolvedAt: IsoTime | null; resolvedByName?: string | null; resolution: string | null;
 }
-export interface AuditRow { id: string | number; at: IsoTime; userId: Uuid | null; userName?: string | null; action: string; entity: string; entityId: string | null; before: unknown; after: unknown; ip: string | null }
+/** Una entrada al sistema, o un intento que no entró. Sin `userId`: ese usuario no existe. */
+export interface AccessRow { id: string; at: IsoTime; userId: Uuid | null; userName: string | null; username: string | null; userRole: Role | null; providerName: string | null; ip: string | null; userAgent: string | null; lastSeenAt: IsoTime | null; leftAt: IsoTime | null; state: 'EN_LINEA' | 'ABIERTA' | 'CERRADA' | 'FALLIDO' | 'BLOQUEADO' }
+export interface AuditRow { id: string | number; at: IsoTime; userId: Uuid | null; userName?: string | null; userRole?: Role | null; action: string; entity: string; entityId: string | null; before: unknown; after: unknown; ip: string | null }
 export interface MonthlyRow {
   providerId: Uuid; providerName: string; trips: number; gpsM: number | null; odometerM: number | null; recognizedM: number | null;
   pendingTrips: number; reviewTrips: number; settledMinor: Record<Currency, string>; paidMinor: Record<Currency, string>;

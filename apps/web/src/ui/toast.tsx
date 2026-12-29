@@ -1,17 +1,15 @@
 import { useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { Check, X } from 'lucide-react';
 import { cx } from './kit.tsx';
-import { useAppear } from './motion.tsx';
+import { gsap, reduced, useGSAP } from './motion.tsx';
 
 let items: { id: number; text: string }[] = [], next = 1;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((f) => f());
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 export function toast(text: string) {
-  const id = next++;
-  items = [...items, { id, text }];
+  items = [...items, { id: next++, text }].slice(-3);
   emit();
-  setTimeout(() => { items = items.filter((t) => t.id !== id); emit(); }, 5_000);
 }
 
 /** Aviso de algo que pasó en la flota: sale arriba y al tocarlo lleva al lugar. */
@@ -23,23 +21,52 @@ export function notify(n: Notice) {
   const all = [...notices.filter((x) => x.id !== n.id), n], calm = all.filter((x) => !x.urgent && !x.stay).slice(-3);
   notices = all.filter((x) => x.urgent || x.stay || calm.includes(x));
   emit();
-  if (!n.urgent && !n.stay) setTimeout(() => dismiss(n.id), 7_000);
 }
 export const clearNotices = () => { if (notices.length) { notices = []; emit(); } };
 
-export function Toasts() {
-  const list = useSyncExternalStore(subscribe, () => items), news = useSyncExternalStore(subscribe, () => notices), box = useRef<HTMLDivElement>(null), top = useRef<HTMLDivElement>(null);
-  useAppear(box, { from: { y: 28, scale: 0.92 } });
-  useAppear(top, { from: { y: -28, scale: 0.94 } });
-  return <>
-    <div ref={top} role="log" aria-label="Avisos" aria-live="polite" className="pointer-events-none fixed inset-x-4 top-[84px] z-50 flex flex-col items-center gap-2 angosto:top-[72px]">
-      {news.map((n) => (
-        <div key={n.id} className={cx('pointer-events-auto flex w-full max-w-[360px] items-center rounded-2xl text-white shadow-e3', n.urgent ? 'bg-red-600' : 'bg-brand-900')}>
-          <button type="button" onClick={() => { dismiss(n.id); n.go(); }} className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl py-2.5 pl-3 text-left"><span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15">{n.icon}</span><span className="min-w-0"><b className="block truncate text-body font-semibold">{n.title}</b><span className="block truncate text-meta text-white/80">{n.text}</span></span></button>
-          <button type="button" aria-label="Cerrar aviso" onClick={() => { dismiss(n.id); n.onClose?.(); }} className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-white/70 hover:text-white"><X size={16} aria-hidden /></button>
-        </div>
-      ))}
+/** Entra, espera `seconds` y se va; con el puntero encima, espera. La raya de abajo dice cuánto le queda. */
+function useStay(seconds: number | null, gone: () => void, y: number) {
+  const box = useRef<HTMLDivElement>(null), bar = useRef<HTMLElement>(null), leaving = useRef(false), life = useRef<gsap.core.Tween | null>(null);
+  const leave = (then?: () => void) => {
+    if (leaving.current) return;
+    leaving.current = true; life.current?.kill();
+    const end = () => { gone(); then?.(); };
+    if (reduced() || !box.current) { end(); return; }
+    gsap.to(box.current, { y, scale: 0.94, opacity: 0, duration: 0.22, ease: 'power2.in' });
+    // Los de al lado ocupan su lugar sin salto.
+    gsap.to(box.current, { height: 0, marginTop: 0, duration: 0.28, delay: 0.1, ease: 'power2.inOut', onComplete: end });
+  };
+  useGSAP(() => {
+    if (!box.current) return;
+    if (!reduced()) gsap.from(box.current, { y, scale: 0.92, opacity: 0, duration: 0.55, ease: 'back.out(1.5)', clearProps: 'opacity,transform' });
+    if (seconds !== null) life.current = gsap.fromTo(bar.current ?? {}, { scaleX: 1 }, { scaleX: 0, transformOrigin: '0 50%', duration: seconds, ease: 'none', onComplete: () => leave() });
+  }, []);
+  return { box, bar, leave, hold: { onPointerEnter: () => life.current?.pause(), onPointerLeave: () => life.current?.resume() } };
+}
+
+function News({ n }: { n: Notice }) {
+  const calm = !n.urgent && !n.stay, { box, bar, leave, hold } = useStay(calm ? 7 : null, () => dismiss(n.id), -20);
+  return (
+    <div ref={box} {...hold} className="pointer-events-auto mt-2 w-full max-w-[380px] shrink-0">
+      <div className={cx('relative flex items-center overflow-hidden rounded-2xl bg-white shadow-e3 ring-1', n.urgent ? 'ring-red-200' : 'ring-ink-900/5')}>
+        <button type="button" onClick={() => leave(n.go)} className="group flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-2.5 text-left">
+          <span aria-hidden className={cx('relative grid h-10 w-10 shrink-0 place-items-center rounded-xl transition-transform duration-200 group-hover:scale-105', n.urgent ? 'bg-red-600 text-white' : 'bg-linear-to-br from-brand-500 to-brand-700 text-white')}>{n.icon}{n.urgent && <i className="live-dot absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-red-600 text-red-600 ring-2 ring-white" />}</span>
+          <span className="min-w-0"><b className={cx('block truncate text-body font-semibold', n.urgent ? 'text-red-700' : 'text-ink-900')}>{n.title}</b><span className="block truncate text-meta text-ink-600">{n.text}</span></span>
+        </button>
+        <button type="button" aria-label="Cerrar aviso" onClick={() => leave(n.onClose)} className="mx-1 grid h-9 w-9 shrink-0 place-items-center rounded-xl text-ink-500 transition-colors hover:bg-tint hover:text-ink-900"><X size={15} aria-hidden /></button>
+        {calm && <i ref={bar} aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-brand-300" />}
+      </div>
     </div>
-    <div ref={box} role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center gap-2">{list.map((t) => <div key={t.id} className="flex items-center gap-2 rounded-xl bg-brand-900 px-4 py-2.5 text-body font-semibold text-white shadow-e3"><Check size={16} aria-hidden />{t.text}</div>)}</div>
+  );
+}
+function Done({ id, text }: { id: number; text: string }) {
+  const { box, hold } = useStay(4, () => { items = items.filter((x) => x.id !== id); emit(); }, 20);
+  return <div ref={box} {...hold} className="mt-2 shrink-0"><p className="flex items-center gap-2.5 rounded-full bg-white py-1.5 pl-1.5 pr-4 text-body font-semibold text-ink-900 shadow-e3 ring-1 ring-ink-900/5"><span aria-hidden className="grid h-7 w-7 place-items-center rounded-full bg-emerald-600 text-white"><Check size={15} strokeWidth={2.6} /></span>{text}</p></div>;
+}
+export function Toasts() {
+  const list = useSyncExternalStore(subscribe, () => items), news = useSyncExternalStore(subscribe, () => notices);
+  return <>
+    <div role="log" aria-label="Avisos" aria-live="polite" className="pointer-events-none fixed inset-x-4 top-[76px] z-50 flex flex-col items-center angosto:top-16">{news.map((n) => <News key={n.id} n={n} />)}</div>
+    <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center">{list.map((x) => <Done key={x.id} {...x} />)}</div>
   </>;
 }

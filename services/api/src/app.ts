@@ -21,6 +21,7 @@ import * as R from './reports.ts';
 import * as S from './settlements.ts';
 import { liveTrails } from './trails.ts';
 import * as F from './field.ts';
+import { AccessQuery, AuditQuery, listAccess, listAudit } from './access.ts';
 import * as M from './messages.ts';
 import { createPush, Endpoint, Subscription } from './push.ts';
 import type { PushSend } from './push.ts';
@@ -88,7 +89,7 @@ export async function buildApp(o: AppOptions) {
 
     r.post('/auth/login', { config: { public: true, rateLimit: { max: o.loginLimit ?? 10, timeWindow: '1 minute' } } }, async (rq) => {
       const b = z.object({ username: z.string().min(1).max(100), password: z.string().min(1).max(200), deviceId: z.string().max(200).nullish() }).parse(rq.body);
-      return login(ctx.db, b.username, b.password, b.deviceId ?? null, ctx.now());
+      return login(ctx.db, b.username, b.password, b.deviceId ?? null, ctx.now(), { ip: rq.ip, agent: rq.headers['user-agent'] });
     });
     r.post('/auth/logout', roles(ALL), async (rq) => { await logout(ctx.db, rq.headers.authorization!, ctx.now()); return { ok: true }; });
     r.get('/auth/me', roles(ALL), async (rq) => { const { ip, ...me } = rq.me; return me; });
@@ -254,11 +255,8 @@ export async function buildApp(o: AppOptions) {
       });
       return next;
     });
-    r.get('/audit', roles(A), async (rq) => {
-      const f = page.extend({ entity: z.string().max(40).optional(), entityId: z.string().max(80).optional() }).parse(rq.query);
-      const rows = await ctx.db.query('select a.id::text, a.at, a.user_id, a.action, a.entity, a.entity_id, a.before, a.after, a.ip, u.full_name as user_name from audit_log a left join users u on u.id = a.user_id where ($1::text is null or a.entity = $1) and ($2::text is null or a.entity_id = $2) order by a.id desc limit $3 offset $4', [f.entity ?? null, f.entityId ?? null, f.limit + 1, f.cursor]);
-      return { items: rows.slice(0, f.limit).map((x) => toApi(x)), nextCursor: rows.length > f.limit ? String(f.cursor + f.limit) : null };
-    });
+    r.get('/audit', roles(A), async (rq) => listAudit(ctx, AuditQuery.parse(rq.query)));
+    r.get('/access', roles(A), async (rq) => listAccess(ctx, AccessQuery.parse(rq.query)));
 
     r.post('/telematics/traccar', { config: { public: true } }, async (rq) => {
       const k = Buffer.from(String(rq.headers['x-gateway-key'] ?? '')), w = Buffer.from(ctx.gatewayKey ?? '');

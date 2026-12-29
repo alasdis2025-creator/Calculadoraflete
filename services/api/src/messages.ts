@@ -26,6 +26,23 @@ const SELECT = `select m.id, m.seq::float8 as seq, m.provider_id, m.from_office,
     case when m.from_office then u.full_name else coalesce(d.full_name, u.full_name) end as sender_name, (a.resolved_at is not null) as resolved
   from messages m join users u on u.id = m.sender_id left join trips t on t.id = m.trip_id left join trucks k on k.id = m.truck_id left join drivers d on d.id = m.driver_id left join alerts a on m.kind <> 'TEXTO' and a.dedupe_key = 'reporte:' || m.id::text`;
 
+/**
+ * Lo que el sistema cuenta solo en una conversación: el viaje y qué pasó con cada aviso. Sale de los datos, no se guarda ni cuenta como sin leer.
+ * `from`/`to` siguen a la página de mensajes: páginas vecinas no repiten ni saltean.
+ */
+async function autoMessages(q: Q, providerId: string, from: Date | null, to: Date | null) {
+  const rows = await q.query(`with e as (
+      select 'INICIO' as kind, t.id as ref, t.started_at as at, t.id as trip_id, null::text as sub from trips t where t.provider_id = $1 and t.started_at is not null and t.status <> 'ANULADO'
+      union all select 'FIN', t.id, t.finished_at, t.id, null from trips t where t.provider_id = $1 and t.finished_at is not null and t.status <> 'ANULADO'
+      union all select case when s.kind = 'EN_DESTINO' then 'LLEGADA' else 'PARADA' end, s.id, s.started_at, t.id, null from stops s join trips t on t.id = s.trip_id where t.provider_id = $1 and t.status <> 'ANULADO' and s.kind in ('EN_DESTINO','PROLONGADA','POSIBLE_INCIDENCIA')
+      union all select 'RECIBIDO', m.id, m.created_at, m.trip_id, m.kind from messages m where m.provider_id = $1 and m.kind <> 'TEXTO'
+      union all select 'RESUELTO', m.id, a.resolved_at, m.trip_id, m.kind from messages m join alerts a on a.dedupe_key = 'reporte:' || m.id::text where m.provider_id = $1 and m.kind <> 'TEXTO' and a.resolved_at is not null
+    ) select e.kind || ':' || e.ref as id, e.kind, e.at, e.sub, k.plate, coalesce(pd.name, t.destination_text) as destination, case when e.kind = 'FIN' then coalesce(t.recognized_m, t.gps_m)::float8 end as distance_m
+      from e left join trips t on t.id = e.trip_id left join trucks k on k.id = t.truck_id left join places pd on pd.id = t.destination_place_id
+      where ($2::timestamptz is null or e.at >= $2) and ($3::timestamptz is null or e.at < $3) order by e.at desc, e.kind limit 40`, [providerId, from, to]);
+  return rows.reverse().map((r) => toApi(r));
+}
+
 /** Una conversación por proveedor, con lo que este usuario todavía no leyó. */
 export async function listChats(ctx: Ctx, me: Me) {
   const scope = scopeOf(me) ?? null, office = !scope;
@@ -42,7 +59,8 @@ export async function listMessages(ctx: Ctx, me: Me, providerId: string, f: z.in
   const rows = await ctx.db.query(`${SELECT} where m.provider_id = $1 and ($2::bigint is null or m.seq < $2) order by m.seq desc limit $3`, [providerId, f.before ?? null, f.limit + 1]), items = rows.slice(0, f.limit).reverse();
   // Hasta dónde leyó el otro lado.
   const [seen] = await ctx.db.query(`select coalesce(max(r.last_seq), 0)::float8 as seq from message_reads r join users u on u.id = r.user_id where r.provider_id = $1 and (u.role = 'PROVEEDOR') <> $2`, [providerId, me.role === 'PROVEEDOR']);
-  return { items: items.map((r) => toApi(r)), nextCursor: rows.length > f.limit ? String(items[0]!.seq) : null, seenSeq: seen!.seq };
+  const more = rows.length > f.limit, [edge] = f.before ? await ctx.db.query('select sent_at from messages where provider_id = $1 and seq = $2', [providerId, f.before]) : [];
+  return { items: items.map((r) => toApi(r)), auto: await autoMessages(ctx.db, providerId, more ? items[0]!.sent_at : null, edge?.sent_at ?? null), nextCursor: more ? String(items[0]!.seq) : null, seenSeq: seen!.seq };
 }
 export async function sendMessage(ctx: Ctx, me: Me, providerId: string, b: z.infer<typeof MessageBody>) {
   await assertChat(ctx.db, me, providerId);

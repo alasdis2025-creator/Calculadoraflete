@@ -14,6 +14,8 @@ Al 28/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado
 | Viajes desde el mapa con usuario de proveedor | Hecho | Navegador en tamaño teléfono y GPS simulado: iniciar, seguir y finalizar. **Sin probar en un teléfono real**; pide HTTPS y la pantalla prendida |
 | Reportes en PDF | Hecho | Tests de permisos y precios; PDF de lista y de viaje revisados |
 | Actividad y mensajes con proveedores | Hecho | Tests de permisos, repetición y envío sin señal; navegador: aviso de accidente del proveedor al administrador. Dentro del sistema se consulta cada pocos segundos |
+| Auditoría y conexiones | Hecho | Tests de permisos, entradas, salidas e intentos fallidos. "En línea" = hubo un pedido en los últimos 2 minutos. Las sesiones anteriores a este cambio no tienen equipo ni IP |
+| Casa central en el mapa | Hecho | Tipo de lugar `CENTRAL`; para las paradas cuenta como depósito |
 | Notificaciones al teléfono (Web Push) | Hecho | Tests de destinatarios, repetición y bajas; una notificación real entregada por Google a Chrome en esta PC. **Sin probar en un Android ni en un iPhone**; piden HTTPS |
 | Lugares en 3D sobre el mapa | Hecho | Combustible, talleres, salud, policía y comida; revisado de día y de noche |
 | Modo noche automático | Hecho | Salida y puesta del sol en Asunción, con tests |

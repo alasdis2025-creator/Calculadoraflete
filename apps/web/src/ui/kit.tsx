@@ -54,7 +54,7 @@ const FieldContext = createContext<{ id: string; describedBy: string | undefined
 export function Field({ label, tip, hint, error, required = false, children, className }: { label: string; tip?: string | undefined; hint?: ReactNode; error?: string | null | undefined; required?: boolean; children: ReactNode; className?: string }) {
   const id = useId(), note = error || hint;
   return (
-    <div className={cx('min-w-0', className)}>
+    <div data-field className={cx('min-w-0', className)}>
       <label htmlFor={id} className="mb-1 block text-meta font-semibold text-ink-700">{label}{!required && <span className="font-normal text-ink-500"> (opcional)</span>}{tip && <Info size={13} role="img" aria-label={`. ${tip}`} className="ml-1 inline align-[-2px] text-ink-500"><title>{tip}</title></Info>}</label>
       <FieldContext value={{ id, describedBy: note ? `${id}-n` : undefined, invalid: !!error, required }}>{children}</FieldContext>
       {note && <p id={`${id}-n`} className={cx('mt-1 text-meta', error ? 'font-semibold text-red-700' : 'text-ink-500')}>{note}</p>}
@@ -70,6 +70,13 @@ export function Select({ options, placeholder, className, ...p }: SelectHTMLAttr
 }
 export function Check({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-body font-semibold text-ink-700"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />{label}</label>;
+}
+/** Sí o no. */
+export function Switch({ label, on, busy = false, onChange, className }: { label: string; on: boolean; busy?: boolean; onChange: (v: boolean) => void; className?: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} disabled={busy} aria-busy={busy || undefined} onClick={() => onChange(!on)} className={cx('flex min-h-10 w-full items-center justify-between gap-3 text-body font-medium text-ink-800', className)}>{label}
+      <span aria-hidden className={cx('h-6 w-10 shrink-0 rounded-full p-0.5 transition-colors', on ? 'bg-brand-600' : 'bg-ink-300', busy && 'animate-pulse')}><i className={cx('block h-5 w-5 rounded-full bg-white shadow-e1 transition-transform motion-reduce:transition-none', on && 'translate-x-4')} /></span></button>
+  );
 }
 /** Opciones excluyentes en una sola tira. `grid`: tres por fila con la cantidad debajo, para columnas angostas. */
 export function Segmented<T extends string>({ label, value, options, onChange, grid }: { grid?: boolean; label: string; value: T; options: { value: T; label: string; count?: number | undefined }[]; onChange: (v: T) => void }) {

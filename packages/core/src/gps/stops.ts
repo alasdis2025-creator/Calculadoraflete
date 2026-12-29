@@ -118,12 +118,13 @@ function describe(c: Cluster, geofences: Geofence[], cfg: TrackingConfig, nowS: 
 
 function kindOf(place: Geofence | null, durationS: number, alert: boolean, cfg: TrackingConfig): StopKind {
   if (place?.isDestination) return 'EN_DESTINO';
-  if (place?.kind === 'DEPOSITO') return 'EN_DEPOSITO';
+  if (place && own(place)) return 'EN_DEPOSITO';
   if (alert) return 'POSIBLE_INCIDENCIA';
   return durationS >= cfg.longStopS ? 'PROLONGADA' : 'NORMAL';
 }
 
-const rank = (g: Geofence): number => (g.isDestination ? 0 : g.kind === 'DEPOSITO' ? 1 : 2);
+const own = (g: Geofence) => g.kind === 'DEPOSITO' || g.kind === 'CENTRAL';
+const rank = (g: Geofence): number => (g.isDestination ? 0 : own(g) ? 1 : 2);
 
 function findPlace(at: LatLon, toleranceM: number, geofences: Geofence[]): Geofence | null {
   let best: { g: Geofence; d: number } | null = null;

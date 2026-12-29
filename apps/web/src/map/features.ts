@@ -78,14 +78,14 @@ export function accuracyFeature(p: LatLon, accuracyM: number | null): Feature<Po
 // ───────── Lugares ─────────
 
 export const PLACE_LABEL: Record<PlaceKind, string> = {
-  DEPOSITO: 'Depósito', SUCURSAL: 'Sucursal', CLIENTE: 'Cliente', CARGA: 'Carga', DESCARGA: 'Descarga', POI: 'Punto de interés',
+  CENTRAL: 'Casa central', DEPOSITO: 'Depósito', SUCURSAL: 'Sucursal', CLIENTE: 'Cliente', CARGA: 'Carga', DESCARGA: 'Descarga', POI: 'Punto de interés',
 };
 
-interface PlaceProps { id: string; name: string; kindLabel: string; }
+interface PlaceProps { id: string; name: string; kindLabel: string; home: boolean; }
 
 export function placeFeatures(places: readonly Place[]): FeatureCollection<Polygon | Point, PlaceProps> {
   return collection(places.filter((p) => p.active !== false && isValidPosition(p.lat, p.lon)).flatMap((p): Feature<Polygon | Point, PlaceProps>[] => {
-    const properties = { id: p.id, name: p.name, kindLabel: PLACE_LABEL[p.kind] };
+    const properties = { id: p.id, name: p.name, kindLabel: PLACE_LABEL[p.kind], home: p.kind === 'CENTRAL' };
     return [
       { type: 'Feature', geometry: { type: 'Polygon', coordinates: [circleRing(p.lat, p.lon, p.radiusM)] }, properties },
       pointFeature(p, properties),

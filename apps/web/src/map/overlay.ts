@@ -9,7 +9,7 @@ export type SourceId = (typeof SOURCE)[keyof typeof SOURCE];
 
 export const LAYER = {
   cluster: 'alas-grupo', truck: 'alas-camion', selected: 'alas-elegido-camion', stop: 'alas-parada', track: 'alas-recorrido-linea', playback: 'alas-reproduccion-punto',
-  trailOld: 'alas-estela-vieja', trail: 'alas-estela', trailSelected: 'alas-estela-elegida', trailEdge: 'alas-estela-borde', trailFlow: 'alas-estela-flujo', trailHalo: 'alas-estela-halo', trailGlow: 'alas-estela-brillo', trailCase: 'alas-estela-elegida-borde', trackCase: 'alas-recorrido-borde', poi: 'alas-punto',
+  trailOld: 'alas-estela-vieja', trail: 'alas-estela', trailSelected: 'alas-estela-elegida', trailEdge: 'alas-estela-borde', trailFlow: 'alas-estela-flujo', trailHalo: 'alas-estela-halo', trailGlow: 'alas-estela-brillo', trailCase: 'alas-estela-elegida-borde', trackCase: 'alas-recorrido-borde', poi: 'alas-punto', home: 'alas-casa',
 } as const;
 
 const empty = collection<never, never>([]);
@@ -27,6 +27,7 @@ export function overlaySources(): Record<SourceId, GeoJSONSourceSpecification> {
 const GAP_COLOR = '#6b7280';
 const FONT = ['Noto Sans Bold'];
 const isPoint: FilterSpecification = ['==', ['geometry-type'], 'Point'];
+const isPlace: FilterSpecification = ['all', ['==', ['geometry-type'], 'Point'], ['!', ['get', 'home']]];
 const isPolygon: FilterSpecification = ['==', ['geometry-type'], 'Polygon'];
 const part = (p: 'RECORRIDO' | 'HUECO'): FilterSpecification => ['==', ['get', 'part'], p];
 
@@ -159,12 +160,14 @@ export function overlayLayers(night = false): LayerSpecification[] {
     },
     { id: 'alas-avance-linea', type: 'line', source: SOURCE.progress, filter: part('RECORRIDO'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0D5B83', 'line-width': 5 } },
 
-    { id: 'alas-lugar-punto', type: 'circle', source: SOURCE.places, filter: isPoint, paint: { 'circle-color': '#17729E', 'circle-radius': 5, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } },
+    { id: 'alas-lugar-punto', type: 'circle', source: SOURCE.places, filter: isPlace, paint: { 'circle-color': '#17729E', 'circle-radius': 5, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } },
     {
-      id: 'alas-lugar-nombre', type: 'symbol', source: SOURCE.places, filter: isPoint, minzoom: 7,
+      id: 'alas-lugar-nombre', type: 'symbol', source: SOURCE.places, filter: isPlace, minzoom: 7,
       layout: { 'text-field': ['step', ['zoom'], ['get', 'name'], 12, ['concat', ['get', 'name'], '\n', ['get', 'kindLabel']]], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'bottom', 'text-offset': [0, -0.8] },
       paint: text('#0B4A6B'),
     },
+    // La casa de ALAS se ve siempre. Aparece cuando su dibujo está listo.
+    { id: LAYER.home, type: 'symbol', source: SOURCE.places, filter: ['all', ['==', ['geometry-type'], 'Point'], ['get', 'home']], layout: { visibility: 'none', 'icon-allow-overlap': true, 'icon-ignore-placement': true } },
     { id: 'alas-extremo', type: 'circle', source: SOURCE.ends, paint: { 'circle-color': '#ffffff', 'circle-radius': 6, 'circle-stroke-color': '#0D5B83', 'circle-stroke-width': 3 } },
     {
       id: 'alas-extremo-texto', type: 'symbol', source: SOURCE.ends,

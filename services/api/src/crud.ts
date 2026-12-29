@@ -48,7 +48,7 @@ const ENTITIES: Record<string, Entity> = {
   },
   places: {
     name: 'el lugar', table: 'places', read: ['ADMIN', 'OPERADOR', 'FINANZAS', 'PROVEEDOR'], order: 'x.name', search: ['x.name', 'x.address'], select: 'select x.* from places x',
-    create: z.object({ name: req(), kind: z.enum(['DEPOSITO', 'SUCURSAL', 'CLIENTE', 'CARGA', 'DESCARGA', 'POI']), lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), radiusM: z.int().min(20).max(5000).optional(), address: txt(300), active: z.boolean().optional() }),
+    create: z.object({ name: req(), kind: z.enum(['CENTRAL', 'DEPOSITO', 'SUCURSAL', 'CLIENTE', 'CARGA', 'DESCARGA', 'POI']), lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), radiusM: z.int().min(20).max(5000).optional(), address: txt(300), active: z.boolean().optional() }),
   },
   routes: {
     name: 'la ruta', table: 'routes', read: ['ADMIN', 'OPERADOR', 'FINANZAS'], order: 'x.name', search: ['x.name'],

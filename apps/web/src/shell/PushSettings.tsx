@@ -3,14 +3,8 @@ import { Bell, BellOff, Share } from 'lucide-react';
 import { errorText } from '../lib/api.ts';
 import { disablePush, enablePush, usePush } from '../lib/push.ts';
 import { useMe } from '../lib/session.tsx';
-import { cx } from '../ui/kit.tsx';
+import { Switch } from '../ui/kit.tsx';
 
-function Switch({ label, on, busy, onChange }: { label: string; on: boolean; busy: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} disabled={busy} aria-busy={busy || undefined} onClick={() => onChange(!on)} className="flex min-h-10 w-full items-center justify-between gap-3 text-body font-medium text-ink-800">{label}
-      <span aria-hidden className={cx('h-6 w-10 rounded-full p-0.5 transition-colors', on ? 'bg-brand-600' : 'bg-ink-300', busy && 'animate-pulse')}><i className={cx('block h-5 w-5 rounded-full bg-white shadow-e1 transition-transform motion-reduce:transition-none', on && 'translate-x-4')} /></span></button>
-  );
-}
 /** Notificaciones de este equipo, en "Tu cuenta". */
 export function PushSettings() {
   const me = useMe(), { state, trips } = usePush(), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), starting = state === 'activando', on = state === 'activas' || starting;

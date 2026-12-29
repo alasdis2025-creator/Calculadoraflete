@@ -16,10 +16,11 @@ import { BarButton } from '../../ui/MapView.tsx';
 import { Button, cx, ErrorState, IconButton, Popover, Select, useDebounced } from '../../ui/kit.tsx';
 import { Appear, Num, useAppear, useCascade, useMarker } from '../../ui/motion.tsx';
 import { TruckGlyph, truckColor } from '../../ui/TruckGlyph.tsx';
+import { ChatAvatar } from '../../chat/ChatAvatar.tsx';
 import { toast } from '../../ui/toast.tsx';
 
 /** Lo que se eligió en el buscador o tocando un punto del mapa. `placeId`: ya es un lugar de ALAS. */
-export interface Found { name: string; kind: GeoKind; detail: string; lat: number; lon: number; placeId?: string }
+export interface Found { name: string; kind: GeoKind; detail: string; lat: number; lon: number; placeId?: string; /** La casa central. */ home?: boolean }
 
 const ICON: Record<GeoKind, LucideIcon> = { CIUDAD: Building2, PUEBLO: Building2, BARRIO: House, CALLE: Signpost, DIRECCION: MapPin, OTRO: MapPin, COMBUSTIBLE: Fuel, TALLER: Wrench, SALUD: Hospital, POLICIA: Shield, COMIDA: Utensils };
 const colorOf = (k: GeoKind) => (k in POI ? POI[k as PoiKind].color : '#0D5B83');
@@ -37,8 +38,8 @@ export function SearchBox({ trucks, places, near, onTruck, onPlace, inputRef, on
     const has = (...s: (string | null | undefined)[]) => s.some((x) => x?.toLowerCase().includes(q));
     return [
       ...trucks.filter((t) => has(t.plate, t.driverName, t.providerName, t.tripCode)).slice(0, 4).map((t): Row => ({ key: t.truckId, group: 'Camiones', title: t.plate, note: [t.driverName, t.providerName].filter(Boolean).join(' · '), tile: <Tile icon={TruckIcon} color={t.tripId ? TRUCK_STATUS[truckStatus(t)].color : '#5B6B7C'} />, pick: () => { onTruck(t.truckId); done(); } })),
-      ...places.filter((p) => has(p.name, p.address)).slice(0, 4).map((p): Row => ({ key: p.id, group: 'Lugares ALAS', title: p.name, note: PLACE_KIND[p.kind], tile: <Tile icon={Warehouse} color="#0D5B83" />, pick: () => { onPlace({ name: p.name, kind: 'OTRO', detail: PLACE_KIND[p.kind], lat: p.lat, lon: p.lon, placeId: p.id }); done(); } })),
-      ...(geo.data?.items ?? []).map((p): Row => ({ key: `g${p.id}`, group: 'Paraguay', title: p.name, note: [GEO_KIND[p.kind], p.detail].filter(Boolean).join(' · '), tile: <Tile icon={ICON[p.kind]} color={colorOf(p.kind)} />, pick: () => { onPlace(p); done(); } })),
+      ...places.filter((p) => has(p.name, p.address)).slice(0, 4).map((p): Row => ({ key: p.id, group: 'Lugares ALAS', title: p.name, note: PLACE_KIND[p.kind], tile: <Tile icon={p.kind === 'CENTRAL' ? House : Warehouse} color="#0D5B83" />, pick: () => { onPlace({ name: p.name, kind: 'OTRO', detail: PLACE_KIND[p.kind], lat: p.lat, lon: p.lon, placeId: p.id, home: p.kind === 'CENTRAL' }); done(); } })),
+      ...(geo.data?.items ?? []).filter((p) => !places.some((x) => Math.abs(x.lat - p.lat) < 0.0008 && Math.abs(x.lon - p.lon) < 0.0008 && has(x.name))).map((p): Row => ({ key: `g${p.id}`, group: 'Paraguay', title: p.name, note: [GEO_KIND[p.kind], p.detail].filter(Boolean).join(' · '), tile: <Tile icon={ICON[p.kind]} color={colorOf(p.kind)} />, pick: () => { onPlace(p); done(); } })),
     ];
   }, [open, q, trucks, places, geo.data]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setAt(0); }, [q]);
@@ -128,21 +129,21 @@ export function LayersButton() {
 }
 
 // ───────── Destino ─────────
-function SavePlace({ found, onSaved }: { found: Found; onSaved: (id: string) => void }) {
+function SavePlace({ found, onSaved }: { found: Found; onSaved: (id: string, home: boolean) => void }) {
   const qc = useQueryClient(), [kind, setKind] = useState<PlaceKind | null>(null);
   const save = useMutation({
     mutationFn: (k: PlaceKind) => api.post<PlaceRow>('/places', { name: found.name, kind: k, lat: found.lat, lon: found.lon, address: found.detail || null }),
-    onSuccess: (p) => { toast('Lugar guardado'); onSaved(p.id); void refresh(qc, 'catalog'); },
+    onSuccess: (p) => { toast(p.kind === 'CENTRAL' ? 'Casa de ALAS marcada' : 'Lugar guardado'); onSaved(p.id, p.kind === 'CENTRAL'); void refresh(qc, 'catalog'); },
   });
-  if (!kind) return <Button className="w-full" icon={<BookmarkPlus size={15} aria-hidden />} onClick={() => setKind('CLIENTE')}>Guardar lugar</Button>;
+  if (!kind) return <div className="flex gap-2"><Button className="flex-1" icon={<BookmarkPlus size={15} aria-hidden />} onClick={() => setKind('CLIENTE')}>Guardar lugar</Button><Button className="flex-1" icon={<House size={15} aria-hidden />} onClick={() => setKind('CENTRAL')}>Es nuestra casa</Button></div>;
   return <Appear className="space-y-2"><div className="flex gap-2"><Select aria-label="Tipo de lugar" value={kind} onChange={(e) => setKind(e.target.value as PlaceKind)} options={Object.entries(PLACE_KIND).map(([value, label]) => ({ value, label }))} /><Button kind="primary" busy={save.isPending} onClick={() => save.mutate(kind)}>Guardar</Button></div>{save.error && <ErrorState compact error={save.error} />}</Appear>;
 }
-export function PlaceCard({ found, trucks, onTruck, onClose, onSaved }: { found: Found; trucks: LiveTruck[]; onTruck: (id: string) => void; onClose: () => void; onSaved: (id: string) => void }) {
+export function PlaceCard({ found, trucks, onTruck, onClose, onSaved }: { found: Found; trucks: LiveTruck[]; onTruck: (id: string) => void; onClose: () => void; onSaved: (id: string, home: boolean) => void }) {
   const me = useMe(), near = useMemo(() => nearestTrucks(trucks, found), [trucks, found]), box = useRef<HTMLDivElement>(null);
   useCascade(box, 0);
   return (
     <Appear as="section" from={{ x: -28 }} aria-label={`Destino: ${found.name}`} className="panel min-h-0 overflow-y-auto p-4"><div ref={box}>
-      <header data-a className="flex items-start gap-3"><Tile icon={found.placeId ? Warehouse : ICON[found.kind]} color={colorOf(found.kind)} /><div className="min-w-0 flex-1"><h2 className="break-words text-[15px] font-semibold leading-snug text-ink-900">{found.name}</h2><p className="text-meta text-ink-500">{found.placeId ? found.detail : [GEO_KIND[found.kind], found.detail].filter(Boolean).join(' · ')}</p></div><IconButton label="Cerrar destino" className="-mr-1.5 -mt-1.5" onClick={onClose}><X size={16} aria-hidden /></IconButton></header>
+      <header data-a className="flex items-start gap-3">{found.home ? <ChatAvatar office /> : <Tile icon={found.placeId ? Warehouse : ICON[found.kind]} color={colorOf(found.kind)} />}<div className="min-w-0 flex-1"><h2 className="break-words text-[15px] font-semibold leading-snug text-ink-900">{found.name}</h2><p className="text-meta text-ink-500">{found.placeId ? found.detail : [GEO_KIND[found.kind], found.detail].filter(Boolean).join(' · ')}</p></div><IconButton label="Cerrar destino" className="-mr-1.5 -mt-1.5" onClick={onClose}><X size={16} aria-hidden /></IconButton></header>
       {near.length > 0 && <><h3 className="eyebrow mt-4" title="Distancia en línea recta">Más cerca · línea recta</h3>
         <ul className="-mx-2 mt-1">{near.map(({ truck: t, meters }) => <li key={t.truckId} data-a><button type="button" onClick={() => onTruck(t.truckId)} className="flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-body transition-colors hover:bg-tint">
           <TruckGlyph size={sizeOf(t)} color={truckColor(t)} height={14} /><b className="font-semibold text-ink-900">{t.plate}</b><span className="min-w-0 flex-1 truncate text-meta text-ink-500">{t.tripId ? TRUCK_STATUS[truckStatus(t)].label : 'Sin viaje'}</span><span className="tabular-nums text-ink-700">{km(meters)}</span>

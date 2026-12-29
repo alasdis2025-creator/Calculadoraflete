@@ -86,3 +86,18 @@ test('las paradas aparecen con su lugar y las abiertas sin fin', async () => {
   const parada = (await ok('admin', 'GET', '/activity?kind=PARADA')).items; assert.equal(parada.length, 1); assert.equal(parada[0].endedAt, null);
   assert.equal((await ok('admin', 'GET', '/activity?kind=LLEGADA')).items.length, 1);
 });
+
+test('los mensajes automáticos cuentan el viaje y el aviso, sin sumar a lo no leído', async () => {
+  const url = `/chats/${e.prov.id}/messages`, t = await ok('uno', 'GET', url), of = (k: string) => t.auto.filter((a: any) => a.kind === k);
+  assert.equal(of('INICIO').length, 1); assert.equal(of('FIN')[0].plate, 'AAA111'); assert.ok(of('FIN')[0].distanceM > 19_000);
+  assert.equal(of('RECIBIDO').length, t.items.filter((m: any) => m.kind !== 'TEXTO').length);
+  assert.equal(of('RESUELTO').length, 1); assert.equal(of('RESUELTO')[0].sub, 'ACCIDENTE');
+  assert.ok(!JSON.stringify(t.auto).includes('Grúa enviada'), 'la nota interna no sale');
+  assert.deepEqual((await ok('dos', 'GET', `/chats/${e.prov2.id}/messages`)).auto, [], 'nada de otro proveedor');
+  // De a páginas sale lo mismo, una sola vez.
+  const ids: string[] = []; let before: string | null = '';
+  do { const p: any = await ok('uno', 'GET', `${url}?limit=2${before && `&before=${before}`}`); ids.push(...p.auto.map((a: any) => a.id)); before = p.nextCursor; } while (before);
+  assert.deepEqual(ids.toSorted(), t.auto.map((a: any) => a.id).toSorted());
+  await ok('uno', 'POST', `/chats/${e.prov.id}/read`, { seq: t.items.at(-1).seq });
+  await fullTrip(e); await e.relogin(); assert.equal(await unread('uno', e.prov.id), 0); assert.equal((await ok('uno', 'GET', url)).auto.filter((a: any) => a.kind === 'INICIO').length, 2);
+});
