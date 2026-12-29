@@ -1,33 +1,24 @@
+import { drawPin, PIN } from '../map/home-pin.ts';
 import { PARAGUAY_RING } from '../map/paraguay.ts';
 import { cover } from './entry.ts';
 import { gsap, reduced } from './motion.tsx';
+import { DETAIL, DETAIL_SCALE } from './paraguay-detail.ts';
 
 /**
- * Fondo del ingreso: Paraguay plano, ALAS en su lugar y unos arcos que salen de ahí.
- * Es un adorno: los arcos no son viajes.
+ * Fondo del ingreso: el mismo mapa que se abre después (contorno, departamentos, rutas, ríos y ciudades, con sus colores),
+ * ALAS en su lugar y unos arcos que salen de ahí. Los arcos son un adorno: no son viajes.
  */
 export interface P { x: number; y: number }
 const FULL = Math.PI * 2;
-const COS = Math.cos((23.45 * Math.PI) / 180);
+/** La misma proyección que el mapa del panel. */
+const north = (lat: number) => (-Math.asinh(Math.tan((lat * Math.PI) / 180)) * 180) / Math.PI;
 const frame = (() => {
-  const xs = PARAGUAY_RING.map((p) => p[0] * COS), ys = PARAGUAY_RING.map((p) => -p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+  const xs = PARAGUAY_RING.map((p) => p[0]), ys = PARAGUAY_RING.map((p) => north(p[1])), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
   return { x: x0 + w / 2, y: y0 + h / 2, k: 1 / Math.max(w, h) };
 })();
 /** Al plano de la pieza: el país entra en un cuadrado de lado 1 con el centro en 0. */
-const flat = (lon: number, lat: number): P => ({ x: (lon * COS - frame.x) * frame.k, y: (-lat - frame.y) * frame.k });
-/** Saca los quiebres más chicos que `gap` (Douglas-Peucker). */
-function simple(line: P[], gap: number): P[] {
-  const a = line[0]!, b = line.at(-1)!, l = Math.hypot(b.x - a.x, b.y - a.y); let far = 0, pick = 0;
-  line.forEach((p, i) => { const d = l ? Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y)) / l : Math.hypot(p.x - a.x, p.y - a.y); if (d > far) { far = d; pick = i; } });
-  return far > gap ? [...simple(line.slice(0, pick + 1), gap).slice(0, -1), ...simple(line.slice(pick), gap)] : [a, b];
-}
-/** Redondea las esquinas (Chaikin). */
-const round = (ring: P[]): P[] => ring.flatMap((a, i) => { const b = ring[(i + 1) % ring.length]!; return [{ x: a.x * 0.8 + b.x * 0.2, y: a.y * 0.8 + b.y * 0.2 }, { x: a.x * 0.2 + b.x * 0.8, y: a.y * 0.2 + b.y * 0.8 }]; });
-/** La silueta, limpia: sin el detalle de los ríos. Es un dibujo; el límite exacto está en el mapa del panel. */
-export const outline: P[] = (() => {
-  const ring = PARAGUAY_RING.map(([lon, lat]) => flat(lon, lat)), [a, b] = [ring[0]!, ring.at(-1)!];
-  return round(round(round(simple(Math.hypot(a.x - b.x, a.y - b.y) > 1e-9 ? [...ring, a] : ring, 0.0085).slice(0, -1))));
-})();
+const flat = (lon: number, lat: number): P => ({ x: (lon - frame.x) * frame.k, y: (north(lat) - frame.y) * frame.k });
+export const outline: P[] = PARAGUAY_RING.map(([lon, lat]) => flat(lon, lat));
 export function inside(p: P): boolean {
   let on = false;
   for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
@@ -45,15 +36,19 @@ export const middle: P = (() => {
 /** ALAS S.A., en Luque: la misma ubicación que usa el sistema. */
 export const ALAS = { lat: -25.28328, lon: -57.52729 };
 export const hub: P = flat(ALAS.lon, ALAS.lat);
-/** Con los que abre: pocos y repartidos por el país. */
-export const ends: P[] = ([[-60.7, -21.4], [-56.3, -22.9], [-54.8, -24.9], [-55.9, -26.9], [-59.7, -23.3]] as const).map(([a, b]) => flat(a, b));
-/** Lugares del dibujo a los que puede ir un punto: adentro, lejos del borde y de ALAS. No son destinos reales. */
-export const spots: P[] = (() => {
-  const out: P[] = [], step = 0.075, edge = 0.038;
-  for (let row = 0, y = -0.46; y < 0.5; y += step * 0.87, row++) for (let x = -0.48 + (row % 2) * (step / 2); x < 0.5; x += step)
-    if (Math.hypot(x - hub.x, y - hub.y) > 0.19 && Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4).every((a) => inside({ x: x + Math.cos(a) * edge, y: y + Math.sin(a) * edge }))) out.push({ x, y });
-  return out;
-})();
+/** Ciudades con nombre. `side`: de qué lado va, para que no se pisen; `phone`: también en pantallas chicas. */
+interface Town { name: string; at: P; side: 'left' | 'right' | 'up' | 'down'; phone?: boolean }
+export const towns: Town[] = ([
+  ['Asunción', -57.63, -25.28, 'left', true], ['Ciudad del Este', -54.62, -25.52, 'left', true], ['Encarnación', -55.87, -27.34, 'left', true], ['Concepción', -57.44, -23.41, 'left', true],
+  ['Pedro Juan Caballero', -55.74, -22.55, 'left'], ['Filadelfia', -60.04, -22.35, 'down', true], ['Coronel Oviedo', -56.44, -25.45, 'up'], ['Pilar', -58.3, -26.86, 'right'], ['Salto del Guairá', -54.31, -24.06, 'left'], ['Villarrica', -56.45, -25.78, 'down'],
+] as const).map(([name, lon, lat, side, phone]) => ({ name, at: flat(lon, lat), side, phone: phone === true }));
+/** Ciudades a las que van los puntos. Las cinco primeras son con las que abre: repartidas por el país. */
+export const spots: P[] = ([
+  [-60.04, -22.35], [-55.74, -22.55], [-54.62, -25.52], [-55.87, -27.34], [-57.44, -23.41],
+  [-56.45, -25.78], [-57.87, -21.04], [-58.3, -26.86], [-56.51, -22.12], [-55.65, -24.12], [-55.94, -26.11], [-56.44, -25.45], [-57.15, -26.67], [-57.08, -24.09], [-58.8, -23.49], [-54.31, -24.06], [-54.68, -25.98],
+  [-60.6, -22.03], [-61.52, -21.35], [-58.17, -20.23], [-56.02, -25.47], [-56.84, -27.39], [-56.54, -22.97], [-57.95, -22.16], [-55.7, -25.37], [-57.03, -26.89], [-59.66, -23.03], [-55.09, -25.8], [-57.29, -22.25], [-55.64, -27.07],
+] as const).map(([lon, lat]) => flat(lon, lat));
+export const ends = spots.slice(0, 5);
 /** El próximo lugar: ninguno de los últimos, y separado de los que están a la vista. */
 export function nextSpot(busy: P[], recent: P[], random = Math.random): P {
   const angle = (p: P) => Math.atan2(p.y - hub.y, p.x - hub.x), apart = (a: P, b: P) => { const d = Math.abs(angle(a) - angle(b)); return Math.min(d, FULL - d); };
@@ -62,10 +57,16 @@ export function nextSpot(busy: P[], recent: P[], random = Math.random): P {
   return from[Math.floor(random() * from.length)]!;
 }
 
-/** El isotipo dentro de logo-alas.png. */
-const MARK = { x: 0, y: 6, w: 97, h: 78 };
-/** Franjas de color alrededor de ALAS, de afuera hacia adentro: cada una suma un poco de azul. */
-const BANDS = [0.74, 0.56, 0.4, 0.26, 0.14];
+/** Los colores del mapa del panel, de día. */
+const INK = { land: '#D6E0F4', border: '#0D5B83', road: '#FFFFFF', edge: '#A9B9DB', water: '#B9C9E9', text: '#34495E', halo: '#EDF1FA', arc: '#17729E' };
+/** Cada capa, una sola vez y en el plano de la pieza; después se agranda para la pantalla. */
+const layers = (() => {
+  if (typeof Path2D === 'undefined') return null;
+  const path = (lines: P[][], close = false) => { const p = new Path2D(); for (const l of lines) { l.forEach((q, i) => { if (i) p.lineTo(q.x, q.y); else p.moveTo(q.x, q.y); }); if (close) p.closePath(); } return p; };
+  const read = (all: number[][]) => all.map((l) => { let lon = 0, lat = 0; const out: P[] = []; for (let i = 0; i < l.length; i += 2) { lon += l[i]!; lat += l[i + 1]!; out.push(flat(lon / DETAIL_SCALE, lat / DETAIL_SCALE)); } return out; });
+  return { face: path([outline], true), main: path(read(DETAIL.main)), second: path(read(DETAIL.second)), states: path(read(DETAIL.states)), rivers: path(read(DETAIL.rivers)), water: path(read(DETAIL.water), true) };
+})();
+const around = outline.reduce((n, p, i) => n + (i ? Math.hypot(p.x - outline[i - 1]!.x, p.y - outline[i - 1]!.y) : 0), 0);
 /** `k`: hasta dónde llegó el punto; la línea lo sigue al ir y se recoge al volver. */
 interface Arc { to: P; k: number; spot: number; hit: number }
 type Curve = readonly [P, P, P, P];
@@ -75,15 +76,15 @@ export interface Scene { /** Mientras se comprueba el ingreso, las señales van 
 /** `place`: dónde queda el centro y qué tamaño tiene. */
 export function startParaguay(canvas: HTMLCanvasElement, place: (w: number, h: number) => { cx: number; cy: number; size: number }): Scene {
   let ctx = canvas.getContext('2d'), page = canvas;
-  if (!ctx) return { hurry: () => {}, dive: () => {}, leave: () => {}, stop: () => {} };
-  const still = reduced(), mark = new Image();
+  if (!ctx || !layers) return { hurry: () => {}, dive: () => {}, leave: () => {}, stop: () => {} };
+  const still = reduced(), art = layers; let pin: HTMLCanvasElement | null = null;
   const arcs: Arc[] = ends.map((to) => ({ to, k: still ? 1 : 0, spot: still ? 1 : 0, hit: 0 }));
-  const s = still ? { line: 1, fill: 1, pin: 1, zoom: 1, out: 1, beat: 0, dive: 0, cover: 0, extras: 1, tone: 0 } : { line: 0, fill: 0, pin: 0, zoom: 1, out: 1, beat: 0, dive: 0, cover: 0, extras: 1, tone: 0 };
+  const s = still ? { line: 1, fill: 1, roads: 1, pin: 1, zoom: 1, out: 1, beat: 0, dive: 0, cover: 0, extras: 1, tone: 0 } : { line: 0, fill: 0, roads: 0, pin: 0, zoom: 1, out: 1, beat: 0, dive: 0, cover: 0, extras: 1, tone: 0 };
   // El mapa se dibuja aparte y se vuelve a usar mientras no cambie: quieto casi no cuesta.
   const sheet = document.createElement('canvas'), sc = sheet.getContext('2d')!;
   let W = 0, H = 0, dpr = 1, box = { cx: 0, cy: 0, size: 1 }, drawn = '';
-  /** Radio de la ficha de ALAS. */
-  const chip = () => Math.max(15, 0.03 * box.size);
+  /** Ancho del marcador de ALAS: al acercarse llega al que tiene en el mapa. */
+  const pinWidth = () => { const w = Math.max(30, Math.min(42, 0.056 * box.size)); return w + (45 - w) * s.dive; };
   /** A dónde va ALAS al acercarse: el centro, y después donde lo muestra el mapa real. */
   const goal = { x: 0, y: 0 };
   let after = '#DCE3F4';
@@ -95,29 +96,41 @@ export function startParaguay(canvas: HTMLCanvasElement, place: (w: number, h: n
   };
 
   function map() {
-    const key = [s.line, s.fill, s.dive, goal.x, goal.y].map((n) => n.toFixed(3)).join();
+    const key = [s.line, s.fill, s.roads, s.dive, s.dive && s.extras, goal.x, goal.y].map((n) => n.toFixed(3)).join();
     if (key === drawn) return;
     drawn = key;
-    const c = sc, face = new Path2D(); let length = 0;
-    outline.map(at).forEach((q, i, all) => { if (i) { face.lineTo(q.x, q.y); length += Math.hypot(q.x - all[i - 1]!.x, q.y - all[i - 1]!.y); } else face.moveTo(q.x, q.y); }); face.closePath();
-    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H); c.lineJoin = 'round'; c.setLineDash([]);
-    const a = at({ x: -0.4, y: -0.5 }), b = at({ x: 0.4, y: 0.5 }), h = at(hub), size = b.y - a.y;
-    // Un borde ancho y muy suave lo despega del fondo.
-    c.globalAlpha = s.fill * 0.35; c.strokeStyle = '#fff'; c.lineWidth = Math.min(14, size * 0.016); c.stroke(face);
-    const base = c.createLinearGradient(a.x, a.y, b.x, b.y); base.addColorStop(0, '#CFDBF4'); base.addColorStop(1, '#B4C8EA');
-    c.globalAlpha = s.fill; c.fillStyle = base; c.fill(face);
-    // Las franjas se abren desde Luque.
-    c.save(); c.clip(face); c.fillStyle = '#17729E';
-    BANDS.forEach((r, i) => { c.globalAlpha = s.fill * (0.065 + i * 0.02); c.beginPath(); c.arc(h.x, h.y, r * size * (0.55 + 0.45 * s.fill), 0, FULL); c.fill(); });
+    const c = sc, k = box.size * Math.exp(s.dive * 3.4), o = at({ x: 0, y: 0 }), h = at(hub), m = new DOMMatrix([k, 0, 0, k, o.x, o.y]), small = W < 768;
+    const put = (p: Path2D) => { const out = new Path2D(); out.addPath(p, m); return out; }, face = put(art.face);
+    const line = (p: Path2D, color: string, width: number, alpha: number) => { c.globalAlpha = alpha; c.strokeStyle = color; c.lineWidth = width; c.stroke(p); };
+    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H); c.lineJoin = c.lineCap = 'round'; c.setLineDash([]);
+    line(face, '#fff', small ? 5 : 8, s.fill * 0.4);
+    c.globalAlpha = s.fill; c.fillStyle = INK.land; c.fill(face);
+    c.save(); c.clip(face);
+    c.globalAlpha = s.fill; c.fillStyle = INK.water; c.fill(put(art.water)); line(put(art.rivers), INK.water, small ? 0.8 : 1.2, s.fill); line(put(art.states), INK.border, 0.8, s.fill * 0.17);
+    // Las rutas se abren desde Luque.
+    if (s.roads > 0) {
+      if (s.roads < 1) { c.beginPath(); c.arc(h.x, h.y, s.roads * k * 0.95, 0, FULL); c.clip(); }
+      const main = put(art.main), second = put(art.second), w = small ? 0.65 : 1;
+      line(second, INK.edge, 1.7 * w, 0.55); line(second, INK.road, 0.9 * w, 0.9); line(main, INK.edge, 3.2 * w, 1); line(main, INK.road, 1.9 * w, 1);
+    }
     c.restore();
-    c.globalAlpha = 1; c.strokeStyle = '#fff'; c.lineWidth = 1.5; if (s.line < 1) c.setLineDash([length * s.line, length]); if (s.line > 0) c.stroke(face);
+    if (s.line < 1) c.setLineDash([around * k * s.line, around * k]); if (s.line > 0) line(face, INK.border, small ? 1 : 1.3, 0.6); c.setLineDash([]);
+    const seen = s.roads * s.extras;
+    if (seen <= 0) return;
+    c.font = `600 ${small ? 9.5 : 11.5}px "Inter Variable", system-ui, sans-serif`; c.textBaseline = 'middle';
+    for (const t of towns) {
+      if (small && !t.phone) continue;
+      const q = at(t.at), r = small ? 1.9 : 2.6, gap = r + (small ? 4 : 6), up = t.side === 'up' ? -gap - 4 : t.side === 'down' ? gap + 5 : 0, x = q.x + (t.side === 'left' ? -gap : t.side === 'right' ? gap : 0);
+      c.globalAlpha = seen; c.beginPath(); c.arc(q.x, q.y, r, 0, FULL); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = INK.text; c.lineWidth = small ? 1 : 1.3; c.stroke();
+      c.textAlign = t.side === 'left' ? 'right' : t.side === 'right' ? 'left' : 'center'; c.strokeStyle = INK.halo; c.lineWidth = 3; c.strokeText(t.name, x, q.y + up); c.fillStyle = INK.text; c.fillText(t.name, x, q.y + up);
+    }
   }
 
   function draw() {
     const c = ctx!;
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, page.width, page.height);
     if (s.out <= 0 || !W) return;
-    if (s.cover > 0) { c.globalAlpha = s.cover; c.fillStyle = '#DEE5F5'; c.fillRect(0, 0, page.width, page.height); }
+    if (s.cover > 0) { c.globalAlpha = s.cover; c.fillStyle = '#E3E9F6'; c.fillRect(0, 0, page.width, page.height); }
     map();
     const home = at(hub), z = s.zoom, px = 0.6 + (box.size / 700) * 0.4, alpha = (a: number) => { c.globalAlpha = Math.max(0, Math.min(1, a)) * s.out; }, faint = (a: number) => alpha(a * s.extras);
     c.setTransform(dpr * z, 0, 0, dpr * z, dpr * home.x * (1 - z), dpr * home.y * (1 - z)); alpha(1); c.drawImage(sheet, 0, 0, W, H);
@@ -130,20 +143,17 @@ export function startParaguay(canvas: HTMLCanvasElement, place: (w: number, h: n
       if (a.k <= 0 || s.extras <= 0) continue;
       const bend = a.to.x < hub.x ? 0.2 : -0.2, end = at(a.to), dx = end.x - home.x, dy = end.y - home.y, nx = -dy * bend, ny = dx * bend;
       const curve: Curve = [home, { x: home.x + dx * 0.33 + nx, y: home.y + dy * 0.33 + ny }, { x: home.x + dx * 0.67 + nx, y: home.y + dy * 0.67 + ny }, end];
-      c.strokeStyle = '#fff'; faint(0.78); c.lineWidth = 1.2; trace(curve, 0, a.k);
+      c.strokeStyle = INK.arc; faint(0.7); c.lineWidth = 1.3; trace(curve, 0, a.k);
       const q = on(curve, a.k), r = (2.6 + a.spot * 1.6) * px;
-      if (a.hit > 0) { c.fillStyle = '#fff'; faint(a.hit * 0.4); c.beginPath(); c.arc(end.x, end.y, (4 + (1 - a.hit) * 12) * px, 0, FULL); c.fill(); }
-      // En camino es un punto azul; al llegar se abre en blanco y marca el lugar.
-      faint(1); c.fillStyle = '#fff'; c.beginPath(); c.arc(q.x, q.y, r + 0.8 * px, 0, FULL); c.fill(); c.fillStyle = '#0B4A6B'; c.beginPath(); c.arc(q.x, q.y, (2.6 - a.spot * 0.4) * px, 0, FULL); c.fill();
+      if (a.hit > 0) { c.fillStyle = INK.arc; faint(a.hit * 0.28); c.beginPath(); c.arc(end.x, end.y, (4 + (1 - a.hit) * 12) * px, 0, FULL); c.fill(); }
+      faint(1); c.fillStyle = '#fff'; c.beginPath(); c.arc(q.x, q.y, r + 0.8 * px, 0, FULL); c.fill(); c.fillStyle = '#0B4A6B'; c.beginPath(); c.arc(q.x, q.y, (2.6 + a.spot * 0.5) * px, 0, FULL); c.fill();
     }
 
-    // ALAS: una ficha blanca y plana, con el isotipo en sus colores. El centro marca Luque.
-    if (s.pin > 0.01) {
-      const r = chip() * (0.7 + 0.3 * s.pin) * (1 + s.dive * 0.2);
-      c.strokeStyle = '#fff'; c.lineWidth = 1.4;
-      if (s.beat > 0) { alpha(s.beat * 0.7); c.beginPath(); c.arc(home.x, home.y, r * (1 + (1 - s.beat) * 0.7), 0, FULL); c.stroke(); }
-      alpha(s.pin); c.fillStyle = '#fff'; c.beginPath(); c.arc(home.x, home.y, r, 0, FULL); c.fill();
-      if (mark.complete && mark.naturalWidth) { const w = r * 0.98, h = (w * MARK.h) / MARK.w; alpha(s.pin); c.imageSmoothingQuality = 'high'; c.drawImage(mark, MARK.x, MARK.y, MARK.w, MARK.h, home.x - w / 2, home.y - h * 0.56, w, h); }
+    // ALAS: el mismo marcador que en el mapa, con la punta en Luque.
+    if (s.pin > 0.01 && pin) {
+      const w = pinWidth() * (0.6 + 0.4 * s.pin), h = (w * PIN.height) / PIN.width;
+      if (s.beat > 0) { alpha(s.beat * 0.55); c.strokeStyle = INK.arc; c.lineWidth = 1.4; c.beginPath(); c.ellipse(home.x, home.y, w * (0.14 + (1 - s.beat) * 0.55), w * (0.07 + (1 - s.beat) * 0.28), 0, 0, FULL); c.stroke(); }
+      alpha(s.pin); c.imageSmoothingQuality = 'high'; c.drawImage(pin, home.x - w / 2, home.y - (h * PIN.tip) / PIN.height - (1 - s.pin) * 14, w, h);
     }
   }
 
@@ -153,9 +163,11 @@ export function startParaguay(canvas: HTMLCanvasElement, place: (w: number, h: n
     W = r.width; H = r.height; dpr = Math.min(window.devicePixelRatio || 1, 2); canvas.width = sheet.width = Math.round(W * dpr); canvas.height = sheet.height = Math.round(H * dpr); drawn = ''; box = place(W, H); draw();
   };
   const watch = new ResizeObserver(resize); watch.observe(canvas);
-  mark.onload = () => { if (still) draw(); };
-  mark.src = '/logo-alas.png';
-  if (still) return { hurry: () => {}, dive: () => {}, leave: () => {}, stop: () => { watch.disconnect(); mark.onload = null; } };
+  let gone = false; const again = () => { drawn = ''; if (still && !gone) draw(); };
+  drawPin(false).then((p) => { pin = p; again(); }, () => undefined);
+  // Los nombres se dibujan de nuevo cuando llega la letra.
+  void document.fonts?.ready.then(again);
+  if (still) return { hurry: () => {}, dive: () => {}, leave: () => {}, stop: () => { gone = true; watch.disconnect(); } };
 
   gsap.ticker.add(draw);
   // Cada punto sale de ALAS, marca un lugar, vuelve y sale hacia otro.
@@ -171,7 +183,7 @@ export function startParaguay(canvas: HTMLCanvasElement, place: (w: number, h: n
   [2, 0, 3, 1, 4].forEach((i, n) => travel(i, 1.9 + n * 0.75, true));
   const intro = gsap.timeline()
     .to(s, { line: 1, duration: 1.7, ease: 'power2.inOut' }, 0.1).to(s, { fill: 1, duration: 1.8, ease: 'power1.inOut' }, 0.6)
-    .to(s, { pin: 1, duration: 0.8, ease: 'power3.out' }, 1.2);
+    .to(s, { roads: 1, duration: 1.9, ease: 'power1.inOut' }, 1.1).to(s, { pin: 1, duration: 0.7, ease: 'back.out(1.7)' }, 1);
   let handed = false;
   return {
     dive: (dark) => {
@@ -180,7 +192,7 @@ export function startParaguay(canvas: HTMLCanvasElement, place: (w: number, h: n
       if (!next) return;
       top.width = canvas.width; top.height = canvas.height; top.setAttribute('aria-hidden', 'true'); top.className = 'velo'; next.drawImage(canvas, 0, 0); document.body.append(top); canvas.style.visibility = 'hidden';
       handed = true; watch.disconnect(); intro.kill(); trips.forEach((t) => t.kill()); gsap.killTweensOf([s, ...arcs]);
-      page = top; ctx = next; Object.assign(s, { line: 1, fill: 1, pin: 1, beat: 0 }); goal.x = W / 2; goal.y = H / 2;
+      page = top; ctx = next; Object.assign(s, { line: 1, fill: 1, roads: 1, pin: 1, beat: 0 }); goal.x = W / 2; goal.y = H / 2;
       gsap.to(s, { extras: 0, duration: 0.25 }); gsap.to(s, { cover: 1, duration: 0.45, ease: 'power1.in' });
       gsap.to(s, { dive: 1, duration: 1.05, ease: 'power2.inOut' }); after = dark ? '#0F1D32' : '#DCE3F4'; gsap.to(s, { tone: dark ? 1 : 0.85, duration: 0.6, delay: 0.45 });
       const breathe = gsap.fromTo(s, { beat: 1 }, { beat: 0, duration: 1.3, ease: 'power2.out', repeat: -1, delay: 0.95, immediateRender: false });
@@ -193,6 +205,6 @@ export function startParaguay(canvas: HTMLCanvasElement, place: (w: number, h: n
     },
     hurry: (go) => { pace = go ? 2.2 : 1; gsap.to(trips, { timeScale: pace, duration: 0.4 }); },
     leave: () => { intro.kill(); gsap.to(s, { zoom: 1.12, duration: 0.5, ease: 'power2.in' }); gsap.to(s, { out: 0, duration: 0.3, delay: 0.18, ease: 'power1.in' }); },
-    stop: () => { if (handed) return; watch.disconnect(); gsap.ticker.remove(draw); mark.onload = null; intro.kill(); gsap.killTweensOf(trips); trips.forEach((t) => t.kill()); gsap.killTweensOf([s, ...arcs]); },
+    stop: () => { if (handed) return; watch.disconnect(); gsap.ticker.remove(draw); intro.kill(); gsap.killTweensOf(trips); trips.forEach((t) => t.kill()); gsap.killTweensOf([s, ...arcs]); },
   };
 }

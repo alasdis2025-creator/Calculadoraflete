@@ -45,3 +45,9 @@ describe('cliente de la API', () => {
     await api.get('/x'); expect(api.now() - Date.now()).toBeGreaterThan(3_590_000);
   });
 });
+
+it('un 404 sin explicación es que no hay servidor; con explicación, se muestra la suya', async () => {
+  const { NO_NETWORK, toApiError } = await import('../src/lib/api.ts');
+  expect((await toApiError(new Response('The page could not be found', { status: 404 }))).message).toBe(NO_NETWORK);
+  expect((await toApiError(new Response(JSON.stringify({ error: { code: 'NO_ENCONTRADO', message: 'No existe.' } }), { status: 404 }))).message).toBe('No existe.');
+});

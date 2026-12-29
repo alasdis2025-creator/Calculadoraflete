@@ -108,6 +108,7 @@ export function Login() {
   return (
     <main ref={root} className="ingreso relative h-dvh overflow-x-hidden overflow-y-auto">
       <canvas ref={canvas} aria-hidden className="pointer-events-none fixed inset-0 h-full w-full" />
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="fixed bottom-2 right-3 z-10 text-[10px] text-ink-500 hover:text-brand-700 max-md:bottom-[calc(6px+env(safe-area-inset-bottom))]">© OpenStreetMap</a>
       <div className="relative flex min-h-full items-center px-[clamp(32px,8vw,140px)] py-8 md:portrait:items-end md:portrait:justify-center md:portrait:pb-[9vh] max-md:items-end max-md:justify-center max-md:px-7 max-md:pb-[calc(36px+env(safe-area-inset-bottom))] max-md:pt-48">
         <div ref={card} className="ingreso-cara w-full max-w-[340px] max-md:max-w-[420px]">
           <div data-a className="mb-9 flex h-11 items-center gap-4 max-md:mb-7 max-md:gap-3.5">

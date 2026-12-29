@@ -22,6 +22,8 @@ export const errorText = (e: unknown): string => (e instanceof ApiError ? e.mess
 
 export async function toApiError(res: Response): Promise<ApiError> {
   const body = await res.json().catch(() => null) as { error?: { code?: unknown; message?: unknown } } | null;
+  // El servidor siempre explica sus errores. Un 404 mudo es de la página: no hay servidor detrás.
+  if (res.status === 404 && !body?.error) return new ApiError(404, 'SIN_SERVIDOR', NO_NETWORK);
   const code = typeof body?.error?.code === 'string' ? body.error.code : `HTTP_${res.status}`;
   // En un 5xx el detalle es interno: se muestra siempre el texto propio.
   const own = BY_STATUS[res.status] ?? (res.status >= 500 ? 'El servidor tuvo un problema.' : 'No se pudo completar.');
