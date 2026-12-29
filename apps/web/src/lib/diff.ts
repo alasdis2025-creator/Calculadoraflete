@@ -8,14 +8,14 @@ const LABEL: Record<string, string> = {
   providerId: 'Proveedor', providerName: 'Proveedor', driverId: 'Conductor', driverName: 'Conductor', truckId: 'Camión', routeId: 'Ruta', routeName: 'Ruta', userId: 'Usuario de la app', tariffId: 'Tarifa', originPlaceId: 'Origen', destinationPlaceId: 'Destino',
   vehicleType: 'Tipo de vehículo', size: 'Tamaño', pricePerKm: 'Precio por km', fixedMinor: 'Precio por viaje', validFrom: 'Vigente desde', validTo: 'Vigente hasta', from: 'Desde', to: 'Hasta', paidOn: 'Fecha de pago', method: 'Forma de pago', reference: 'Comprobante', resolution: 'Resolución', phone: 'Teléfono', email: 'Correo',
   notes: 'Notas', nota: 'Nota', formato: 'Formato', scheduledFor: 'Salida prevista', startedAt: 'Salida', finishedAt: 'Llegada', odometerStartKm: 'Odómetro inicial', odometerEndKm: 'Odómetro final', radiusM: 'Radio', name: 'Nombre', kind: 'Tipo', address: 'Dirección',
-  lat: 'Latitud', lon: 'Longitud', trips: 'Viajes', skipped: 'Viajes excluidos', plannedM: 'Km previstos', plannedSource: 'Fuente km previstos', imei: 'IMEI', simIccid: 'Número del chip',
+  lat: 'Latitud', lon: 'Longitud', trips: 'Viajes', skipped: 'Viajes excluidos', plannedM: 'Km previstos', plannedSource: 'Fuente km previstos', imei: 'IMEI', simIccid: 'Número del chip', versionName: 'Versión', versionCode: 'Número de versión',
 };
 export const fieldLabel = (k: string) => LABEL[k] ?? k.replace(/([A-Z])/g, ' $1').toLowerCase().replace(/^./, (c) => c.toUpperCase());
 
 const ACTION: Record<string, string> = {
   CREAR_LIQUIDACION: 'Creó el pago', APROBAR_LIQUIDACION: 'Aprobó el pago', ANULAR_LIQUIDACION: 'Anuló el pago', REGISTRAR_PAGO: 'Registró el pago', EXPORTAR: 'Descargó el pago', INICIAR_VIAJE: 'Inició el viaje', FINALIZAR_VIAJE: 'Terminó el viaje',
   PROGRAMAR_VIAJE: 'Programó un viaje', AJUSTAR_KM: 'Cambió los km', APROBAR_VIAJE: 'Aprobó el viaje', ANULAR_VIAJE: 'Anuló el viaje', AGREGAR_ADICIONAL: 'Agregó un adicional', OBSERVACION: 'Anotó una observación', CREAR: 'Agregó', EDITAR: 'Editó', ASIGNAR: 'Asignó',
-  CERRAR_TARIFA: 'Cerró la tarifa', CERRAR_VIAJE: 'Cerró el viaje', CIERRE_TARDIO_DEL_TELEFONO: 'El teléfono envió su cierre', CIERRE_TARDIO_NO_APLICADO: 'El teléfono envió su cierre tarde', EDITAR_Y_CAMBIAR_CLAVE: 'Editó y cambió la contraseña', CAMBIAR_AJUSTES: 'Cambió los parámetros', RESOLVER_ALERTA: 'Resolvió la alerta', ACEPTAR_PRIVACIDAD: 'Aceptó el aviso de privacidad', VER_COMO: 'Abrió la vista móvil de',
+  CERRAR_TARIFA: 'Cerró la tarifa', CERRAR_VIAJE: 'Cerró el viaje', CIERRE_TARDIO_DEL_TELEFONO: 'El teléfono envió su cierre', CIERRE_TARDIO_NO_APLICADO: 'El teléfono envió su cierre tarde', EDITAR_Y_CAMBIAR_CLAVE: 'Editó y cambió la contraseña', CAMBIAR_AJUSTES: 'Cambió los parámetros', RESOLVER_ALERTA: 'Resolvió la alerta', ACEPTAR_PRIVACIDAD: 'Aceptó el aviso de privacidad', VER_COMO: 'Abrió la vista móvil de', PUBLICAR_APP: 'Publicó la app', RETIRAR_APP: 'Retiró la app', REPONER_APP: 'Repuso la app',
 };
 export const actionLabel = (a: string) => ACTION[a] ?? readable(a);
 

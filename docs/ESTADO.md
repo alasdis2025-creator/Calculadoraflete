@@ -20,6 +20,7 @@ Al 28/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado
 | Lugares en 3D sobre el mapa | Hecho | Combustible, talleres, salud, policía y comida; revisado de día y de noche |
 | Modo noche automático | Hecho | Salida y puesta del sol en Asunción, con tests |
 | App del conductor (`apps/mobile`) | Código completo | Typecheck y tests en PC. **Sin compilar el APK y sin probar en teléfono** |
+| Publicar y actualizar la app Android | Hecho en el panel y el servidor | Tests con APK armados a mano y navegador: subir, descargar, enviar, retirar. **Sin un APK real todavía**: el aviso "Actualizar" de la app no se probó en un teléfono |
 | Ajuste a rutas (`packages/routing`) | Hecho | Tests con respuestas simuladas. **Sin motor real instalado** |
 | Rastreadores con SIM (Traccar) | Entrada de datos hecha | **Sin equipo ni servidor Traccar real** |
 
@@ -38,6 +39,8 @@ Errores posibles del GPS en simulación: ±0,2 % en ruta y hasta −3 % en ciuda
 - **Reinicio del teléfono:** la app no retoma sola. Avisa al conductor y sigue cuando la abre. El tramo queda como hueco y el viaje va a revisión.
 - **Teléfono perdido o roto en viaje:** la oficina lo cierra con "Cerrar viaje" (hora, odómetro si lo tiene y motivo). Queda para revisar. Si después el teléfono vuelve a comunicarse, su cierre reemplaza al de la oficina, salvo que ya se hayan ajustado los km o aprobado el viaje. Lo que no se había enviado se pierde solo si el equipo no vuelve.
 - **Conductor dado de baja con datos sin enviar:** no puede sincronizar hasta que se lo reactive.
+- **Actualizar la app Android:** el teléfono avisa y la persona confirma la instalación. Fuera de Google Play o de un administrador de equipos, Android no deja instalar sola.
+- **Archivos APK:** quedan en el disco del servidor (`APP_DIR`, por defecto `.data/app`), fuera de la base: van aparte en la copia de seguridad.
 - **Aviso de privacidad:** la app exige aceptarlo, pero el servidor no lo controla.
 - **Huawei sin servicios de Google:** no se espera que registre en segundo plano.
 - **Satelital:** el sistema acepta esos datos, pero no hay proveedor contratado.

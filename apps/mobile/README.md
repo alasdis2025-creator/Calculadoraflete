@@ -69,6 +69,16 @@ npx expo run:android --variant release
 
 `prebuild` genera la carpeta `android/`. Cualquier cambio en `app.json` o en los plugins obliga a repetirlo. Un `release` local queda firmado con la clave de depuración: sirve para probar, no para repartir.
 
+### Publicar una versión
+
+1. En `app.json`, subí `version` (la que se ve) y sumá uno a `android.versionCode`.
+2. Compilá con la **misma clave de firma** de siempre.
+3. En el panel: Ajustes → App → Subir versión.
+
+El servidor comprueba que sea esta app, que esté firmada con la misma clave que la anterior y que el número sea mayor. El enlace para instalar no cambia: `https://el-servidor/app`.
+
+Los teléfonos preguntan una vez por hora con la app abierta y muestran "Actualizar" en el inicio, nunca con un viaje en curso. Android pide confirmar cada instalación: fuera de Google Play o de un administrador de equipos no se puede instalar sola.
+
 ### iOS
 
 La configuración está puesta (modo `location` en segundo plano y textos de permiso), pero requiere cuenta de Apple Developer y no hay perfil de distribución armado.

@@ -12,6 +12,7 @@ import type { Me } from './auth.ts';
 import { audit, DEFAULT_SETTINGS, loadSettings } from './context.ts';
 import type { Ctx } from './context.ts';
 import { accountRoutes } from './account.ts';
+import { releaseRoutes } from './releases.ts';
 import { crudRoutes, currency, date, page } from './crud.ts';
 import { toApi } from './db.ts';
 import type { Db } from './db.ts';
@@ -35,7 +36,7 @@ declare module 'fastify' {
   interface FastifyRequest { me: Me }
   interface FastifyContextConfig { roles?: string[]; public?: boolean }
 }
-export interface AppOptions { db: Db; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; }
+export interface AppOptions { db: Db; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Dónde se guardan los APK. */ appDir?: string; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; }
 
 export async function buildApp(o: AppOptions) {
   // Un recorrido de 500 puntos pesa ~200 KB. Detrás de un proxy, la IP real llega por X-Forwarded-For solo desde la propia máquina.
@@ -186,6 +187,7 @@ export async function buildApp(o: AppOptions) {
     r.post('/trips/:id/extras', roles(AF), async (rq) => T.withoutLocations(await T.addExtra(ctx, rq.me, id(rq.params), z.object({ kind: z.enum(['VIATICO', 'PEAJE', 'AJUSTE']), amountMinor: z.string().regex(/^-?\d{1,15}$/), currency, reason: z.string().trim().min(5).max(500) }).parse(rq.body))));
     crudRoutes(r as any, ctx);
     accountRoutes(r, ctx);
+    releaseRoutes(r, ctx, o.appDir);
 
     // ── Pagos (settlements)
     const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);

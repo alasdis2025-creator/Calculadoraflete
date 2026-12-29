@@ -1,12 +1,13 @@
 import { useEffect } from 'react';
 import { fmtAgo, fmtDateTime, fmtKm, NO_DATA } from '../../domain/format.ts';
+import { availableUpdate, openUpdate } from '../../platform/update.ts';
 import { Button, Card, confirm, Notice, Page, Row, Stat, Stats, T, useAction, useApp, useNow } from '../kit.tsx';
 
 export function Home() {
   const { rt, go, refresh } = useApp(), now = useNow(2000);
   const [busy, run] = useAction();
   const boot = rt.bootstrap(), trip = rt.store.activeTrip(), foreign = rt.foreignTrip(), rejected = rt.store.rejected(1).length;
-  const mine = rt.session?.user.driverId ?? '', pending = rt.store.pendingCount(mine), others = rt.store.pendingCount() - pending;
+  const mine = rt.session?.user.driverId ?? '', pending = rt.store.pendingCount(mine), others = rt.store.pendingCount() - pending, update = availableUpdate();
   useEffect(() => { rt.refreshBootstrap().then(refresh, () => {}); }, [rt, refresh]);
 
   return (
@@ -26,6 +27,14 @@ export function Home() {
           <Button label="Continuar acá" busy={busy} onPress={() => run(async () => {
             if (await confirm('¿Continuar acá?', 'Solo si el otro teléfono ya no registra.', 'Continuar')) { rt.adopt(foreign); go({ name: 'viaje' }); }
           })} />
+        </Card>
+      ) : null}
+      {/* Instalar cierra la app: en viaje no se ofrece. */}
+      {update && !trip && !foreign ? (
+        <Card>
+          <Row label="Versión nueva" value={update.versionName} tone="ok" />
+          {update.notes ? <T soft>{update.notes}</T> : null}
+          <Button label="Actualizar" busy={busy} onPress={() => run(async () => { await openUpdate(); })} />
         </Card>
       ) : null}
       {rejected ? <Card onPress={() => go({ name: 'problemas' })}><Row label="Envíos" value="Rechazados" tone="bad" /></Card> : null}

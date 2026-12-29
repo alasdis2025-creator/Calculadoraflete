@@ -7,10 +7,10 @@ import type { AuditRow } from './types.ts';
 
 export type Names = Record<string, string>;
 export const ENTITY: Record<string, string> = {
-  trips: 'Viaje', stops: 'Parada', settlements: 'Pago', alerts: 'Alerta', settings: 'Parámetros', users: 'Usuario', providers: 'Proveedor', trucks: 'Camión', drivers: 'Conductor', places: 'Lugar', routes: 'Ruta', tariffs: 'Tarifa', devices: 'Rastreador',
+  trips: 'Viaje', stops: 'Parada', settlements: 'Pago', alerts: 'Alerta', settings: 'Parámetros', users: 'Usuario', providers: 'Proveedor', trucks: 'Camión', drivers: 'Conductor', places: 'Lugar', routes: 'Ruta', tariffs: 'Tarifa', devices: 'Rastreador', app_releases: 'App',
 };
 const PARAMS: Record<string, string> = { tracking: 'Seguimiento GPS', validation: 'Validación de km', alerts: 'Alertas', map: 'Mapa', retention: 'Conservación' };
-const NAMES = ['code', 'plate', 'legalName', 'fullName', 'name', 'username', 'imei'];
+const NAMES = ['code', 'plate', 'legalName', 'fullName', 'name', 'username', 'imei', 'versionName'];
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const text = (v: unknown, k: string) => { const x = v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : null; return typeof x === 'string' && x ? x : null; };
 
@@ -42,12 +42,12 @@ export function summary(r: AuditRow, list: Changed[]): string {
 }
 export type Mood = 'add' | 'edit' | 'ok' | 'bad' | 'file' | 'go' | 'key';
 export function mood(action: string): Mood {
-  if (/ANULAR|CERRAR_TARIFA|NO_APLICADO/.test(action)) return 'bad';
+  if (/ANULAR|RETIRAR|CERRAR_TARIFA|NO_APLICADO/.test(action)) return 'bad';
   if (/CLAVE|PRIVACIDAD/.test(action)) return 'key';
   if (action === 'EXPORTAR') return 'file';
   if (/INICIAR|FINALIZAR|CERRAR_VIAJE|CIERRE/.test(action)) return 'go';
   if (/APROBAR|RESOLVER|REGISTRAR_PAGO/.test(action)) return 'ok';
-  return /CREAR|PROGRAMAR|AGREGAR/.test(action) ? 'add' : 'edit';
+  return /CREAR|PUBLICAR|REPONER|PROGRAMAR|AGREGAR/.test(action) ? 'add' : 'edit';
 }
 
 /** "Chrome · Windows" a partir de lo que declara el navegador. */

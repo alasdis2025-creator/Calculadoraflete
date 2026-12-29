@@ -6,9 +6,11 @@ import { can, homeFor, type Action } from './lib/perms.ts';
 import { previewing } from './lib/preview.ts';
 import { MeProvider, logout, useMe, useSession } from './lib/session.tsx';
 import type { Me } from './lib/types.ts';
+import { DOWNLOAD, INSTALL_PATH } from './lib/release.ts';
+import { Install } from './screens/Install.tsx';
 import { Login } from './screens/Login.tsx';
 import { Shell } from './shell/Shell.tsx';
-import { Button, Empty, Loading } from './ui/kit.tsx';
+import { Button, buttonClass, Empty, Loading } from './ui/kit.tsx';
 import { Tips } from './ui/Tips.tsx';
 import { Toasts } from './ui/toast.tsx';
 
@@ -67,7 +69,7 @@ function Screens() {
   const me = useMe(), { pathname } = useLocation();
   useEffect(() => { document.querySelector('main')?.scrollTo(0, 0); }, [pathname]);
   if (homeFor(me.role) === '/sin-acceso') return (
-    <main className="grid h-dvh place-items-center p-4"><div className="card max-w-md"><Empty title="Usá la app del teléfono"><div><Button onClick={() => { void logout(); }}>Cerrar sesión</Button></div></Empty></div></main>
+    <main className="grid h-dvh place-items-center p-4"><div className="card max-w-md"><Empty title="Usá la app del teléfono"><div className="flex gap-2"><a href={DOWNLOAD} download className={buttonClass('primary')}>Descargar</a><Button onClick={() => { void logout(); }}>Cerrar sesión</Button></div></Empty></div></main>
   );
   return (
     <Shell>
@@ -94,6 +96,9 @@ function Screens() {
 }
 
 export function App() {
+  return location.pathname === INSTALL_PATH ? <Install /> : <Panel />;
+}
+function Panel() {
   const session = useSession();
   if (!session) return previewing ? null : <Login />;
   return (

@@ -7,6 +7,7 @@ import { getRuntime } from '../platform/runtime.ts';
 import type { Runtime } from '../platform/runtime.ts';
 import { switchToNewDatabase } from '../platform/secure.ts';
 import { ensureTracking, setupNotifications } from '../platform/tracking.ts';
+import { checkUpdate } from '../platform/update.ts';
 import { identifyMapRequests } from '../platform/offlineMap.ts';
 import app from '../../app.json';
 import { Button, confirm, Ctx, messageOf, Notice, Page, T, useAction } from './kit.tsx';
@@ -50,6 +51,7 @@ function Main({ rt }: { rt: Runtime }) {
       if (AppState.currentState !== 'active') return;
       try { await rt.refreshPhone(); await ensureTracking(rt); } catch (e) { console.warn('seguimiento', e); }
       await rt.sync({ force: first });
+      await checkUpdate().catch(() => {});
       bump((n) => n + 1);
     };
     void round(true);

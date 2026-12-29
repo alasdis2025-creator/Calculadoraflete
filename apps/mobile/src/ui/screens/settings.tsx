@@ -7,6 +7,7 @@ import { ZONES } from '../../domain/zones.ts';
 import { deleteZone, downloadedZones, downloadZone } from '../../platform/offlineMap.ts';
 import type { ZoneState } from '../../platform/offlineMap.ts';
 import { isPrecise } from '../../platform/phone.ts';
+import { INSTALLED } from '../../platform/update.ts';
 import { Button, Card, confirm, messageOf, Notice, Page, Row, T, useAction, useApp } from '../kit.tsx';
 
 interface Checks { fg: boolean; precise: boolean; bg: boolean; notif: boolean; saver: boolean | null }
@@ -36,6 +37,7 @@ export function Settings() {
       <Button kind="plain" label="Descargar mapas" onPress={() => go({ name: 'mapas' })} />
       <Button kind="plain" label="Ver rechazados" onPress={() => go({ name: 'problemas' })} />
       <Card>
+        <Row label="Versión" value={INSTALLED.name} />
         <Row label="Equipo" value={rt.engine.deviceId().slice(0, 8)} />
         <Button kind="plain" label="Cerrar sesión" busy={busy} onPress={() => run(async () => {
           const n = rt.store.pendingCount();
