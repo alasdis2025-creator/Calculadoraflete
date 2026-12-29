@@ -13,6 +13,8 @@ import { audit, DEFAULT_SETTINGS, loadSettings } from './context.ts';
 import type { Ctx } from './context.ts';
 import { accountRoutes } from './account.ts';
 import { releaseRoutes } from './releases.ts';
+import { maintenanceRoutes } from './maintenance.ts';
+import type { Progress } from './demo.ts';
 import { crudRoutes, currency, date, page } from './crud.ts';
 import { toApi } from './db.ts';
 import type { Db } from './db.ts';
@@ -36,7 +38,7 @@ declare module 'fastify' {
   interface FastifyRequest { me: Me }
   interface FastifyContextConfig { roles?: string[]; public?: boolean }
 }
-export interface AppOptions { db: Db; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Dónde se guardan los APK. */ appDir?: string; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; }
+export interface AppOptions { db: Db; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Dónde se guardan los APK. */ appDir?: string; /** Cargar la demostración y borrar datos desde Ajustes. */ demoTools?: boolean; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; }
 
 export async function buildApp(o: AppOptions) {
   // Un recorrido de 500 puntos pesa ~200 KB. Detrás de un proxy, la IP real llega por X-Forwarded-For solo desde la propia máquina.
@@ -76,6 +78,7 @@ export async function buildApp(o: AppOptions) {
   app.setNotFoundHandler((_rq, rp) => rp.code(404).send({ error: { code: 'NO_ENCONTRADO', message: 'No existe.' } }));
   app.get('/health', { config: { public: true } }, async () => { await o.db.query('select 1'); return { ok: true }; });
 
+  let data = { busy: () => false };
   await app.register(async (r) => {
     r.addHook('onRequest', async (rq) => {
       const c = rq.routeOptions.config;
@@ -188,6 +191,7 @@ export async function buildApp(o: AppOptions) {
     crudRoutes(r as any, ctx);
     accountRoutes(r, ctx);
     releaseRoutes(r, ctx, o.appDir);
+    data = maintenanceRoutes(r, ctx, o.demoTools ?? false);
 
     // ── Pagos (settlements)
     const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
@@ -273,7 +277,9 @@ export async function buildApp(o: AppOptions) {
       return ingestTraccar(ctx, rq.body);
     });
   }, { prefix: '/v1' });
-  return { app, ctx, push, processDirty: () => processDirty(ctx), evaluateAlerts: () => evaluateAlerts(ctx) };
+  // Mientras se carga la demo, el reloj de esos viajes es otro: los procesa quien los carga.
+  const idle = <T>(fn: () => Promise<T>) => async () => (data.busy() ? undefined : fn()), progress: Progress = new Map();
+  return { app, ctx, push, processDirty: idle(() => processDirty(ctx)), evaluateAlerts: idle(() => evaluateAlerts(ctx)), moveDemo: idle(async () => (await import('./demo.ts')).moveDemo(ctx, progress)) };
 }
 
 async function dashboard(ctx: Ctx) {

@@ -39,6 +39,12 @@ npm run dev:api
 Después, en Ajustes: proveedores, conductores, camiones, asignaciones, lugares y tarifas, en ese orden.
 
 
+## Demostración en el servidor
+
+Con `DEMO_TOOLS=1`, un administrador tiene **Ajustes → Datos**: *Cargar demostración* (con el sistema vacío), *Borrar historial* (deja proveedores, camiones y usuarios) y *Empezar de cero* (deja solo los administradores y los parámetros). Las cuentas de la demo empiezan con `demo.` y no tienen clave conocida: se miran con la vista móvil o se les pone una en Usuarios.
+
+**Sacar `DEMO_TOOLS` antes de trabajar con pagos reales**: borrar saltea a propósito los candados de liquidaciones, pagos y auditoría.
+
 ## Pruebas
 
 ```powershell

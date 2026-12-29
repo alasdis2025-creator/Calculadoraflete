@@ -12,7 +12,7 @@ export async function hashPassword(p: string): Promise<string> {
   const salt = randomBytes(16);
   return `scrypt$${salt.toString('base64')}$${(await scrypt(p.normalize('NFKC'), salt, 32, OPTS)).toString('base64')}`;
 }
-async function verify(p: string, stored: string): Promise<boolean> {
+export async function verify(p: string, stored: string): Promise<boolean> {
   const [, salt, hash] = stored.split('$');
   const want = Buffer.from(hash!, 'base64');
   return timingSafeEqual(want, await scrypt(p.normalize('NFKC'), Buffer.from(salt!, 'base64'), 32, OPTS));

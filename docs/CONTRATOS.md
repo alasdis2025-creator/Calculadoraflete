@@ -105,6 +105,7 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | POST `/chats/:providerId/read` `{seq}` | A O Proveedor | leído hasta ese mensaje, por usuario |
 | GET `/push/key` | A O Proveedor | clave pública para suscribir el navegador |
 | POST `/push/subscribe` `{endpoint,keys:{p256dh,auth},trips?}` · POST `/push/unsubscribe` `{endpoint}` | A O Proveedor | solo servicios de Google, Mozilla, Apple y Microsoft. `trips: false` = solo mensajes y avisos. Se corta al salir de la sesión |
+| GET `/data`, POST `/data/demo`, POST `/data/wipe` | A | solo con `DEMO_TOOLS=1`. `demo` responde 202 y carga en segundo plano, con la base vacía. `wipe`: `scope` `HISTORIAL` o `TODO`, `confirm: "BORRAR"` y la contraseña; no se deshace |
 | GET `/settings`, PUT `/settings/:key` | leer A O · escribir A | claves `tracking`, `validation`, `alerts`, `map`, `retention` |
 | GET `/audit` | A | |
 | GET `/access` `?kind&userId&q&from&to` | A | entradas al sistema e intentos fallidos, con equipo, IP y última vez. `kind`: `EN_LINEA`, `ENTRADA`, `FALLIDO`. Lo que se escribió en un intento fallido no se guarda |
