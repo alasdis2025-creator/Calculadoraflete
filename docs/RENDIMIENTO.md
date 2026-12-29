@@ -115,3 +115,4 @@ Sin verificar: PostgreSQL real, red real, un teléfono real (batería, SQLCipher
 - «Tamaño teléfono» es **simulado** en esta PC: 412 × 915, pantalla densa y procesador frenado 4 veces. Falta medir en teléfonos reales. Había otros programas abiertos.
 - La luz del recorrido la dibuja la placa de video (`trail-light.ts`). Antes ocupaba unos 75 ms de procesador por cuadro.
 - `quality.ts` baja la nitidez de a poco si la placa no llega. Si lo que no llega es el procesador, dibuja a unos 30 por segundo durante 8 s.
+- Con el detalle por zoom, el centro de Asunción de cerca: PC 60 / 60 / 60, también en 3D; tamaño teléfono con 12 camiones 60 / 58 / 57. Mover el mapa de lejos en tamaño teléfono: 57, contra 52 a 58 sin el detalle.

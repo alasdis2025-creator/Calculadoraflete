@@ -18,7 +18,7 @@ export async function loadSettings(q: Q): Promise<Settings> {
 }
 export async function audit(q: Q, me: Me | null, action: string, entity: string, id: string | null, before: unknown, after: unknown, ip?: string) {
   const j = (v: unknown) => (v == null ? null : JSON.stringify(v, (k, x) => (typeof x === 'bigint' ? x.toString() : /password|token/i.test(k) ? undefined : x)));
-  await q.query('insert into audit_log(user_id, action, entity, entity_id, before, after, ip) values ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)', [me?.id ?? null, action, entity, id, j(before), j(after), ip ?? me?.ip ?? null]);
+  await q.query('insert into audit_log(user_id, action, entity, entity_id, before, after, ip) values ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)', [/* En una vista previa lo hizo quien mira. */ me?.previewBy ?? me?.id ?? null, action, entity, id, j(before), j(after), ip ?? me?.ip ?? null]);
 }
 /** dedupeKey repetida = la alerta ya existe y no se vuelve a crear. */
 export async function raiseAlert(q: Q, a: { kind: string; tripId?: string | null; truckId?: string | null; providerId?: string | null; detail: string; key: string }, now: Date) {

@@ -15,6 +15,8 @@ import { uuid } from './schemas.ts';
 import { getTrack, getTrip, listTrips, tariffBook } from './trips.ts';
 
 const DONE = 'FINALIZADO,EN_REVISION,APROBADO,LIQUIDADO';
+/** En la lista van los finalizados con sus km confirmados. Los que faltan revisar solo se cuentan. */
+const LISTED = 'FINALIZADO,APROBADO,LIQUIDADO';
 /** Más viajes que estos no entran en un reporte: hay que acortar las fechas. */
 const MAX = 1000;
 export const ReportQuery = z.object({ from: date.optional(), to: date.optional(), providerId: uuid.optional(), truckId: uuid.optional(), q: z.string().trim().max(100).optional() });
@@ -50,7 +52,8 @@ export async function priceTrips(q: Q, ids: string[]): Promise<Map<string, { pri
 /** El operador no ve importes, igual que en el resto del sistema. El proveedor ve los de sus propios viajes. */
 const seesPrices = (me: Me) => me.role !== 'OPERADOR';
 export async function tripReport(ctx: Ctx, me: Me, f: z.infer<typeof ReportQuery>) {
-  const scope = scopeOf(me), { items, nextCursor } = await listTrips(ctx, { ...f, ...(scope ? { providerId: scope } : {}), status: DONE, limit: MAX, offset: 0 });
+  const scope = scopeOf(me), all = { ...f, ...(scope ? { providerId: scope } : {}), limit: MAX, offset: 0 };
+  const { items, nextCursor } = await listTrips(ctx, { ...all, status: LISTED }), review = (await listTrips(ctx, { ...all, status: 'EN_REVISION' })).items.length;
   const prices = seesPrices(me) ? await priceTrips(ctx.db, items.map((t: any) => t.id)) : null;
   const total = { PYG: 0n, USD: 0n };
   const rows = items.map((t: any) => {
@@ -58,7 +61,7 @@ export async function tripReport(ctx: Ctx, me: Me, f: z.infer<typeof ReportQuery
     if (p.price) total[p.price.currency] += BigInt(p.price.totalMinor);
     return { id: t.id, code: t.code, status: t.status, providerId: t.providerId, providerName: t.providerName, truckId: t.truckId, plate: t.plate, driverName: t.driverName, originName: t.originName, destinationName: t.destinationName, startedAt: t.startedAt, finishedAt: t.finishedAt, durationS: t.durationS, stopCount: t.stopCount, gpsM: t.gpsM, recognizedM: t.recognizedM, ...p };
   });
-  return { items: rows, prices: !!prices, /** Hay más viajes de los que entran. */ more: nextCursor !== null, totals: { trips: rows.length, distanceM: rows.reduce((n, t) => n + (t.recognizedM ?? t.gpsM ?? 0), 0), unpriced: prices ? rows.filter((t) => !t.price).length : 0, amountMinor: { PYG: total.PYG.toString(), USD: total.USD.toString() } } };
+  return { items: rows, prices: !!prices, /** Hay más viajes de los que entran. */ more: nextCursor !== null, review, totals: { trips: rows.length, distanceM: rows.reduce((n, t) => n + (t.recognizedM ?? t.gpsM ?? 0), 0), unpriced: prices ? rows.filter((t) => !t.price).length : 0, amountMinor: { PYG: total.PYG.toString(), USD: total.USD.toString() } } };
 }
 
 // ───────── PDF ─────────
@@ -283,7 +286,7 @@ export async function fleetSheet(ctx: Ctx, me: Me, f: z.infer<typeof ReportQuery
     };
     row(cols.map((c) => c[0]), true);
     for (const t of r.items) row(cols.map((c) => c[3](t)), false);
-    const notes = [r.items.some((t) => t.recognizedM == null) && '* Km por GPS, sin confirmar.', r.totals.unpriced > 0 && `${r.totals.unpriced} sin precio: no suman al total.`, r.prices && r.items.some((t) => t.price && !t.price.final) && 'Los importes todavía no fijados son estimados.', r.more && `Solo los últimos ${MAX} viajes: acortá las fechas.`].filter(Boolean).join(' ');
+    const notes = [r.items.some((t) => t.recognizedM == null) && '* Km por GPS, sin confirmar.', r.totals.unpriced > 0 && `${r.totals.unpriced} sin precio: no suman al total.`, r.prices && r.items.some((t) => t.price && !t.price.final) && 'Los importes todavía no fijados son estimados.', r.review > 0 && `${r.review} ${r.review === 1 ? 'viaje' : 'viajes'} a revisar: no ${r.review === 1 ? 'figura' : 'figuran'} en la lista.`, r.more && `Solo los últimos ${MAX} viajes: acortá las fechas.`].filter(Boolean).join(' ');
     if (y > doc.page.height - 60) { doc.addPage(); y = 36; }
     doc.font('Helvetica').fontSize(8).fillColor(SOFT).text(notes, 36, y + 8, { width: wide });
   });

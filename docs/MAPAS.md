@@ -37,6 +37,22 @@ Los modelos (`CHICO`, reparto liviano de cabina chata con caja cerrada; `GRANDE`
 - Los camiones que se taparían se agrupan. El círculo de un grupo se corre hasta 60 px para no tapar a un camión con ficha: no marca una posición exacta.
 - Si falla el 3D, vuelven los íconos planos.
 
+### Detalle según el zoom
+
+Todo en la gama lavanda: el color queda para los camiones. Lo que no está cargado en OpenStreetMap no aparece.
+
+| Desde el zoom | Qué se suma |
+|---|---|
+| 8 a 12 | Nombres de lagos, ríos y aeropuertos; pistas y orillas; arroyos |
+| 13 | Calles de tierra (punteadas), puentes, arbolado y predios (escuelas, hospitales, industria) |
+| 14 | Nombres de avenidas; negocios e instituciones, de a poco. Las calles chicas, desde 15 |
+| 15,5 | Sentido de las calles y carriles |
+| 16,5 | Numeración |
+
+- El arbolado es una textura sobre las zonas con vegetación: no marca árboles reales uno por uno.
+- Los íconos y las clases que se muestran están en `place-icons.ts`. Tocar una referencia abre su ficha y permite guardarla como lugar.
+- La vista 3D se prende con el botón del cubo, en pantallas medianas o grandes, y queda guardada en ese navegador.
+
 ### Qué hay en las teselas para Paraguay
 
 Comprobado en cuatro teselas de OpenFreeMap (versión 20/12/2026, zoom 6 y 8):

@@ -105,6 +105,13 @@ export function duration(s: Maybe<number>): string {
   const h = Math.floor(min / 60);
   return h ? `${h} h ${String(min % 60).padStart(2, '0')} min` : `${min} min`;
 }
+/** Lo que falta para una hora: en la última hora, minuto y segundo. Pasada la hora, cuánto hace. */
+export function countdown(ms: number): string {
+  const s = Math.floor(Math.abs(ms) / 1000), two = (n: number) => String(n).padStart(2, '0');
+  if (ms <= 0) return s < 60 ? 'Ahora' : `${duration(s)} tarde`;
+  if (s >= 86400) return `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h`;
+  return s >= 3600 ? duration(s) : `${two(Math.floor(s / 60))}:${two(s % 60)}`;
+}
 export function ago(t: Maybe<string | number>, now: number): string {
   if (t === null || t === undefined) return NO_DATA;
   const s = Math.max(0, Math.round((now - new Date(t).getTime()) / 1000));

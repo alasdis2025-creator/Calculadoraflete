@@ -13,7 +13,7 @@ export function toast(text: string) {
 }
 
 /** Aviso de algo que pasó en la flota: sale arriba y al tocarlo lleva al lugar. */
-export interface Notice { id: string; icon: ReactNode; title: string; text: string; urgent?: boolean; /** No se va sola. */ stay?: boolean; onClose?: () => void; go: () => void }
+export interface Notice { id: string; icon: ReactNode; title: ReactNode; text: string; urgent?: boolean; /** No se va sola. */ stay?: boolean; onClose?: () => void; go: () => void }
 let notices: Notice[] = [];
 export const dismiss = (id: string) => { if (!notices.some((n) => n.id === id)) return; notices = notices.filter((n) => n.id !== id); emit(); };
 /** Los urgentes esperan a que alguien los toque. Del resto quedan los tres últimos. */
@@ -66,7 +66,7 @@ function Done({ id, text }: { id: number; text: string }) {
 export function Toasts() {
   const list = useSyncExternalStore(subscribe, () => items), news = useSyncExternalStore(subscribe, () => notices);
   return <>
-    <div role="log" aria-label="Avisos" aria-live="polite" className="pointer-events-none fixed inset-x-4 top-[76px] z-50 flex flex-col items-center angosto:top-16">{news.map((n) => <News key={n.id} n={n} />)}</div>
+    <div role="log" aria-label="Avisos" aria-live="polite" className="pointer-events-none fixed inset-x-4 top-[90px] z-50 flex flex-col items-center angosto:top-16">{news.map((n) => <News key={n.id} n={n} />)}</div>
     <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center">{list.map((x) => <Done key={x.id} {...x} />)}</div>
   </>;
 }

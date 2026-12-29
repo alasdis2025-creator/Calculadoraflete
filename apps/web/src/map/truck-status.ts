@@ -3,7 +3,7 @@ import type { LiveTruck, TruckStatus } from './types.ts';
 
 /** Colores y textos de estado: los usa el mapa y sirven para la leyenda de la pantalla. */
 export const TRUCK_STATUS: Record<TruckStatus, { label: string; color: string }> = {
-  EN_MOVIMIENTO: { label: 'En reparto', color: '#16a34a' },
+  EN_MOVIMIENTO: { label: 'En movimiento', color: '#16a34a' },
   DETENIDO: { label: 'Detenido', color: '#f59e0b' },
   SIN_SENAL_GPS: { label: 'Sin GPS', color: '#dc2626' },
   SIN_CONEXION: { label: 'Sin internet', color: '#64748b' },
@@ -31,6 +31,6 @@ export function truckChips(t: Pick<LiveTruck, 'gpsState' | 'linkState' | 'stoppe
   const chips: { status: TruckStatus; label: string }[] = [];
   if (t.linkState === 'SIN_CONEXION') chips.push({ status: 'SIN_CONEXION', label: 'Sin internet' });
   if (t.gpsState === 'SIN_SENAL' || t.gpsState === 'DESCONOCIDO') chips.push({ status: 'SIN_SENAL_GPS', label: 'Sin GPS' });
-  if (chips.length === 0) chips.push(t.stopped ? { status: 'DETENIDO', label: statusText(t, now) } : { status: 'EN_MOVIMIENTO', label: 'En reparto' });
+  if (chips.length === 0) chips.push(t.stopped ? { status: 'DETENIDO', label: statusText(t, now) } : { status: 'EN_MOVIMIENTO', label: 'En movimiento' });
   return chips;
 }

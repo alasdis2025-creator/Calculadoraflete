@@ -38,7 +38,7 @@ export async function listAccess(ctx: Ctx, f: z.infer<typeof AccessQuery>) {
   const now = ctx.now();
   const rows = await ctx.db.query(`with e as (
       select 's' || left(md5(s.token_hash), 20) as id, s.created_at as at, s.user_id, s.ip, s.user_agent, s.last_seen_at, s.revoked_at as left_at, s.expires_at,
-        case when s.revoked_at is null and s.expires_at > $1 and s.last_seen_at > $2 then 'EN_LINEA' when s.revoked_at is not null or s.expires_at <= $1 then 'CERRADA' else 'ABIERTA' end as state from sessions s
+        case when s.revoked_at is null and s.expires_at > $1 and s.last_seen_at > $2 then 'EN_LINEA' when s.revoked_at is not null or s.expires_at <= $1 then 'CERRADA' else 'ABIERTA' end as state from sessions s where s.preview_by is null
       union all select 'f' || x.id, x.at, x.user_id, x.ip, x.user_agent, null, null, null, case when x.locked then 'BLOQUEADO' else 'FALLIDO' end from login_failures x
     ) select e.id, e.at, e.user_id, e.ip, e.user_agent, e.last_seen_at, e.left_at, e.state, u.full_name as user_name, u.username, u.role as user_role, p.legal_name as provider_name
       from e left join users u on u.id = e.user_id left join providers p on p.id = u.provider_id

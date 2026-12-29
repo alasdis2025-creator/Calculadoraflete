@@ -66,7 +66,8 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | GET `/geo/pois` | A O | `{ ready, items: { COMBUSTIBLE, TALLER, SALUD, POLICIA, COMIDA: [lon, lat, nombre, detalle][] } }` |
 | GET `/live/stream` | A O | Server-Sent Events, `event: truck`, dato `LiveTruck` (usar fetch con Bearer, no EventSource) |
 | GET `/trips` `?status&providerId&truckId&from&to&q` | A O F | |
-| POST `/trips` | A O | crea PROGRAMADO |
+| POST `/trips` | A O | crea PROGRAMADO. Alcanza con camión, conductor y `scheduledFor`; origen, destino y ruta son opcionales |
+| GET `/trips/upcoming` | A O Proveedor | próximas salidas, con chapa, proveedor y conductor. Las notificaciones salen al programar, 30 min antes y a la hora |
 | GET `/trips/start-options` `?deviceId` | A O Proveedor | camiones, conductores y viajes programados para salir; cada camión dice si está en viaje |
 | POST `/trips/start` | A O Proveedor | inicia desde el mapa. Un camión o conductor en viaje no se puede usar hasta que se libere |
 | POST `/trips/:id/points` · POST `/trips/:id/take` | Proveedor | puntos GPS del teléfono que sigue el viaje, y pasar el seguimiento a otro teléfono |
@@ -80,6 +81,7 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | POST `/trips/:id/void` `{reason}` · POST `/trips/:id/notes` `{operatorNotes}` · POST `/stops/:id/notes` `{operatorNote}` | A O | |
 | POST `/trips/:id/extras` `{kind,amountMinor,currency,reason}` | A F | antes de liquidar; en la moneda de la tarifa |
 | GET/POST `/providers`, PATCH `/providers/:id` | leer A O F · escribir A | igual para `/trucks`, `/drivers`, `/places`, `/routes`, `/tariffs`, `/users` (solo A), `/devices` (solo A) |
+| POST `/users/:id/preview` | A | sesión para mirar como esa cuenta (o la propia): `{ token, expiresAt, user }`, 30 min, solo GET. Lo demás responde 403 `SOLO_LECTURA`. No figura en `/access`; queda en auditoría como `VER_COMO`. No admite otro ADMIN ni CONDUCTOR. El panel la abre en un marco: si el servidor web manda `X-Frame-Options`, tiene que ser `SAMEORIGIN` |
 | POST `/trucks/:id/assign` `{driverId|null,providerId}` · GET `/trucks/:id/assignments` | A | historial |
 | POST `/tariffs/:id/close` `{validTo}` | A | no se editan precios. Al crear va `pricePerKm` o `fixedMinor` (por viaje, unidad mínima como texto): uno solo |
 | GET `/settlements`, GET `/settlements/:id` | A F | con líneas congeladas. La lista filtra por `status`, `providerId` y `paidIn=YYYY-MM` (mes en que se pagó) |
@@ -90,7 +92,7 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | POST `/settlements/:id/void` `{reason}` | A | no si está PAGADA |
 | GET `/settlements/:id/export.xlsx`, `/settlements/:id/export.pdf` | A F | |
 | GET `/reports/monthly?month=YYYY-MM` | A F | por proveedor: viajes, km GPS, km odómetro, km reconocidos, importes, pendientes |
-| GET `/reports/trips`, GET `/reports/trips.pdf` | A O F Proveedor | viajes finalizados con km y precio, y la lista en PDF. El proveedor solo recibe los suyos; el operador, sin importes |
+| GET `/reports/trips`, GET `/reports/trips.pdf` | A O F Proveedor | viajes finalizados con km confirmados y precio, y la lista en PDF; `review` cuenta los que faltan revisar. El proveedor solo recibe los suyos; el operador, sin importes |
 | POST `/reports/trips/:id/pdf` `{map}` | A O F Proveedor | ficha del viaje para imprimir. `map`: foto JPEG en base64 (máx. 4 MB); sin ella se dibuja solo el trazo. Finanzas la recibe sin mapa |
 | GET `/alerts` `?open&kind&q&providerId&truckId&from&to`, POST `/alerts/:id/resolve` `{resolution}` | A O | |
 | GET `/activity` `?kind&providerId&truckId&q&from&to` | A O | lo que pasó en la flota, de lo último a lo primero: `INICIO`, `PARADA`, `LLEGADA`, `FIN`, `REPORTE`, `ALERTA`. Sale de los datos de los viajes; `endedAt: null` en una parada = sigue detenido |

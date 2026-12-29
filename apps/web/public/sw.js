@@ -2,7 +2,8 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
-const windows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+// Sin los teléfonos de la vista móvil: son marcos dentro de una ventana.
+const windows = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((w) => w.frameType !== 'nested');
 // iPhone quita el permiso si una notificación no se muestra.
 const strict = /iPhone|iPad|Macintosh/.test(self.navigator.userAgent);
 

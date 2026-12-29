@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from '
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from './lib/api.ts';
 import { can, homeFor, type Action } from './lib/perms.ts';
+import { previewing } from './lib/preview.ts';
 import { MeProvider, logout, useMe, useSession } from './lib/session.tsx';
 import type { Me } from './lib/types.ts';
 import { Login } from './screens/Login.tsx';
@@ -25,6 +26,7 @@ const Settlements = page(() => import('./screens/Settlements.tsx'), 'Settlements
 const SettlementPage = page(() => import('./screens/SettlementPage.tsx'), 'SettlementPage');
 const Alerts = page(() => import('./screens/Alerts.tsx'), 'Alerts');
 const Audit = page(() => import('./screens/Audit.tsx'), 'Audit');
+const PhoneView = page(() => import('./screens/PhoneView.tsx'), 'PhoneView');
 const SettingsPage = page(() => import('./screens/settings/SettingsPage.tsx'), 'SettingsPage');
 
 const newClient = () => new QueryClient({
@@ -80,6 +82,7 @@ function Screens() {
             <Route path="/liquidaciones/:id?" element={<OldPayments />} />
             <Route path="/alertas" element={<Guard need="alerts.view"><Alerts /></Guard>} />
             <Route path="/auditoria" element={<Guard need="audit.view"><Audit /></Guard>} />
+            {!previewing && <Route path="/vista-movil" element={<Guard need="preview.open"><PhoneView /></Guard>} />}
             <Route path="/ajustes/:section?" element={<Guard need="catalog.view"><SettingsPage /></Guard>} />
             <Route path="*" element={<Navigate to={homeFor(me.role)} replace />} />
           </Routes>
@@ -91,7 +94,7 @@ function Screens() {
 
 export function App() {
   const session = useSession();
-  if (!session) return <Login />;
+  if (!session) return previewing ? null : <Login />;
   return (
     <QueryClientProvider client={clientFor(session.user)} key={session.user.id}>
       <MeProvider user={session.user}><BrowserRouter><Screens /></BrowserRouter><Toasts /><Tips /></MeProvider>

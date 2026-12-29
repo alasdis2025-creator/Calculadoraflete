@@ -6,7 +6,7 @@ import { ApiError } from './errors.ts';
 
 const scrypt = promisify(scryptCb) as (p: string, s: Buffer, n: number, o: object) => Promise<Buffer>;
 const OPTS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
-export interface Me { id: string; username: string; fullName: string; role: Role; driverId: string | null; /** Solo en la cuenta de un proveedor. */ providerId: string | null; privacyAcceptedAt: string | null; ip?: string; }
+export interface Me { id: string; username: string; fullName: string; role: Role; driverId: string | null; /** Solo en la cuenta de un proveedor. */ providerId: string | null; privacyAcceptedAt: string | null; ip?: string; /** Quien mira, cuando es una vista previa: solo puede leer. */ previewBy?: string; }
 
 export async function hashPassword(p: string): Promise<string> {
   const salt = randomBytes(16);
@@ -61,14 +61,30 @@ export async function login(q: Q, username: string, password: string, deviceId: 
   const [me] = await q.query(`${ME} where u.id = $1`, [u.id]);
   return { token, expiresAt: expiresAt.toISOString(), user: toMe(me) };
 }
+/** Un administrador abre el sistema como lo ve otra cuenta, o la suya. Sin clave, de solo lectura y por media hora. */
+export async function preview(q: Q, by: Me, userId: string, now: Date, from: From = {}) {
+  const [u] = await q.query(`select u.id, u.role from users u where u.id = $1 and ${ALLOWED}`, [userId]);
+  if (!u) throw new ApiError(404, 'NO_ENCONTRADO', 'La cuenta no existe o está dada de baja.');
+  if (u.role === 'CONDUCTOR') throw new ApiError(409, 'SIN_VISTA', 'El conductor usa la app del teléfono.');
+  if (u.role === 'ADMIN' && u.id !== by.id) throw new ApiError(403, 'SIN_PERMISO', 'No se puede ver como otro administrador.');
+  const token = randomBytes(32).toString('base64url'), expiresAt = new Date(+now + 30 * 60_000);
+  await q.query('insert into sessions(token_hash, user_id, created_at, expires_at, ip, user_agent, preview_by) values ($1,$2,$3,$4,$5,$6,$7)', [sha(token), u.id, now, expiresAt, from.ip ?? null, agentOf(from), by.id]);
+  const [me] = await q.query(`${ME} where u.id = $1`, [u.id]);
+  return { token, expiresAt: expiresAt.toISOString(), user: toMe(me) };
+}
 const SEEN_MS = 30_000;
+/** La vista previa se corta si quien mira deja de ser administrador. */
+const PREVIEW_OK = `(s.preview_by is null or exists (select 1 from users a where a.id = s.preview_by and a.active and a.role = 'ADMIN'))`;
 export async function authenticate(q: Q, header: string | undefined, now: Date): Promise<Me> {
   const token = header?.startsWith('Bearer ') ? header.slice(7) : null;
-  const [r] = token ? await q.query(`${ME.replace(' from users u', ', s.last_seen_at from users u')} join sessions s on s.user_id = u.id where s.token_hash = $1 and s.revoked_at is null and s.expires_at > $2 and ${ALLOWED}`, [sha(token), now]) : [];
+  const [r] = token ? await q.query(`${ME.replace(' from users u', ', s.last_seen_at, s.preview_by from users u')} join sessions s on s.user_id = u.id where s.token_hash = $1 and s.revoked_at is null and s.expires_at > $2 and ${ALLOWED} and ${PREVIEW_OK}`, [sha(token), now]) : [];
   if (!r) throw new ApiError(401, 'SESION', 'Tu sesión venció. Iniciá sesión de nuevo.');
+  // Mirar como otra persona no la muestra conectada.
+  if (r.preview_by) return { ...toMe(r), previewBy: r.preview_by };
   // Una escritura cada tanto alcanza para saber quién está.
   if (!r.last_seen_at || +now - +r.last_seen_at > SEEN_MS) await q.query('update sessions set last_seen_at = $2 where token_hash = $1', [sha(token!), now]);
   return toMe(r);
 }
-export const logout = (q: Q, header: string, now: Date) => q.query('update sessions set revoked_at = $2 where token_hash = $1', [sha(header.slice(7)), now]);
-export const revokeAll = (q: Q, userId: string, now: Date) => q.query('update sessions set revoked_at = $2 where user_id = $1 and revoked_at is null', [userId, now]);
+/** Al salir se cierran también las vistas previas que abrió. */
+export const logout = (q: Q, header: string, now: Date) => q.query('update sessions set revoked_at = $2 where revoked_at is null and (token_hash = $1 or preview_by = (select user_id from sessions where token_hash = $1 and preview_by is null))', [sha(header.slice(7)), now]);
+export const revokeAll = (q: Q, userId: string, now: Date) => q.query('update sessions set revoked_at = $2 where (user_id = $1 or preview_by = $1) and revoked_at is null', [userId, now]);

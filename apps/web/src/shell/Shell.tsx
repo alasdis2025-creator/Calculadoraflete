@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { Bell, FileText, LogOut, Map as MapIcon, ScrollText, Settings, Truck } from 'lucide-react';
+import { Bell, FileText, LogOut, Map as MapIcon, ScrollText, Settings, Smartphone, Truck } from 'lucide-react';
 import { Chat, ChatButton } from '../chat/Chat.tsx';
 import { useNotices } from '../chat/useNotices.tsx';
+import { DepartureNotices } from './Departures.tsx';
 import { openChat, useOutboxRunner } from '../lib/chat.ts';
 import { leavePush, usePushSync } from '../lib/push.ts';
 import { PushSettings } from './PushSettings.tsx';
@@ -11,8 +12,10 @@ import { ROLE } from '../lib/labels.ts';
 import { useMapPref } from '../lib/mapview.ts';
 import type { Action } from '../lib/perms.ts';
 import { useDashboard } from '../lib/queries.ts';
+import { previewing, READ_ONLY } from '../lib/preview.ts';
 import { logout, useMe } from '../lib/session.tsx';
-import { Button, cx, Popover } from '../ui/kit.tsx';
+import { toast } from '../ui/toast.tsx';
+import { Button, buttonClass, cx, Popover } from '../ui/kit.tsx';
 import { gsap, reduced, useGSAP, useIntro } from '../ui/motion.tsx';
 
 const MENU: { to: string; label: string; need: Action; icon: typeof Bell }[] = [
@@ -38,11 +41,11 @@ function Nav() {
   const items = MENU.filter((m) => me.can(m.need));
   if (items.length < 2) return null;
   return (
-    <nav ref={box} aria-label="Secciones" className="panel glass relative flex items-center p-1.5">
-      <span data-pill aria-hidden className="invisible absolute bottom-1.5 left-0 top-1.5 rounded-xl bg-brand-600 shadow-pill" />
+    <nav ref={box} aria-label="Secciones" className="panel glass relative flex items-center gap-0.5 !rounded-[22px] p-2 angosto:!rounded-[18px] angosto:p-1.5">
+      <span data-pill aria-hidden className="invisible absolute bottom-2 left-0 top-2 rounded-2xl bg-linear-to-b from-brand-500 to-brand-700 shadow-pill angosto:bottom-1.5 angosto:top-1.5 angosto:rounded-xl" />
       {items.map(({ to, label, icon: Icon }) => (
-        <NavLink key={to} to={to} end={to === '/'} title={label} className={({ isActive }) => cx('relative flex h-9 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-body font-semibold transition-colors angosto:px-3 max-[480px]:!px-1.5', isActive ? 'text-white' : 'text-ink-600 hover:text-brand-700')}>
-          <Icon size={17} aria-hidden /><span className="angosto:sr-only">{label}</span>
+        <NavLink key={to} to={to} end={to === '/'} title={label} className={({ isActive }) => cx('group relative flex h-12 items-center gap-2.5 whitespace-nowrap rounded-2xl px-4 text-body font-semibold transition-colors duration-200 min-[1320px]:px-5 min-[1320px]:text-sm angosto:h-10 angosto:rounded-xl angosto:px-3 max-[480px]:!px-2', isActive ? 'text-white' : 'text-ink-600 hover:bg-tint hover:text-brand-700')}>
+          <Icon size={19} strokeWidth={1.9} aria-hidden className="shrink-0 transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] group-hover:-translate-y-px group-hover:scale-110" /><span className="angosto:sr-only">{label}</span>
           {to === '/alertas' && !!alerts && <span className="rounded-full bg-red-600 px-1.5 text-caption font-bold tabular-nums text-white ring-1 ring-white/60">{alerts > 99 ? '99+' : alerts}<span className="sr-only"> sin resolver</span></span>}
         </NavLink>
       ))}
@@ -53,8 +56,8 @@ function Nav() {
 function UserMenu() {
   const me = useMe();
   return (
-    <Popover label="Tu cuenta" align="right" className="w-60 p-4" button={({ props }) => <button type="button" {...props} aria-label={`Tu cuenta: ${me.fullName}`} title={me.fullName} className="panel grid h-10 w-10 place-items-center rounded-full max-[480px]:h-9 max-[480px]:w-9 text-meta font-semibold text-brand-700 hover:bg-brand-50">{initials(me.fullName)}</button>}>
-      {() => <><p className="break-words text-sm font-semibold text-ink-900">{me.fullName}</p><p className="mb-3 text-meta text-ink-500">{ROLE[me.role]}</p><PushSettings /><Button className="w-full" icon={<LogOut size={15} aria-hidden />} onClick={() => { void leavePush().then(logout); }}>Salir</Button></>}
+    <Popover label="Tu cuenta" align="right" className="w-60 p-4" button={({ props }) => <button type="button" {...props} aria-label={`Tu cuenta: ${me.fullName}`} title={me.fullName} className="panel grid h-12 w-12 angosto:h-10 angosto:w-10 place-items-center rounded-full max-[480px]:h-9 max-[480px]:w-9 text-meta font-semibold text-brand-700 hover:bg-brand-50">{initials(me.fullName)}</button>}>
+      {(close) => <><p className="break-words text-sm font-semibold text-ink-900">{me.fullName}</p><p className="mb-3 text-meta text-ink-500">{ROLE[me.role]}</p><PushSettings />{me.can('preview.open') && !previewing && <Link to="/vista-movil" onClick={close} className={cx(buttonClass(), 'mb-2 w-full')}><Smartphone size={15} aria-hidden />Vista móvil</Link>}<Button className="w-full" icon={<LogOut size={15} aria-hidden />} onClick={() => { if (previewing) toast(READ_ONLY); else void leavePush().then(logout); }}>Salir</Button></>}
     </Popover>
   );
 }
@@ -80,7 +83,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div data-in="down" className="flex items-center gap-2 justify-self-end max-[480px]:gap-1.5"><ChatButton /><UserMenu /></div>
       </header>
       <main id="contenido" tabIndex={-1} className={cx('absolute inset-0 isolate outline-none', !onMap && 'overflow-y-auto pt-[92px]')}>{children}</main>
-      <Chat />
+      <Chat /><DepartureNotices />
     </div>
   );
 }

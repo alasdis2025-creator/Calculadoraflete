@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byProvider, matches, sizeFor, sizeOf, withSizes, percents } from '../src/lib/fleet.ts';
+import { byProvider, matches, sizeFor, sizeOf, withSizes } from '../src/lib/fleet.ts';
 import { styleFor } from '../src/lib/mapview.ts';
 import { isNight } from '../src/lib/sun.ts';
 import type { LiveTruck } from '../src/lib/types.ts';
@@ -36,6 +36,5 @@ describe('estilo del mapa', () => {
     expect(['2026-06-21T07:10', '2026-06-21T08:00', '2026-06-21T17:45', '2026-06-21T18:40'].map(at)).toEqual([true, false, false, true]);
     expect([true, false].map((n) => styleFor('auto', n, () => true))).toEqual(['oscuro', 'estandar']);
   });
-  it('porcentajes que siempre suman 100', () => { expect(percents([2, 1, 0, 1, 3])).toEqual([29, 14, 0, 14, 43]); expect(percents([1, 1, 1])).toEqual([34, 33, 33]); expect(percents([0, 0])).toEqual([0, 0]); });
   it('lo elegido a mano manda, y lo que falta cae en el claro', () => { expect(styleFor('navegacion', true, () => true)).toBe('navegacion'); expect(styleFor('auto', true, (id) => id !== 'oscuro')).toBe('estandar'); });
 });

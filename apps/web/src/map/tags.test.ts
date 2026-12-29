@@ -99,7 +99,7 @@ describe('contenido de la ficha', () => {
   });
 
   it('GPS e internet son chips distintos', () => {
-    expect(truckChips(truck()).map((x) => x.label)).toEqual(['En reparto']);
+    expect(truckChips(truck()).map((x) => x.label)).toEqual(['En movimiento']);
     expect(truckChips(truck({ stopped: true })).map((x) => x.label)).toEqual(['Detenido']);
     expect(truckChips(truck({ stopped: true, stoppedAt: '2026-12-28T12:00:00Z' }), Date.parse('2026-12-28T13:05:00Z'))[0]!.label).toBe('Detenido 1 h 05 min');
     expect(truckChips(truck({ linkState: 'SIN_CONEXION', gpsState: 'SIN_SENAL' })).map((x) => x.label)).toEqual(['Sin internet', 'Sin GPS']);
@@ -109,6 +109,6 @@ describe('contenido de la ficha', () => {
     expect(destinationText({ tripId: null, destinationName: null })).toBe('Sin viaje');
     expect(destinationText({ tripId: 'v', destinationName: null })).toBe('Sin destino');
     expect(tagLabel(truck({ tripId: 'v', destinationName: 'Encarnación', distanceM: 120_000 })))
-      .toBe('Camión ABC 123, en reparto, 120 km recorridos. A Encarnación.');
+      .toBe('Camión ABC 123, en movimiento, 120 km recorridos. A Encarnación.');
   });
 });

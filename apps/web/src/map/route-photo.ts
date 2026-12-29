@@ -4,6 +4,7 @@ import type { StyleSpecification } from 'maplibre-gl';
 import './engine.ts';
 import { prepareTrack, trackFeatures } from './features.ts';
 import { addBaseIcons } from './pois.ts';
+import { addPlaceIcons } from './place-icons.ts';
 import { STYLE_URL, fleetStyle } from './styles.ts';
 import type { Track } from './types.ts';
 
@@ -32,6 +33,7 @@ export async function routePhoto(track: Track): Promise<string | null> {
       m.on('error', (e) => { console.error('[reporte]', e.error); });
       m.once('style.load', () => {
         addBaseIcons(m, false);
+        addPlaceIcons(m, false);
         m.addSource('recorrido', { type: 'geojson', data: trackFeatures(route) });
         m.addSource('puntas', { type: 'geojson', data: { type: 'FeatureCollection', features: [first, last].map((p, i) => ({ type: 'Feature' as const, properties: { color: i ? '#0B4A6B' : '#FFFFFF', edge: i ? '#FFFFFF' : '#0D5B83', label: i ? 'Llegada' : 'Salida' }, geometry: { type: 'Point' as const, coordinates: [p.lon, p.lat] } })) } });
         // Debajo de los nombres, para que se sigan leyendo.

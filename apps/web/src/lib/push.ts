@@ -1,6 +1,7 @@
 // Notificaciones con el teléfono bloqueado: permiso, alta y baja en este equipo.
 import { useEffect, useSyncExternalStore } from 'react';
 import { ApiError } from './api.ts';
+import { previewing } from './preview.ts';
 import { api, useMe } from './session.tsx';
 
 export type PushState = 'cargando' | 'activando' | 'activas' | 'apagadas' | 'bloqueadas' | 'instalar' | 'no-disponible';
@@ -14,7 +15,7 @@ export function support(o: { secure: boolean; push: boolean; ios: boolean; stand
 }
 export const isIos = (ua: string, touch: number) => /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1);
 const here = () => support({
-  secure: window.isSecureContext, push: 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+  secure: window.isSecureContext && !previewing, push: 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
   ios: isIos(navigator.userAgent, navigator.maxTouchPoints), standalone: matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true,
 });
 export function toBytes(b64url: string): Uint8Array<ArrayBuffer> {
@@ -58,6 +59,8 @@ export async function enablePush(trips?: boolean): Promise<void> {
 }
 /** Antes de cerrar la sesión también: el próximo que use el equipo no ve lo de otro. */
 async function drop(): Promise<void> {
+  // Es el mismo navegador: le sacaría las notificaciones a quien mira.
+  if (previewing) return;
   const sub = await (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription();
   if (!sub) return;
   await api.post('/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => undefined);

@@ -19,6 +19,9 @@ export interface StartOptions {
   planned: { id: Uuid; code: string; truckId: Uuid; driverId: Uuid; destinationPlaceId: Uuid | null; destinationName: string | null; scheduledFor: IsoTime | null }[];
 }
 
+/** GET /trips/upcoming, de la más cercana a la más lejana. */
+export interface Upcoming { id: Uuid; code: string; truckId: Uuid; plate: string; providerName: string; driverName: string; scheduledFor: IsoTime }
+
 export interface Dashboard {
   activeTrucks: number; tripsInProgress: number; stoppedTrucks: number; longStops: number; tripsFinished: number; distanceM: number; activeProviders: number;
   estimatedMinor: Partial<Record<Currency, string>>; /** Viajes que quedaron fuera del estimado por no tener tarifa vigente. */ tripsWithoutTariff?: number; openAlerts: number; pendingSync: number; generatedAt: IsoTime; /** Minutos sin comunicarse para dar a un camión por desconectado. */ offlineAfterMin?: number;
@@ -103,4 +106,4 @@ export interface TripReportRow {
   startedAt: IsoTime | null; finishedAt: IsoTime | null; durationS: number | null; stopCount: number; gpsM: number; recognizedM: number | null;
   price: { currency: Currency; pricePerKm: string | null; fixedMinor: string | null; baseMinor: string; extrasMinor: string; totalMinor: string; final: boolean } | null; note: string | null;
 }
-export interface TripReport { items: TripReportRow[]; /** El rol ve importes. */ prices: boolean; more: boolean; totals: { trips: number; distanceM: number; unpriced: number; amountMinor: Record<Currency, string> } }
+export interface TripReport { items: TripReportRow[]; /** El rol ve importes. */ prices: boolean; more: boolean; /** Terminados que faltan revisar: no están en la lista. */ review: number; totals: { trips: number; distanceM: number; unpriced: number; amountMinor: Record<Currency, string> } }

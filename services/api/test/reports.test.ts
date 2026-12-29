@@ -55,6 +55,14 @@ test('el PDF lista salida, ciudades en orden y llegada, sin repetir las puntas',
   // Finanzas no ve por dónde anduvo: solo las puntas, sin km de paso.
   assert.deepEqual(passesOf(t, null).map((p) => [p.name, p.m]), [['Depósito', null], ['Llegada', null]]);
 });
+test('un viaje a revisar no sale en la lista, solo se cuenta', async () => {
+  const before = await e.ok('admin', 'GET', '/reports/trips'), odd = await fullTrip(e, { km: 20, odoKm: 60 });
+  await e.relogin();
+  assert.equal((await e.ok('admin', 'GET', `/trips/${odd.id}`)).status, 'EN_REVISION');
+  const r = await e.ok('admin', 'GET', '/reports/trips');
+  assert.equal(r.review, before.review + 1); assert.deepEqual(r.items.map((t: any) => t.id), before.items.map((t: any) => t.id)); assert.deepEqual(r.totals, before.totals);
+  isPdf(await e.call('admin', 'GET', '/reports/trips.pdf'));
+});
 test('la foto del mapa tiene que ser un JPEG, y un viaje en curso no tiene reporte', async () => {
   assert.equal((await mine('POST', `/reports/trips/${one.id}/pdf`, { map: Buffer.from('<svg/>').toString('base64') })).status, 400);
   assert.equal((await mine('POST', `/reports/trips/${one.id}/pdf`, { map: Buffer.from([0xff, 0xd8, 0xff, 1, 2]).toString('base64') })).status, 400);

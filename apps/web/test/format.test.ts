@@ -1,3 +1,5 @@
+import { stageOf } from '../src/shell/Departures.tsx';
+import { countdown } from '../src/lib/format.ts';
 import { describe, expect, it } from 'vitest';
 import * as f from '../src/lib/format.ts';
 
@@ -44,4 +46,15 @@ describe('fechas en America/Asuncion', () => {
   it('convierte lo que se escribe en el formulario a UTC', () => { expect(f.localToIso('2026-12-28T08:00')).toBe('2026-12-28T11:00:00.000Z'); expect(f.localToIso('2026-07-01T23:30')).toBe('2026-07-02T02:30:00.000Z'); expect(f.localToIso('')).toBeNull(); });
   it('meses', () => { expect(f.monthRange('2028-02')).toEqual({ from: '2028-02-01', to: '2028-02-29' }); expect(f.addMonths('2026-01', -1)).toBe('2025-12'); expect(f.addMonths('2026-12', 1)).toBe('2027-01'); expect(f.monthName('2026-12')).toBe('Diciembre de 2026'); });
   it('duración y antigüedad', () => { expect(f.duration(45)).toBe('45 s'); expect(f.duration(3900)).toBe('1 h 05 min'); const t = Date.parse('2026-12-28T12:00:00Z'); expect(f.ago('2026-12-28T11:59:48Z', t)).toBe('hace 12 s'); expect(f.ago('2026-12-28T12:00:03Z', t)).toBe('hace 0 s'); expect(f.ago('2026-12-27T11:00:00Z', t)).toBe('hace 1 día'); });
+});
+
+describe('cuenta regresiva', () => {
+  it('días, horas, segundos y atraso', () => {
+    const M = 60_000;
+    expect([1500 * M, 125 * M, 24 * M + 9_500, 900, 0, -30_000, -5 * M].map(countdown)).toEqual(['1 d 1 h', '2 h 05 min', '24:09', '00:00', 'Ahora', 'Ahora', '5 min tarde']);
+  });
+  it('avisa lo que corresponde según lo que falta', () => {
+    const M = 60_000;
+    expect([[60 * M, true], [60 * M, false], [30 * M, false], [0, false], [-14 * M, false], [-15 * M, true]].map(([a, b]) => stageOf(a as number, b as boolean))).toEqual(['nuevo', null, 'pronto', 'ya', 'ya', null]);
+  });
 });

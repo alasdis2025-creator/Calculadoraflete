@@ -38,6 +38,9 @@ const send: PushSend = async (to, body, { ttl, urgent, keys }) => {
 const cut = (s: string, n = 180) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const words = (...x: (string | null | undefined | false)[]) => x.filter(Boolean).join(' · ');
 const link = (p: Record<string, string | null | undefined>) => `/?${new URLSearchParams(Object.entries(p).filter((x): x is [string, string] => !!x[1]))}`;
+const clock = new Intl.DateTimeFormat('es-PY', { timeZone: 'America/Asuncion', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+/** Con cuánto tiempo se avisa que se acerca una salida. */
+const SOON_MIN = 30;
 interface Event { key: string; at: Date; note: PushNote; /** null = la oficina. */ providerId: string | null; trip: boolean }
 
 export function createPush(ctx: Ctx, opts: { send?: PushSend | undefined; onError?: (e: unknown) => void; retryMs?: number } = {}) {
@@ -86,7 +89,17 @@ export function createPush(ctx: Ctx, opts: { send?: PushSend | undefined; onErro
       const text = { INICIO: ['Inició viaje', e.destination && `Hacia ${e.destination}`], FIN: ['Finalizó viaje', e.distance_m !== null && `${(e.distance_m / 1000).toLocaleString('es-PY', { maximumFractionDigits: 1 })} km`], LLEGADA: ['Llegó a destino', e.place ?? e.destination], PARADA: ['Parada larga', e.place] }[e.kind as string]!;
       out.push({ key: e.key, at: e.at, trip: true, providerId: null, note: { title: `${e.plate} · ${text[0]}`, body: cut(words(text[1], e.driver_name)), tag: `viaje:${e.trip_id}`, url: e.kind === 'FIN' ? `/viajes/${e.trip_id}` : link({ camion: e.truck_id }) } });
     }
-    return out;
+    for (const t of await db.query(`select t.id, t.truck_id, t.provider_id, t.scheduled_for, t.created_at, k.plate, d.full_name as driver_name from trips t join trucks k on k.id = t.truck_id join drivers d on d.id = t.driver_id
+        where t.status = 'PROGRAMADO' and t.scheduled_for > t.created_at and (t.created_at > $1 or t.scheduled_for between $1 and $2)`, [recent, new Date(+now + SOON_MIN * 60_000)])) {
+      const soon = new Date(+t.scheduled_for - SOON_MIN * 60_000), when = clock.format(t.scheduled_for).replace(',', ''), go = link({ camion: t.truck_id, iniciar: '1' });
+      const say = (key: string, at: Date, title: string, body: string, providerId: string | null, urgent = false) => { if (at <= now && at > recent) out.push({ key: `${key}:${t.id}`, at, trip: true, providerId, note: { title: `${t.plate} · ${title}`, body: cut(body), tag: `viaje:${t.id}`, url: go, urgent } }); };
+      say('p', t.created_at, 'Viaje programado', words(`Sale ${when}`, t.driver_name), t.provider_id);
+      // Programado sobre la hora: el primer aviso ya lo dice.
+      if (+soon - +t.created_at > 5 * 60_000) say('r', soon, `Sale en ${SOON_MIN} min`, words(when, t.driver_name), t.provider_id);
+      say('h', t.scheduled_for, 'Hora de salir', words('Tocá para iniciar', t.driver_name), t.provider_id, true);
+      say('o', t.scheduled_for, 'Hora de salir', words('Todavía no inició', t.driver_name), null);
+    }
+    return out.sort((a, b) => +a.at - +b.at);
   }
 
   let running: Promise<void> | null = null, again = false;

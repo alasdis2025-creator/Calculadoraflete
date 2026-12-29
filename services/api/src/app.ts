@@ -7,7 +7,7 @@ import { z, ZodError } from 'zod';
 import { computeLine, SettlementError } from '@alas/core/settlement';
 import { unconfiguredProvider } from '@alas/routing';
 import type { RoutingProvider } from '@alas/routing';
-import { authenticate, login, logout } from './auth.ts';
+import { authenticate, login, logout, preview } from './auth.ts';
 import type { Me } from './auth.ts';
 import { audit, DEFAULT_SETTINGS, loadSettings } from './context.ts';
 import type { Ctx } from './context.ts';
@@ -79,6 +79,7 @@ export async function buildApp(o: AppOptions) {
       const c = rq.routeOptions.config;
       if (c.public || rq.is404) return;
       rq.me = { ...(await authenticate(ctx.db, rq.headers.authorization, ctx.now())), ip: rq.ip };
+      if (rq.me.previewBy && rq.method !== 'GET' && rq.method !== 'HEAD' && rq.routeOptions.url !== '/v1/auth/logout') throw new ApiError(403, 'SOLO_LECTURA', 'Vista previa: solo lectura.');
       // Una ruta sin roles declarados queda cerrada: olvidarse no abre nada.
       if (!c.roles?.includes(rq.me.role)) throw new ApiError(403, 'SIN_PERMISO', 'Tu usuario no tiene permiso para esto.');
     });
@@ -93,6 +94,11 @@ export async function buildApp(o: AppOptions) {
     });
     r.post('/auth/logout', roles(ALL), async (rq) => { await logout(ctx.db, rq.headers.authorization!, ctx.now()); return { ok: true }; });
     r.get('/auth/me', roles(ALL), async (rq) => { const { ip, ...me } = rq.me; return me; });
+    r.post('/users/:id/preview', roles(['ADMIN']), async (rq) => {
+      const out = await preview(ctx.db, rq.me, id(rq.params), ctx.now(), { ip: rq.ip, agent: rq.headers['user-agent'] });
+      if (out.user.id !== rq.me.id) await audit(ctx.db, rq.me, 'VER_COMO', 'users', out.user.id, null, null, rq.ip);
+      return out;
+    });
     r.post('/auth/privacy-accept', roles(ALL), async (rq) => {
       await ctx.db.query('update users set privacy_accepted_at = coalesce(privacy_accepted_at, $2) where id = $1', [rq.me.id, ctx.now()]);
       await audit(ctx.db, rq.me, 'ACEPTAR_PRIVACIDAD', 'users', rq.me.id, null, null, rq.ip);
@@ -150,6 +156,7 @@ export async function buildApp(o: AppOptions) {
     });
     // ── Viajes desde el mapa
     r.get('/trips/summary', roles(AOF), async () => ({ items: await ctx.db.query('select status, count(*)::int as count from trips group by status') }));
+    r.get('/trips/upcoming', roles(AOP), async (rq) => F.upcoming(ctx, rq.me));
     r.get('/trips/start-options', roles(AOP), async (rq) => F.startOptions(ctx, rq.me, z.object({ deviceId: z.string().max(100).optional() }).parse(rq.query).deviceId ?? null));
     r.post('/trips/start', roles(AOP), async (rq, rp) => { const out = await F.startTrip(ctx, rq.me, F.StartBody.parse(rq.body)); rp.code(201); return out; });
     r.post('/trips/:id/take', roles(P), async (rq) => F.takeTrip(ctx, rq.me, id(rq.params), z.object({ deviceId: z.string().trim().min(8).max(100) }).parse(rq.body).deviceId));

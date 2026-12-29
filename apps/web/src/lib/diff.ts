@@ -15,7 +15,7 @@ export const fieldLabel = (k: string) => LABEL[k] ?? k.replace(/([A-Z])/g, ' $1'
 const ACTION: Record<string, string> = {
   CREAR_LIQUIDACION: 'Creó el pago', APROBAR_LIQUIDACION: 'Aprobó el pago', ANULAR_LIQUIDACION: 'Anuló el pago', REGISTRAR_PAGO: 'Registró el pago', EXPORTAR: 'Descargó el pago', INICIAR_VIAJE: 'Inició el viaje', FINALIZAR_VIAJE: 'Terminó el viaje',
   PROGRAMAR_VIAJE: 'Programó un viaje', AJUSTAR_KM: 'Cambió los km', APROBAR_VIAJE: 'Aprobó el viaje', ANULAR_VIAJE: 'Anuló el viaje', AGREGAR_ADICIONAL: 'Agregó un adicional', OBSERVACION: 'Anotó una observación', CREAR: 'Agregó', EDITAR: 'Editó', ASIGNAR: 'Asignó',
-  CERRAR_TARIFA: 'Cerró la tarifa', CERRAR_VIAJE: 'Cerró el viaje', CIERRE_TARDIO_DEL_TELEFONO: 'El teléfono envió su cierre', CIERRE_TARDIO_NO_APLICADO: 'El teléfono envió su cierre tarde', EDITAR_Y_CAMBIAR_CLAVE: 'Editó y cambió la contraseña', CAMBIAR_AJUSTES: 'Cambió los parámetros', RESOLVER_ALERTA: 'Resolvió la alerta', ACEPTAR_PRIVACIDAD: 'Aceptó el aviso de privacidad',
+  CERRAR_TARIFA: 'Cerró la tarifa', CERRAR_VIAJE: 'Cerró el viaje', CIERRE_TARDIO_DEL_TELEFONO: 'El teléfono envió su cierre', CIERRE_TARDIO_NO_APLICADO: 'El teléfono envió su cierre tarde', EDITAR_Y_CAMBIAR_CLAVE: 'Editó y cambió la contraseña', CAMBIAR_AJUSTES: 'Cambió los parámetros', RESOLVER_ALERTA: 'Resolvió la alerta', ACEPTAR_PRIVACIDAD: 'Aceptó el aviso de privacidad', VER_COMO: 'Abrió la vista móvil de',
 };
 export const actionLabel = (a: string) => ACTION[a] ?? readable(a);
 

@@ -30,12 +30,3 @@ export function byProvider(trucks: LiveTruck[]) {
   return [...by.values()].sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
 }
 
-/** Porcentaje de cada parte, en enteros que siempre suman 100. Sin nada que repartir, todos cero. */
-export function percents(values: readonly number[]): number[] {
-  const total = values.reduce((a, b) => a + b, 0);
-  if (!total) return values.map(() => 0);
-  const exact = values.map((v) => (v / total) * 100), out = exact.map(Math.floor);
-  const left = 100 - out.reduce((a, b) => a + b, 0);
-  for (const { i } of exact.map((v, i) => ({ i, rest: v - Math.floor(v) })).sort((a, b) => b.rest - a.rest || a.i - b.i).slice(0, left)) out[i]!++;
-  return out;
-}

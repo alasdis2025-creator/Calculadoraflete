@@ -42,6 +42,8 @@ export interface ApiDeps {
   onUnauthorized: () => void;
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /** Texto con el que se rechaza todo lo que no sea leer. */
+  readOnly?: string | undefined;
 }
 export function createApi(deps: ApiDeps) {
   const doFetch: typeof fetch = (i, o) => (deps.fetch ?? fetch)(i, o);
@@ -49,6 +51,7 @@ export function createApi(deps: ApiDeps) {
   let clockOffset = 0;
 
   async function raw(method: string, path: string, o: { params?: Params | undefined; body?: unknown; signal?: AbortSignal | undefined; timeoutMs?: number | null } = {}): Promise<Response> {
+    if (deps.readOnly && method !== 'GET') throw new ApiError(403, 'SOLO_LECTURA', deps.readOnly);
     const token = deps.getToken();
     const limit = o.timeoutMs === null ? null : AbortSignal.timeout(o.timeoutMs ?? deps.timeoutMs ?? 30_000);
     const signals = [o.signal, limit].filter((s): s is AbortSignal => !!s);

@@ -5,7 +5,7 @@ import { isNight } from './sun.ts';
 
 /** `auto` pasa a oscuro cuando el sol se pone en Paraguay y vuelve a claro cuando sale. */
 export type MapMode = 'estandar' | 'navegacion' | 'oscuro' | 'auto';
-interface Pref { mode: MapMode; /** Recorridos en vivo de todos los camiones. */ trails: boolean; pois: PoiKind[] }
+interface Pref { mode: MapMode; /** Recorridos en vivo de todos los camiones. */ trails: boolean; pois: PoiKind[]; /** Inclinado, con los edificios en volumen. */ threeD: boolean }
 
 const available = (id: MapStyleId) => MAP_STYLES.some((s) => s.id === id && s.available);
 /** Estilo que corresponde a la preferencia. */
@@ -20,10 +20,10 @@ const listeners = new Set<() => void>();
 let pref: Pref | null = null;
 function read(): Pref {
   if (pref) return pref;
-  pref = { mode: 'auto', trails: true, pois: ['COMBUSTIBLE'] };
+  pref = { mode: 'auto', trails: true, pois: ['COMBUSTIBLE'], threeD: false };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Pref> | null;
-    if (v) pref = { mode: MODES.includes(v.mode as MapMode) ? v.mode! : 'auto', trails: v.trails !== false, pois: Array.isArray(v.pois) ? POIS.filter((k) => v.pois!.includes(k)) : pref.pois };
+    if (v) pref = { mode: MODES.includes(v.mode as MapMode) ? v.mode! : 'auto', trails: v.trails !== false, pois: Array.isArray(v.pois) ? POIS.filter((k) => v.pois!.includes(k)) : pref.pois, threeD: v.threeD === true };
   } catch { /* preferencia dañada: se usa la inicial */ }
   return pref;
 }

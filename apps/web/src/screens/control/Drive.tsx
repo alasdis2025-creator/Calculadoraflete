@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { FileText, CalendarPlus, Check, Flag, LoaderCircle, LocateFixed, MapPin, Play, X } from 'lucide-react';
+import { FileText, CalendarPlus, Check, Flag, LoaderCircle, MapPin, Play, X } from 'lucide-react';
 import { haversineM } from '@alas/core/gps';
-import { duration, int, km } from '../../lib/format.ts';
+import { dateTime, duration, int, km } from '../../lib/format.ts';
 import { refresh, useCatalog, useStartOptions } from '../../lib/queries.ts';
 import { useTripSheet } from '../../lib/report.ts';
 import { api, useMe } from '../../lib/session.tsx';
@@ -14,6 +14,7 @@ import { Changes, FormDialog } from '../../ui/dialog.tsx';
 import { Appear, gsap, Num, reduced, useCascade, useGSAP } from '../../ui/motion.tsx';
 import { toast } from '../../ui/toast.tsx';
 import { IDLE, TruckGlyph } from '../../ui/TruckGlyph.tsx';
+import { NextDeparture } from '../../shell/Departures.tsx';
 import { ScheduleTrip } from './ScheduleTrip.tsx';
 
 const LAST = 'alas-fleet-ultimo-camion', OTHER = 'otro';
@@ -88,7 +89,7 @@ function StartSheet({ hint, onClose, onStarted, onSchedule }: { hint: string | n
             {d.trucks.length > 6 && <input type="search" aria-label="Buscar camión" placeholder="Chapa o proveedor" className="control" value={find} onChange={(e) => setFind(e.target.value)} />}
             <ul aria-label="Camiones" className="-mx-1.5 max-h-[212px] space-y-0.5 overflow-y-auto px-1.5 py-0.5">{list!.map((t) => <TruckOption key={t.id} t={t} on={t.id === f.truckId} onPick={() => pick(t)} onTake={drives && t.fromMap ? () => { setF((x) => ({ ...x, truckId: t.id })); void run(() => api.post(`/trips/${t.tripId}/take`, { deviceId: tracker.device() })); } : null} />)}</ul>
             {truck && !busy && <>
-              {plan && <Notice tone="brand"><b>{plan.code}</b> programado{plan.destinationName && ` a ${plan.destinationName}`}</Notice>}
+              {plan && <Notice tone="brand"><b>Programado</b>{plan.scheduledFor && ` para el ${dateTime(plan.scheduledFor)}`}{plan.destinationName && `, a ${plan.destinationName}`}</Notice>}
               <Field label="Conductor" required error={!drivers.length ? 'Este proveedor no tiene conductores cargados.' : null}><Select placeholder="¿Quién maneja?" value={f.driverId} onChange={(e) => setF({ ...f, driverId: e.target.value })} options={drivers.filter((x) => !x.busyPlate).map((x) => ({ value: x.id, label: x.fullName }))} /></Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Destino"><Select placeholder="Sin destino" value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} options={[...(places ?? []).map((p) => ({ value: p.id, label: p.name })), { value: OTHER, label: 'Otro' }]} /></Field>
@@ -120,6 +121,19 @@ function FinishTrip({ t, own, onClose, onDone }: { t: LiveTruck; own: boolean; o
       <Changes items={[{ label: 'Camión', to: t.plate }, ...(t.startedAt ? [{ label: 'Tiempo', to: duration((api.now() - Date.parse(t.startedAt)) / 1000) }] : []), { label: 'Recorrido', to: km(t.distanceM), strong: true }]} />
       <Field label="Odómetro" tip="Si coincide con el GPS, los km se confirman solos" error={value === undefined ? 'Solo números.' : null}><Input inputMode="decimal" placeholder="km" value={odo} onChange={(e) => setOdo(e.target.value)} /></Field>
     </FormDialog>
+  );
+}
+
+/** Pin de ubicación: al seguir al camión se levanta y late. */
+function FollowButton({ on, onClick }: { on: boolean; onClick: () => void }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} aria-label="Seguir con la cámara" title={on ? 'Dejar de seguir' : 'Seguir con la cámara'} className={cx('ubica relative grid h-12 w-12 place-items-center !rounded-full transition-[color,background-color,scale] duration-300 hover:scale-105 active:scale-90 max-md:h-[52px] max-md:w-[52px]', on ? 'bg-linear-to-b from-brand-500 to-brand-700 text-white shadow-pill ring-[3px] ring-white' : 'panel text-brand-700')}>
+      {on && <i aria-hidden className="onda absolute inset-0 rounded-full bg-brand-500" />}
+      <svg aria-hidden viewBox="0 0 24 24" width="25" height="25" className="relative overflow-visible">
+        <ellipse className="ubica-piso" cx="12" cy="21" rx="5.5" ry="1.7" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <path className="ubica-pin" fill="currentColor" fillRule="evenodd" d="M12 1.5a7 7 0 0 0-7 7c0 4.6 4.6 9.3 6.3 11a1 1 0 0 0 1.4 0c1.700-1.700 6.300-6.400 6.300-11a7 7 0 0 0-7-7Zm0 4.300a2.700 2.700 0 1 0 0 5.400 2.700 2.700 0 0 0 0-5.400Z" />
+      </svg>
+    </button>
   );
 }
 
@@ -155,11 +169,12 @@ export function Drive({ trucks, selected, open, onOpen, onFollowTrip, follow, on
         {s.trip && !s.ending && s.gps !== 'OK' && <Chip tone={s.gps === 'DENEGADO' ? 'red' : 'amber'}>{s.gps === 'DENEGADO' ? 'Permití la ubicación' : 'Buscando GPS'}</Chip>}
         {s.ending ? <Chip tone="amber">Se envía al volver la señal</Chip> : s.pending > 12 && <Chip tone="amber">{int(s.pending)} puntos por enviar</Chip>}
         {arrived && !s.ending && <Chip tone="green"><MapPin size={14} aria-hidden className="mr-1 inline align-[-2px]" />Llegó a {target.destinationName}</Chip>}
-        {/* Tres lugares: el principal queda siempre al centro, haya o no botón de seguir. */}
-        <div className="grid grid-cols-[48px_auto_48px] items-center gap-4"><span aria-hidden />
+        {!target && !s.trip && <NextDeparture onStart={(id) => { onFollowTrip(id); onOpen(true); }} />}
+        {/* Tres lugares: el principal queda siempre al centro, haya o no botón de seguir. En el teléfono, seguir va contra el borde derecho, a mano del pulgar. */}
+        <div className="!pointer-events-none grid grid-cols-[48px_auto_48px] items-center gap-4 max-md:w-full max-md:grid-cols-[1fr_auto_1fr] [&>*]:pointer-events-auto"><span aria-hidden className="!pointer-events-none" />
           {target ? <RoundButton tone="red" label="Finalizar viaje" icon={<Flag size={22} aria-hidden />} busy={s.ending} urgent={arrived} onClick={() => setFinishing(true)} />
             : <RoundButton tone="brand" label={s.trip ? 'Iniciando' : 'Iniciar viaje'} busy={!!s.trip} icon={<Play size={24} fill="currentColor" aria-hidden />} onClick={() => onOpen(true)} />}
-          {selected?.tripId && <Appear from={{ x: -26, scale: 0.4 }}><button type="button" aria-pressed={follow} onClick={() => onFollow(!follow)} aria-label="Seguir con la cámara" title="Seguir con la cámara" className={cx('grid h-12 w-12 place-items-center !rounded-full transition-[color,background-color,scale] duration-300 hover:scale-105 active:scale-95', follow ? 'bg-brand-600 text-white shadow-pill ring-[3px] ring-white' : 'panel text-ink-600 hover:text-brand-700')}><LocateFixed size={21} aria-hidden className={cx('transition-transform duration-500', follow && 'rotate-90')} /></button></Appear>}
+          {selected?.tripId && <Appear className="max-md:justify-self-end" from={{ x: innerWidth < 768 ? -Math.min(150, innerWidth * 0.36) : -26, scale: 0.4 }}><FollowButton on={follow} onClick={() => onFollow(!follow)} /></Appear>}
         </div>
       </>}
       {finishing && target && <FinishTrip t={target} own={target === mine} onClose={() => setFinishing(false)} onDone={() => setFinishing(false)} />}

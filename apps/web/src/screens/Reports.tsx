@@ -13,7 +13,7 @@ import { DataTable, type Column } from '../ui/table.tsx';
 
 const Two = ({ top, under }: { top: string; under: string }) => <span title={`${top} · ${under}`}><b className="block truncate font-semibold">{top}</b><span className="block truncate text-meta text-ink-500">{under}</span></span>;
 
-/** Viajes terminados: el proveedor ve los de su flota; la oficina, los de todas. */
+/** Viajes finalizados, con sus km confirmados: el proveedor ve los de su flota; la oficina, los de todas. */
 export function Reports() {
   const me = useMe(), navigate = useNavigate(), office = me.can('trips.view'), f = useFilters('mes'), sheet = useTripSheet(), [printing, setPrinting] = useState(false), [failed, setFailed] = useState<unknown>(null);
   const { q: word, from, to, providerId, truckId } = f.values, filters = { q: word, from, to, providerId, truckId };
@@ -36,7 +36,7 @@ export function Reports() {
     ]),
     { key: 'pdf', head: '', w: '136px', right: true, cell: (t) => <Button small kind="primary" aria-label={`Reporte PDF del viaje ${t.code}`} icon={<FileText size={14} aria-hidden />} busy={sheet.busy === t.id} disabled={!!sheet.busy} onClick={(e) => { e.stopPropagation(); void sheet.run(t); }}>Reporte PDF</Button> },
   ], [office, r?.prices, sheet.busy]); // eslint-disable-line react-hooks/exhaustive-deps
-  const phone = useMedia('(max-width: 767px)'), none = <Empty icon={<FileText size={20} />} title="Sin viajes terminados">{f.count > 0 && <Button small onClick={f.clear}>Limpiar filtros</Button>}</Empty>;
+  const phone = useMedia('(max-width: 767px)'), none = <Empty icon={<FileText size={20} />} title={r?.review ? `${int(r.review)} a revisar` : 'Sin viajes finalizados'}>{f.count > 0 && <Button small onClick={f.clear}>Limpiar filtros</Button>}</Empty>;
   const error = failed ?? sheet.error, amounts = r && (['PYG', 'USD'] as const).filter((c) => r.totals.amountMinor[c] !== '0').map((c) => money(r.totals.amountMinor[c], c)).join(' + ');
   return (
     <Page title="Reportes" right={<Button kind="primary" icon={<FileText size={16} aria-hidden />} busy={printing} disabled={printing || !r?.items.length} onClick={() => { void print(); }}>PDF de la lista</Button>}>
@@ -47,7 +47,7 @@ export function Reports() {
       </FilterBar>
       {!!error && <ErrorState compact error={error} />}
       {phone ? <>
-        <ul aria-label="Viajes terminados" className="-mx-1 min-h-0 flex-1 space-y-2 overflow-y-auto px-1 pb-1">
+        <ul aria-label="Viajes finalizados" className="-mx-1 min-h-0 flex-1 space-y-2 overflow-y-auto px-1 pb-1">
           {q.error && !r ? <li><ErrorState error={q.error} retry={q.refetch} /></li> : !r ? <li><Loading /></li> : !r.items.length ? <li>{none}</li> : r.items.map((t) => (
             <li key={t.id} className="rounded-2xl bg-white p-4 shadow-e1">
               <div className="flex items-baseline justify-between gap-3"><b className="text-sm font-semibold text-ink-900">{t.plate}</b><span className="text-meta tabular-nums text-ink-500">{dateTime(t.startedAt)}</span></div>
@@ -57,10 +57,10 @@ export function Reports() {
                 <Button small kind="primary" aria-label={`Reporte PDF del viaje ${t.code}`} icon={<FileText size={14} aria-hidden />} busy={sheet.busy === t.id} disabled={!!sheet.busy} onClick={() => { void sheet.run(t); }}>Reporte PDF</Button></div>
             </li>))}
         </ul>
-        {r && r.items.length > 0 && <p className="flex shrink-0 justify-between gap-3 text-body font-semibold tabular-nums text-ink-900"><span>{int(r.totals.trips)} {r.totals.trips === 1 ? 'viaje' : 'viajes'} · {km(r.totals.distanceM)}</span>{r.prices && <span>{amounts}</span>}</p>}
-      </> : <DataTable label="Viajes terminados" rows={r?.items} columns={columns} rowKey={(t) => t.id} rowHeight={62} minHeight={240} error={q.error} retry={q.refetch} {...(office ? { onRow: (t: TripReportRow) => { void navigate(`/viajes/${t.id}`); } } : {})}
+        {r && r.items.length > 0 && <p className="flex shrink-0 justify-between gap-3 text-body font-semibold tabular-nums text-ink-900"><span>{int(r.totals.trips)} {r.totals.trips === 1 ? 'viaje' : 'viajes'} · {km(r.totals.distanceM)}{r.review > 0 && <span className="font-normal text-ink-500"> · {int(r.review)} a revisar</span>}</span>{r.prices && <span>{amounts}</span>}</p>}
+      </> : <DataTable label="Viajes finalizados" rows={r?.items} columns={columns} rowKey={(t) => t.id} rowHeight={62} minHeight={240} error={q.error} retry={q.refetch} {...(office ? { onRow: (t: TripReportRow) => { void navigate(`/viajes/${t.id}`); } } : {})}
         empty={none}
-        foot={r && r.items.length > 0 && <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-1 text-body text-ink-600">{r.more && <span className="mr-auto text-amber-900">Hay más viajes: acortá las fechas</span>}<span><b className="font-semibold tabular-nums text-ink-900">{int(r.totals.trips)}</b> {r.totals.trips === 1 ? 'viaje' : 'viajes'}</span><b className="font-semibold tabular-nums text-ink-900">{km(r.totals.distanceM)}</b>{r.prices && amounts && <b className="text-[15px] font-semibold tabular-nums text-ink-900">{amounts}</b>}</div>} />}
+        foot={r && r.items.length > 0 && <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-1 text-body text-ink-600">{(r.more || r.review > 0) && <span className="mr-auto">{r.more ? <span className="text-amber-900">Hay más viajes: acortá las fechas</span> : <span title="Terminaron, pero falta confirmar sus km" className="text-ink-500">{int(r.review)} a revisar</span>}</span>}<span><b className="font-semibold tabular-nums text-ink-900">{int(r.totals.trips)}</b> {r.totals.trips === 1 ? 'viaje' : 'viajes'}</span><b className="font-semibold tabular-nums text-ink-900">{km(r.totals.distanceM)}</b>{r.prices && amounts && <b className="text-[15px] font-semibold tabular-nums text-ink-900">{amounts}</b>}</div>} />}
     </Page>
   );
 }

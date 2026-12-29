@@ -17,7 +17,8 @@ import { addTruckIcons } from './icons.ts';
 import { LAYER, ONLY_ICONS, ONLY_MODELS, SOURCE, TRAIL, glowOpacity, lineWidthAt, overlayLayers, overlaySources } from './overlay.ts';
 import type { SourceId } from './overlay.ts';
 import { addBaseIcons, poiFeatures, showPoiArt } from './pois.ts';
-import { BUILDINGS_3D, FIRST_PLACE_LABEL, STYLE_URL, fleetStyle, plainStyle, resolveStyle, usesOwnServer } from './styles.ts';
+import { addPlaceIcons, describePlace } from './place-icons.ts';
+import { BUILDINGS_3D, FIRST_PLACE_LABEL, REFERENCES, STYLE_URL, fleetStyle, plainStyle, resolveStyle, usesOwnServer } from './styles.ts';
 import { Quality } from './quality.ts';
 import { MODEL_DOT_PX, MODEL_STEM_PX, fitPadding, layoutTags } from './tag-layout.ts';
 import type { TagPlacement } from './tag-layout.ts';
@@ -140,7 +141,7 @@ export class FleetMapEngine implements FleetMapHandle {
     this.#props = props;
     this.#onStatus = onStatus;
     this.#map = new MapLibreMap({
-      container, minZoom: 3, locale: LOCALE, pixelRatio: this.#quality.ratio,
+      container, minZoom: 3, maxZoom: 19, locale: LOCALE, pixelRatio: this.#quality.ratio,
       // La atribución de OpenStreetMap es obligatoria: queda siempre desplegada, en chico (map.css).
       attributionControl: {
         compact: false,
@@ -350,6 +351,7 @@ export class FleetMapEngine implements FleetMapHandle {
     const map = this.#map;
     addTruckIcons(map);
     addBaseIcons(map, this.#night);
+    addPlaceIcons(map, this.#night);
     for (const [id, source] of Object.entries(overlaySources())) if (!map.getSource(id)) map.addSource(id, source);
     this.#optional.clear();
     for (const layer of overlayLayers(this.#night)) {
@@ -534,7 +536,7 @@ export class FleetMapEngine implements FleetMapHandle {
     this.#map.setPaintProperty(LAYER.track, 'line-opacity', this.#props.playbackAt === null ? 1 : 0.35);
   }
 
-  /** Destellos que avanzan: sobre el elegido o, sin ninguno elegido, sobre los que están en reparto. Nadie en marcha: no se piden cuadros. */
+  /** Destellos que avanzan: sobre el elegido o, sin ninguno elegido, sobre los que están en movimiento. Nadie en marcha: no se piden cuadros. */
   #drawFlow(): void {
     if (!this.#ready) return;
     const { selectedTruckId, trucks } = this.#props;
@@ -924,7 +926,7 @@ export class FleetMapEngine implements FleetMapHandle {
   #onHover(e: MapMouseEvent): void {
     if (!this.#ready || this.#props.onPickLocation || this.#map.isMoving()) return;
     const id = this.#truckAt(e.point.x, e.point.y);
-    const hit = id !== null || this.#map.queryRenderedFeatures(e.point, { layers: [LAYER.cluster, LAYER.stop, ...(this.#props.onPickPoi ? [LAYER.poi] : [])] }).length > 0;
+    const hit = id !== null || this.#map.queryRenderedFeatures(e.point, { layers: [LAYER.cluster, LAYER.stop, ...(this.#props.onPickPoi ? [LAYER.poi, ...this.#references()] : [])] }).length > 0;
     this.#map.getCanvas().style.cursor = hit ? 'pointer' : '';
     this.#point(id);
   }
@@ -939,7 +941,8 @@ export class FleetMapEngine implements FleetMapHandle {
     }
     if (!this.#ready) return;
     const { x, y } = e.point;
-    const area: [PointLike, PointLike] = [[x - 4, y - 4], [x + 4, y + 4]];
+    // Un dedo no apunta como un mouse.
+    const reach = matchMedia('(pointer: coarse)').matches ? 14 : 4, area: [PointLike, PointLike] = [[x - reach, y - reach], [x + reach, y + reach]];
     const hit = (...layers: string[]) => this.#map.queryRenderedFeatures(area, { layers })[0];
 
     const truckId = this.#truckAt(x, y);
@@ -967,8 +970,17 @@ export class FleetMapEngine implements FleetMapHandle {
       this.#props.onPickPoi!({ kind, name, detail, lat, lon });
       return;
     }
-    if (selectedTruckId !== null) onSelectTruck(null);
+    // Con un camión elegido, tocar afuera solo lo suelta.
+    if (selectedTruckId !== null) { onSelectTruck(null); return; }
+    const reference = this.#props.onPickPoi && this.#map.queryRenderedFeatures(area, { layers: this.#references() })[0];
+    if (reference?.geometry.type === 'Point') {
+      const { class: placeClass, name, 'name:es': spanish } = reference.properties as { class: string; name: string; 'name:es'?: string }, [lon, lat] = reference.geometry.coordinates as Pt;
+      this.#props.onPickPoi!({ ...describePlace(placeClass), name: spanish ?? name, lat, lon });
+    }
   }
+
+  /** Sin mapa base no están. */
+  #references(): string[] { return this.#map.getLayer(REFERENCES) ? [REFERENCES] : []; }
 
   #updateCursor(): void {
     this.#map.getCanvas().style.cursor = this.#props.onPickLocation ? 'crosshair' : '';

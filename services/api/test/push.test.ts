@@ -58,6 +58,23 @@ test('los viajes llegan a quien los pidió', async () => {
   assert.deepEqual(titles('oper'), []); assert.deepEqual(titles('uno'), []);
 });
 
+test('un viaje programado avisa al crearlo, media hora antes y a la hora; al salir deja de avisar', async () => {
+  const at = (min: number) => new Date(e.clock.t + min * 60_000).toISOString(), plan = (min: number) => e.ok('admin', 'POST', '/trips', { truckId: e.a.truck.id, driverId: e.a.driver.id, scheduledFor: at(min) });
+  const t = await plan(120); e.advance(1); await flush();
+  assert.deepEqual(titles('uno'), ['AAA111 · Viaje programado']); assert.deepEqual([titles('dos'), titles('admin')], [[], []]);
+  assert.deepEqual((await as('uno', 'GET', '/trips/upcoming')).body.items.map((x: any) => [x.id, x.plate]), [[t.id, 'AAA111']]);
+  assert.deepEqual((await as('dos', 'GET', '/trips/upcoming')).body.items, []); assert.equal((await as('fin', 'GET', '/trips/upcoming')).status, 403);
+  got.length = 0; e.advance(80 * 60); await flush(); assert.deepEqual(got, []);
+  e.advance(10 * 60); await flush(); await flush(); assert.deepEqual(titles('uno'), ['AAA111 · Sale en 30 min']);
+  got.length = 0; e.advance(30 * 60); await flush();
+  assert.deepEqual(titles('uno'), ['AAA111 · Hora de salir']); assert.deepEqual(titles('admin'), ['AAA111 · Hora de salir']); assert.deepEqual([titles('dos'), titles('oper')], [[], []]);
+  await e.ok('admin', 'POST', `/trips/${t.id}/void`, { reason: 'Se suspendió la carga' });
+  // Sobre la hora: no repite "sale en 30 min".
+  got.length = 0; const late = await plan(10); e.advance(1); await flush(); assert.deepEqual(titles('uno'), ['AAA111 · Viaje programado']);
+  await e.ok('admin', 'POST', `/trips/${late.id}/void`, { reason: 'Se suspendió la carga' });
+  got.length = 0; e.advance(11 * 60); await flush(); assert.deepEqual(got, []); assert.deepEqual((await as('uno', 'GET', '/trips/upcoming')).body.items, []);
+});
+
 test('quien activa después no recibe lo de antes', async () => {
   await say('uno', e.prov.id, { body: 'viejo' }); await flush(); e.advance(5); got.length = 0;
   await login('admin2'); await join('admin2', 'nuevo'); await flush();

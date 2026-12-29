@@ -1,6 +1,7 @@
 import { createContext, use, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { createApi } from './api.ts';
 import { can, type Action } from './perms.ts';
+import { previewEnded, previewing, previewSession, READ_ONLY } from './preview.ts';
 import type { Me, Session } from './types.ts';
 
 // sessionStorage: en una computadora compartida la sesión se va al cerrar la pestaña.
@@ -12,7 +13,7 @@ function read(): Session | null {
     return s && Date.parse(s.expiresAt) > Date.now() ? s : null;
   } catch { return null; }
 }
-let current = read();
+let current = previewSession ?? read();
 let expired = false;
 const listeners = new Set<() => void>();
 function set(s: Session | null, wasExpired = false) {
@@ -23,9 +24,10 @@ function set(s: Session | null, wasExpired = false) {
 }
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 
-export const api = createApi({ getToken: () => current?.token ?? null, onUnauthorized: () => { if (current) set(null, true); } });
+export const api = createApi({ getToken: () => current?.token ?? null, onUnauthorized: () => { if (!current) return; set(null, true); if (previewing) previewEnded(); }, readOnly: previewing ? READ_ONLY : undefined });
 export async function login(username: string, password: string) { set(await api.post<Session>('/auth/login', { username: username.trim(), password })); }
 export async function logout() {
+  if (previewing) return;
   // Primero se avisa al servidor (usa el token); si no hay red, igual se cierra acá.
   try { await api.post('/auth/logout'); } catch { /* sin red */ }
   set(null);

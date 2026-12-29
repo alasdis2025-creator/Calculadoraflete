@@ -145,7 +145,7 @@ export interface FleetMapProps {
   tags?: boolean | undefined;
   /** Puntos útiles para el conductor. Se ven desde cerca y se ralean solos. */
   pois?: PoiPoint[] | undefined;
-  onPickPoi?: ((p: PoiPoint) => void) | undefined;
+  onPickPoi?: ((p: Omit<PoiPoint, 'kind'> & { kind: PoiKind | 'OTRO' }) => void) | undefined;
   /** Destino buscado. */
   pin?: { lat: number; lon: number } | null | undefined;
   padding?: MapPadding | undefined;

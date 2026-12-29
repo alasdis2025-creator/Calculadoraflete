@@ -31,7 +31,7 @@ export function poiFeatures(points: readonly PoiPoint[]): FeatureCollection<Poin
   return { type: 'FeatureCollection', features: points.map(({ lat, lon, ...p }): Feature<Point, Omit<PoiPoint, 'lat' | 'lon'> & { icon: string }> => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { ...p, icon: poiIcon(p.kind) } })) };
 }
 
-function draw(width: number, height: number, paint: (c: CanvasRenderingContext2D) => void): ImageData | null {
+export function drawIcon(width: number, height: number, paint: (c: CanvasRenderingContext2D) => void): ImageData | null {
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
   const c = canvas.getContext('2d');
@@ -43,7 +43,7 @@ function draw(width: number, height: number, paint: (c: CanvasRenderingContext2D
 export function addBaseIcons(map: MapLibreMap, night: boolean): void {
   const put = (id: string, image: ImageData | null, options: Parameters<MapLibreMap['addImage']>[2] = {}) => { if (image && !map.hasImage(id)) map.addImage(id, image, { pixelRatio: 2, ...options }); };
   for (const kind of POI_KINDS) {
-    put(poiIcon(kind), draw(48, 48, (c) => {
+    put(poiIcon(kind), drawIcon(48, 48, (c) => {
       c.beginPath(); c.arc(24, 24, 21, 0, Math.PI * 2);
       c.fillStyle = POI[kind].color; c.fill();
       c.lineWidth = 4; c.strokeStyle = night ? '#0E1D33' : '#ffffff'; c.stroke();
@@ -52,13 +52,13 @@ export function addBaseIcons(map: MapLibreMap, night: boolean): void {
       for (const d of POI[kind].paths) c.stroke(new Path2D(d));
     }));
   }
-  put(CITY_DOT, draw(16, 16, (c) => {
+  put(CITY_DOT, drawIcon(16, 16, (c) => {
     c.beginPath(); c.arc(8, 8, 5, 0, Math.PI * 2);
     c.fillStyle = night ? '#0E1D33' : '#ffffff'; c.fill();
     c.lineWidth = 3; c.strokeStyle = night ? '#C4D2E6' : '#34495E'; c.stroke();
   }));
   // Se estira a lo ancho según el número; las esquinas quedan iguales.
-  put(ROAD_SHIELD, draw(40, 36, (c) => {
+  put(ROAD_SHIELD, drawIcon(40, 36, (c) => {
     c.beginPath(); c.roundRect(2, 2, 36, 32, 9);
     c.fillStyle = night ? '#1B3354' : '#ffffff'; c.fill();
     c.lineWidth = 3; c.strokeStyle = night ? '#73B1CF' : '#0D5B83'; c.stroke();

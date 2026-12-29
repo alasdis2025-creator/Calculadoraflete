@@ -2,6 +2,7 @@ import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleSpecification } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
 import { overlayLayers, overlaySources } from './overlay.ts';
+import { PLACE_CLASSES, describePlace } from './place-icons.ts';
 import { BUILDINGS_3D, MAP_STYLES, fleetStyle, plainStyle, resolveStyle } from './styles.ts';
 
 /** Lo que se aprovecha de un estilo publicado: la fuente vectorial y las letras. */
@@ -28,23 +29,38 @@ describe('estilos', () => {
     expect(Object.keys(s.sources)).toEqual(['planeta', 'alas-exterior']);
     expect(s.center).toBeUndefined();
     expect(s.sprite).toBeUndefined();
-    expect(s.layers.some((l) => 'source-layer' in l && l['source-layer'] === 'poi')).toBe(false);
+    // Solo las propias.
+    expect(s.layers.every((l) => l.id === 'fondo' || l.id.startsWith('alas-'))).toBe(true);
   });
 
   it('un estilo sin teselas vectoriales es un error, no un mapa vacío', () => {
     expect(() => fleetStyle({ ...base, sources: {} }, 'estandar', false)).toThrow(/vectorial/);
   });
 
-  it('los nombres van arriba del velo exterior, y navegación agrega detalle vial', () => {
+  it('los nombres van arriba del velo exterior, y navegación muestra antes el detalle vial', () => {
     const ids = (id: (typeof IDS)[number]) => fleetStyle(base, id, false).layers.map((l) => l.id);
     expect(ids('estandar').indexOf('alas-exterior')).toBeLessThan(ids('estandar').indexOf('alas-lugar-osm-ciudad'));
-    expect(ids('estandar')).not.toContain('alas-ruta-huellas');
-    expect(ids('navegacion')).toContain('alas-ruta-huellas');
+    const tracks = (id: (typeof IDS)[number]) => fleetStyle(base, id, false).layers.find((l) => l.id === 'alas-ruta-huellas')!.minzoom!;
+    expect(tracks('navegacion')).toBeLessThan(tracks('estandar'));
   });
 
   it('los edificios en volumen dependen de la vista 3D', () => {
     const visibility = (on: boolean) => fleetStyle(base, 'estandar', on).layers.find((l) => l.id === BUILDINGS_3D)?.layout?.visibility;
     expect([visibility(true), visibility(false)]).toEqual(['visible', 'none']);
+  });
+
+  it('el detalle aparece de cerca: de lejos el mapa queda limpio', () => {
+    const from = Object.fromEntries(fleetStyle(base, 'estandar', false).layers.map((l) => [l.id, l.minzoom ?? 0]));
+    for (const id of ['alas-numero', 'alas-sentido', 'alas-referencias', 'alas-calle-nombre', 'alas-puente', 'alas-ruta-tierra', 'alas-arbolado']) expect(from[id], id).toBeGreaterThanOrEqual(13);
+  });
+
+  it('cada referencia tiene un solo ícono, y su ficha dice qué es', () => {
+    const all = Object.values(PLACE_CLASSES).flat();
+    expect(new Set(all).size).toBe(all.length);
+    expect(describePlace('fuel')).toEqual({ kind: 'COMBUSTIBLE', detail: '' });
+    expect(describePlace('police')).toEqual({ kind: 'POLICIA', detail: '' });
+    expect(describePlace('bank')).toEqual({ kind: 'OTRO', detail: 'Banco' });
+    for (const c of all) { const p = describePlace(c); expect(p.kind !== 'OTRO' || p.detail !== '', c).toBe(true); }
   });
 
   it('satelital no se ofrece, dice por qué y cae en la vista estándar', () => {

@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { ApiError } from './api.ts';
 import { haversineM } from '@alas/core/gps';
+import { previewing, READ_ONLY } from './preview.ts';
 import { api } from './session.tsx';
 import type { TripDetail } from './types.ts';
 
@@ -41,6 +42,7 @@ const save = () => { store.set(KEY, saved && JSON.stringify(saved)); set({ trip:
 const toFix = ({ coords: c, timestamp }: GeolocationPosition): Fix => ({ lat: c.latitude, lon: c.longitude, accuracyM: c.accuracy, speedMps: c.speed, headingDeg: Number.isFinite(c.heading) ? c.heading : null, altitudeM: c.altitude, at: timestamp });
 /** Posición de ahora, para la salida. null = no llegó a tiempo; lanza si no hay permiso. */
 export function locate(): Promise<Fix | null> {
+  if (previewing) return Promise.reject(new ApiError(403, 'SOLO_LECTURA', READ_ONLY));
   if (!window.isSecureContext || !navigator.geolocation) return Promise.reject(new ApiError(0, 'GPS', 'El GPS solo funciona con la dirección segura (https).'));
   return new Promise((ok, no) => navigator.geolocation.getCurrentPosition((p) => ok(toFix(p)), (e) => (e.code === 1 ? no(new ApiError(0, 'GPS', 'Permití la ubicación para iniciar el viaje.')) : ok(null)), { enableHighAccuracy: true, timeout: 12_000, maximumAge: 5_000 }));
 }

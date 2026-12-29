@@ -23,7 +23,7 @@ export function ChatButton() {
   const me = useMe(), chats = useChats().data, view = useChatView(), n = chats?.reduce((s, c) => s + c.unread, 0) ?? 0, dot = useRef<HTMLSpanElement>(null);
   useGSAP(() => { if (n && dot.current && !reduced()) gsap.fromTo(dot.current, { scale: 0.4 }, { scale: 1, duration: 0.6, ease: 'back.out(2.6)' }); }, { dependencies: [n] });
   if (!me.can('chat.use')) return null;
-  return <button type="button" data-chat aria-label={n ? `Mensajes: ${n} sin leer` : 'Mensajes'} title="Mensajes" aria-expanded={view.open} onClick={() => (view.open ? closeChat() : openChat())} className="panel relative grid h-10 w-10 place-items-center rounded-full text-brand-700 hover:bg-brand-50 max-[480px]:h-9 max-[480px]:w-9"><MessageCircle size={18} aria-hidden />{n > 0 && <span ref={dot} aria-hidden className="absolute -right-1 -top-1"><Count n={n} className="ring-2 ring-white" /></span>}</button>;
+  return <button type="button" data-chat aria-label={n ? `Mensajes: ${n} sin leer` : 'Mensajes'} title="Mensajes" aria-expanded={view.open} onClick={() => (view.open ? closeChat() : openChat())} className="panel relative grid h-12 w-12 place-items-center rounded-full angosto:h-10 angosto:w-10 text-brand-700 hover:bg-brand-50 max-[480px]:h-9 max-[480px]:w-9"><MessageCircle size={20} aria-hidden />{n > 0 && <span ref={dot} aria-hidden className="absolute -right-1 -top-1"><Count n={n} className="ring-2 ring-white" /></span>}</button>;
 }
 
 /** Mensajes al costado de la pantalla, o llenándola en el teléfono. */

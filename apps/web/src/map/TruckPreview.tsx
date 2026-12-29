@@ -35,7 +35,7 @@ export function TruckFront({ size = 'GRANDE', className }: { size?: TruckSize; c
 
 const ENTER_MS = 1100, ENTER_M = 7;
 /**
- * El camión de la ficha: entra rodando y, si está en reparto, sigue andando con la calle pasando al lado. Son cuadros ya
+ * El camión de la ficha: entra rodando y, si está en movimiento, sigue andando con la calle pasando al lado. Son cuadros ya
  * dibujados: no abre otro contexto WebGL. Quieto, no pide cuadros. `speedMps`: 0 si está detenido.
  */
 export function TruckLive({ size, speedMps, off = false, className }: TruckPreviewProps & { speedMps: number; off?: boolean }) {

@@ -1,30 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Building2, ChevronDown, ChevronRight, ChevronUp, House, Minus, Plus, RotateCcw, RotateCw, Satellite, SatelliteDish, Truck as TruckIcon, Wifi, WifiOff, X } from 'lucide-react';
-import { byProvider, matches, percents, sizeOf, withSizes, type Filter } from '../lib/fleet.ts';
+import { Building2, ChevronDown, ChevronUp, House, Minus, Plus, RotateCcw, RotateCw, Route as RouteIcon, Satellite, SatelliteDish, Truck as TruckIcon, Wallet, Wifi, WifiOff, X } from 'lucide-react';
+import { byProvider, matches, sizeOf, withSizes, type Filter } from '../lib/fleet.ts';
 import { providerRows } from '../lib/providers.ts';
 import { usePois, zoomFor } from '../lib/geo.ts';
 import { useMapPref } from '../lib/mapview.ts';
-import { ago, dateTime, dec, duration, int, km, money, NO_DATA, speed, timeS } from '../lib/format.ts';
+import { ago, dateTime, int, money, timeS } from '../lib/format.ts';
 import { GPS_STATE, LINK_STATE, type Tone } from '../lib/labels.ts';
 import { useLive } from '../lib/live.ts';
-import { useCatalog, useDashboard, useSaveSize, useSavingSizes, useTrails } from '../lib/queries.ts';
+import { useCatalog, useDashboard, useSavingSizes, useTrails } from '../lib/queries.ts';
 import { api, useMe } from '../lib/session.tsx';
-import type { Dashboard, LiveTruck, Track, TripDetail } from '../lib/types.ts';
+import type { LiveTruck, Track, TripDetail } from '../lib/types.ts';
 // De sus archivos y no del índice: el índice arrastra la librería del mapa.
 import { MiniMap } from '../map/MiniMap.tsx';
 import { statusText, TRUCK_STATUS, truckStatus } from '../map/truck-status.ts';
-import type { FleetMapHandle, MapViewState, TruckStatus } from '../map/types.ts';
-import { buttonClass, cx, Empty, ErrorState, Fact, IconButton, Loading, NoData, useMedia, useNow } from '../ui/kit.tsx';
+import type { FleetMapHandle, MapViewState,  } from '../map/types.ts';
+import { cx, Empty, ErrorState, IconButton, Loading, NoData, useMedia, useNow } from '../ui/kit.tsx';
 import { BarButton, BarLine, MapView, StyleButtons } from '../ui/MapView.tsx';
-import { Appear, Num, useAppear, useCascade, useIntro } from '../ui/motion.tsx';
+import { Appear, useAppear, useCascade, useIntro } from '../ui/motion.tsx';
 import { ProviderList } from './control/Providers.tsx';
 import { Drive } from './control/Drive.tsx';
 import { TruckCard } from './control/TruckCard.tsx';
 import { tracker, useTracker } from '../lib/tracker.ts';
-import { FleetDots, IDLE, TruckGlyph, truckColor } from '../ui/TruckGlyph.tsx';
+import { FleetDots, TruckGlyph, truckColor } from '../ui/TruckGlyph.tsx';
 import { FilterChips, LayersButton, PlaceCard, SearchBox, type Found } from './control/Explorer.tsx';
 
 const NONE: never[] = [];
@@ -35,27 +35,13 @@ const Mark = ({ t }: { t: LiveTruck }) => { const label = t.tripId ? TRUCK_STATU
 /** Por debajo de 1100 px la tarjeta va al pie y este botón la pliega. */
 const Fold = ({ open, onToggle }: { open: boolean; onToggle: () => void }) => <IconButton label={open ? 'Plegar' : 'Desplegar'} aria-expanded={open} onClick={onToggle} className="-mr-2 -mt-1.5 ancho:hidden">{open ? <ChevronDown size={18} aria-hidden /> : <ChevronUp size={18} aria-hidden />}</IconButton>;
 
-const percent = (v: number | null | undefined) => `${int(v ?? 0)} %`;
-const KINDS: { f: TruckStatus; one: string; many: string; always?: true }[] = [{ f: 'EN_MOVIMIENTO', one: 'En reparto', many: 'En reparto', always: true }, { f: 'DETENIDO', one: 'Detenido', many: 'Detenidos', always: true }, { f: 'SIN_SENAL_GPS', one: 'Sin GPS', many: 'Sin GPS' }, { f: 'SIN_CONEXION', one: 'Sin internet', many: 'Sin internet' }];
 function Summary({ trucks, error, retry, open, onToggle, onFilter }: { trucks: LiveTruck[] | undefined; error: unknown; retry: () => unknown; open: boolean; onToggle: () => void; onFilter: (f: Filter, provider?: { id: string; name: string }) => void }) {
   const q = useDashboard(), d = q.data, me = useMe();
   const groups = useMemo(() => byProvider(trucks ?? NONE), [trucks]);
-  const parts = useMemo(() => {
-    const n = (f: Filter) => (trucks ?? NONE).filter((t) => matches(t, f)).length;
-    return [...KINDS.map((k) => ({ key: k.f as string, f: k.f as Filter | null, value: n(k.f), label: n(k.f) === 1 ? k.one : k.many, color: TRUCK_STATUS[k.f].color, always: !!k.always })), { key: 'LIBRE', f: null, value: (trucks ?? NONE).filter((t) => !t.tripId).length, label: 'Sin viaje', color: IDLE, always: true }];
-  }, [trucks]);
-  const shares = useMemo(() => percents(parts.map((p) => p.value)), [parts]);
   const amounts = d && (['PYG', 'USD'] as const).filter((c) => (d.estimatedMinor[c] ?? '0') !== '0' || c === 'PYG').map((c) => money(d.estimatedMinor[c] ?? '0', c)).join(' + ');
   return (
     <>
-      <header className="flex items-start justify-between gap-2"><h2 className="text-sm font-semibold text-ink-900">Camiones ahora</h2><Fold open={open} onToggle={onToggle} /></header>
-      <ul className="mt-2.5">{parts.filter((p) => p.always || p.value > 0).map((p) => {
-        const share = shares[parts.indexOf(p)]!, body = <>
-          <span className="flex items-baseline gap-1.5 text-body"><span className="text-ink-700">{p.label}</span><span className="text-meta tabular-nums text-ink-500">{int(p.value)}</span><b className="ml-auto font-semibold text-ink-900"><Num intro value={share} format={percent} /></b></span>
-          <span aria-hidden className="mt-1.5 block h-2 overflow-hidden rounded-full bg-ink-200"><i className="block h-full rounded-full transition-[width] duration-700" style={{ width: `${share}%`, background: p.color }} data-grow /></span></>;
-        const cls = '-mx-2 block w-[calc(100%+16px)] rounded-xl px-2 py-2 text-left';
-        return <li key={p.key} data-a>{p.f ? <button type="button" onClick={() => onFilter(p.f!)} className={cx(cls, 'transition-colors hover:bg-brand-50')}>{body}</button> : <div className={cls}>{body}</div>}</li>;
-      })}</ul>
+      <header className="flex items-start justify-between gap-2"><h2 className="text-sm font-semibold text-ink-900">{d ? 'Resumen' : 'Camiones'}</h2><Fold open={open} onToggle={onToggle} /></header>
       <div className={cx(!open && 'angosto:hidden')}>
         {!trucks && !!error ? <div className="mt-3"><ErrorState compact error={error} retry={retry} /></div> : !trucks ? <div className="mt-4"><Loading rows={4} flush /></div> : !me.can('users.view') && groups.length > 0 && (
           <ul className="-mx-2 mt-3 max-h-[232px] overflow-y-auto">{groups.map((g) => (
@@ -66,10 +52,16 @@ function Summary({ trucks, error, retry, open, onToggle, onFilter }: { trucks: L
           ))}</ul>
         )}
         {!!q.error && !d && <div className="mt-3"><ErrorState compact error={q.error} retry={q.refetch} /></div>}
-        {d && <>
-          <dl data-a className="mt-4 flex justify-between gap-3 border-t border-ink-100 pt-4">{([['Km del mes', km(d.distanceM)], [d.tripsFinished === 1 ? 'Viaje' : 'Viajes', int(d.tripsFinished)]] as const).map(([label, v]) => <div key={label} className="last:text-right"><dt className="label">{label}</dt><dd className="figure mt-0.5 text-lg">{v}</dd></div>)}</dl>
-          <p data-a className="mt-3"><span className="label block">Estimado a pagar</span><span className="figure mt-0.5 block break-words text-[26px]">{amounts}</span></p>
-        </>}
+        {d && <div className="mt-3 space-y-2">
+          <div data-a className="relative overflow-hidden rounded-2xl bg-linear-to-br from-brand-500 to-brand-800 px-4 pb-4 pt-3.5 text-white">
+            <i aria-hidden className="absolute -right-10 -top-14 h-36 w-36 rounded-full bg-white/[.07]" /><i aria-hidden className="absolute -bottom-16 right-10 h-32 w-32 rounded-full bg-white/[.06]" />
+            <p className="relative flex items-center gap-2 text-meta font-medium text-white/85"><Wallet size={15} aria-hidden />Estimado a pagar</p>
+            <p className="relative mt-1.5 break-words text-[28px] font-light leading-tight tracking-[-.02em] tabular-nums">{amounts}</p>
+          </div>
+          <dl data-a className="grid grid-cols-2 gap-2">{([[RouteIcon, 'Km del mes', int(d.distanceM / 1000)], [TruckIcon, d.tripsFinished === 1 ? 'Viaje del mes' : 'Viajes del mes', int(d.tripsFinished)]] as const).map(([Icon, label, v]) => (
+            <div key={label} className="flex min-w-0 items-center gap-2.5 rounded-2xl bg-tint px-3 py-3 ring-1 ring-inset ring-ink-100"><span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700"><Icon size={17} /></span>
+              <span className="flex min-w-0 flex-col-reverse"><dt className="text-caption text-ink-500">{label}</dt><dd className="truncate text-[15px] font-semibold leading-5 tabular-nums text-ink-900">{v}</dd></span></div>))}</dl>
+        </div>}
       </div>
     </>
   );
@@ -188,14 +180,15 @@ export function Control() {
     };
     addEventListener('keydown', key); return () => removeEventListener('keydown', key);
   }, [panel, found, selected, provider, starting]);
-  const select = (id: string | null) => { setSelected(id); setFollow(false); if (id) setUnfolded(true); };
+  // En el teléfono la ficha arranca plegada: lo que se quiere ver es el camión en el mapa.
+  const select = (id: string | null) => { setSelected(id); setFollow(false); if (id) setUnfolded(false); };
   const fold = { open: wide || unfolded, onToggle: () => setUnfolded((x) => !x) };
   return (
     <div ref={root} className="glass h-full">
       <h1 className="sr-only">Centro de control</h1>
       <MapView bare ref={attach} className="absolute inset-0" trucks={shown} selectedTruckId={selected} onSelectTruck={select} places={active} trails={lines} pois={pois} onPickPoi={setFound} pin={found?.home ? null : found} follow={follow} onFollowEnd={() => setFollow(false)} padding={padding} onView={onView} track={tripId ? track.data ?? null : null} stops={tripId ? trip.data?.stops ?? NONE : NONE} />
 
-      <section data-in="right" aria-label={truck ? `Camión ${truck.plate}` : 'Resumen de camiones'} className={cx('panel absolute z-10 overflow-y-auto overflow-x-hidden p-5 ancho:right-4 ancho:top-1/2 ancho:max-h-[calc(100%-184px)] ancho:w-[340px] ancho:-translate-y-1/2 angosto:inset-x-4 angosto:bottom-[194px] angosto:max-h-[calc(100%-412px)]', panel && !found && 'angosto:hidden')}>
+      <section data-in="right" data-tarjeta aria-label={truck ? `Camión ${truck.plate}` : 'Resumen de camiones'} className={cx('panel absolute z-10 overflow-y-auto overflow-x-hidden p-5 ancho:right-4 ancho:top-1/2 ancho:max-h-[calc(100%-184px)] ancho:w-[340px] ancho:-translate-y-1/2 angosto:inset-x-4 angosto:bottom-[194px] angosto:max-h-[calc(100%-412px)]', panel && !found && 'angosto:hidden')}>
         <div ref={card}>{truck ? <TruckCard t={truck} trip={trip.data} now={now} open={fold.open} fold={<Fold {...fold} />} onBack={() => setSelected(null)} />
           : <Summary trucks={live.trucks} error={live.error} retry={live.refetch} onFilter={(f, p) => { setFilter(f); setProvider(p ?? null); setFound(null); setPanel('camiones'); }} {...fold} />}</div>
       </section>
@@ -226,7 +219,7 @@ export function Control() {
         </div>
         <div data-in="up" role="group" aria-label="Tipo de mapa" className="panel flex items-center p-1.5 max-md:hidden"><StyleButtons /></div>
       </div>
-      <div className={cx('absolute z-10 ancho:bottom-7 ancho:right-4 angosto:left-4 angosto:top-[176px]', panel && !found && 'angosto:hidden')}><DataStatus connected={live.connected} failed={!!live.error} lastData={live.lastData} updatedAt={live.updatedAt} inTrip={trucks.some((t) => t.tripId)} /></div>
+      <div className={cx('absolute z-10 ancho:bottom-7 ancho:right-4 angosto:left-4 angosto:top-[222px]', panel && !found && 'angosto:hidden')}><DataStatus connected={live.connected} failed={!!live.error} lastData={live.lastData} updatedAt={live.updatedAt} inTrip={trucks.some((t) => t.tripId)} /></div>
     </div>
   );
 }
