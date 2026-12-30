@@ -45,6 +45,8 @@ powershell -ExecutionPolicy Bypass -File servidor\panel.ps1 -Instalar
 
 Deja el ícono **ALAS Fleet** en el Escritorio y lo abre al iniciar sesión. Muestra servidor, base, internet y acceso desde afuera; si el servidor está apagado, lo prende. Al cerrarlo queda al lado del reloj: ahí, con el botón derecho, se apaga el servidor. Se saca con `-Quitar`.
 
+**App y GitHub** muestran un botón solo cuando falta algo. *Actualizar* firma la app nueva y pide la contraseña de la clave; *Publicar* abre Ajustes → App y la carpeta con el archivo. *Subir* pregunta antes, revisa que no vaya ninguna clave y manda los cambios a `main` (`servidor/subir.ps1`). Si GitHub tiene cambios que faltan acá, no sube nada.
+
 ## Qué hace solo
 
 | Pasa esto | Hace esto |

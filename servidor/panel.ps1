@@ -79,9 +79,10 @@ foreach ($r in @(@('server', 'Servidor'), @('database', 'Base de datos'), @('int
   $dot = New-Object Windows.Shapes.Ellipse; $dot.Width = 9; $dot.Height = 9; $dot.Margin = '0,0,12,0'; $dot.Fill = $GREY
   $name = New-Object Windows.Controls.TextBlock; $name.Text = $r[1]; $name.VerticalAlignment = 'Center'; $name.FontWeight = 'SemiBold'
   $text = New-Object Windows.Controls.TextBlock; $text.VerticalAlignment = 'Center'; $text.TextAlignment = 'Right'; $text.Foreground = $INK; $text.TextTrimming = 'CharacterEllipsis'
-  foreach ($x in $dot, $name, $text) { [void]$g.Children.Add($x) }
+  $act = New-Object Windows.Controls.Button; $act.Style = $win.FindResource('Btn'); $act.Height = 28; $act.Width = 88; $act.FontSize = 12; $act.Margin = '12,0,0,0'; $act.Visibility = 'Collapsed'; [Windows.Controls.DockPanel]::SetDock($act, 'Right')
+  foreach ($x in $dot, $name, $act, $text) { [void]$g.Children.Add($x) }
   $line = New-Object Windows.Controls.Border; $line.BorderBrush = Get-Brush '#EDF1F7'; $line.BorderThickness = '0,0,0,1'; $line.Child = $g; [void]$ui.Rows.Children.Add($line)
-  $rows[$r[0]] = @{ dot = $dot; text = $text; row = $line }
+  $rows[$r[0]] = @{ dot = $dot; text = $text; row = $line; act = $act }
 }
 $rows.outside.row.Cursor = 'Hand'; $rows.outside.row.Background = [Windows.Media.Brushes]::Transparent; $rows.outside.row.ToolTip = 'Copiar la dirección'
 $rows.app.row.Visibility = 'Collapsed'; $rows.repo.row.Visibility = 'Collapsed'
@@ -102,6 +103,40 @@ function Start-Server {
   Start-Process $conhost -ArgumentList "--headless `"$node`" src/keep.ts" -WorkingDirectory $api -WindowStyle Hidden
 }
 function Set-Row($k, $brush, $text) { $rows[$k].dot.Fill = $brush; $rows[$k].text.Text = $text }
+# ---- Botones de App y GitHub
+$built = 'C:\alas-build\apps\mobile\android\app\build\outputs\apk\release'; $jobs = @{}
+function Set-Act($k, $text) { $b = $rows[$k].act; if ($text) { $b.Content = $text; $b.Visibility = 'Visible' } else { $b.Visibility = 'Collapsed' }; $b.IsEnabled = -not ($jobs[$k] -and -not $jobs[$k].HasExited) }
+function Get-Signed($v) { Join-Path (Split-Path -Parent $root) "ALAS-Fleet-$v.apk" }
+# Que falta con la app: actualizar (firmar) lo ultimo armado o publicar lo firmado.
+function Get-AppStep($v) {
+  $apk = Get-Item "$built\app-release.apk" -ErrorAction SilentlyContinue; $signed = Get-Item (Get-Signed $v) -ErrorAction SilentlyContinue
+  $ready = $apk -and (Get-Content "$built\output-metadata.json" -Raw -ErrorAction SilentlyContinue) -match "`"versionName`":\s*`"$([regex]::Escape($v))`""
+  if ($ready -and (-not $signed -or $signed.LastWriteTime -lt $apk.LastWriteTime)) { 'Actualizar' } elseif ($signed) { 'Publicar' } else { $null }
+}
+function Start-AppStep {
+  if ($rows.app.act.Content -eq 'Actualizar') { $jobs.app = Start-Process $shellExe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $root 'apps\mobile\firmar.ps1')`"" -PassThru }
+  else { Start-Process "http://localhost:$($state.port)/ajustes/app"; Start-Process (Join-Path $env:SystemRoot 'explorer.exe') "/select,`"$(Get-Signed $state.version)`"" }
+}
+function Test-Public { $u = $null; $m = Select-String -Path (Join-Path $api '.env') -Pattern '^GIT_REPO=(.+)$' | Select-Object -First 1; if ($m) { $u = $m.Matches[0].Groups[1].Value.Trim() -replace '//[^/@]+@', '//' -replace '\.git$', '' }
+  try { $q = [Net.WebRequest]::Create($u); $q.Method = 'HEAD'; $q.Timeout = 5000; $a = $q.GetResponse(); $a.Close(); $true } catch { $false } }
+function Start-Upload {
+  $what = "¿Subir los cambios a GitHub?"; $kind = 'Question'
+  if (Test-Public) { $what = "El repositorio es público: cualquiera puede ver el código. ¿Subir igual?"; $kind = 'Warning' }
+  if ([Windows.MessageBox]::Show($win, $what, 'ALAS Fleet', 'YesNo', $kind, 'No') -ne 'Yes') { return }
+  $jobs.repo = Start-Process $shellExe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'subir.ps1')`"" -WindowStyle Hidden -PassThru; [void]$jobs.repo.Handle; $state.upload = $null
+}
+$UPLOAD = @{ 2 = 'Hay una clave o un archivo privado entre los cambios. No subí nada.'; 3 = 'GitHub tiene cambios que faltan en esta PC. No subí nada.'; 4 = 'No se pudo conectar con GitHub.' }
+# Como va la subida. El vigilante compara cada 2 minutos: mientras tanto vale lo que dijo la subida.
+function Update-Upload($repo) {
+  $j = $jobs.repo; if (-not $j) { return $false }
+  if (-not $j.HasExited) { Set-Row 'repo' $AMBER 'Subiendo'; return $true }
+  if ($null -eq $state.upload) {
+    $state.upload = Get-Date; $code = $j.ExitCode
+    if ($code -ne 0) { $jobs.repo = $null; $e = if ($UPLOAD[$code]) { $UPLOAD[$code] } else { 'No se pudo subir.' }; [void][Windows.MessageBox]::Show($win, $e, 'ALAS Fleet', 'OK', 'Warning'); return $false }
+  }
+  if ($repo.state -eq 'AL_DIA' -or ((Get-Date) - $state.upload).TotalSeconds -gt 150) { $jobs.repo = $null; return $false }
+  Set-Row 'repo' $GREEN 'Al día'; return $true
+}
 function Get-Since($iso) { $m = [int]((Get-Date) - [DateTime]::Parse($iso).ToLocalTime()).TotalMinutes; if ($m -lt 1) { 'recién prendido' } elseif ($m -lt 60) { "hace $m min" } elseif ($m -lt 1440) { "hace $([int][Math]::Floor($m/60)) h" } else { "hace $([int][Math]::Floor($m/1440)) d" } }
 
 $tray = New-Object Windows.Forms.NotifyIcon; $tray.Icon = $icon; $tray.Text = 'ALAS Fleet'; $tray.Visible = -not $Foto
@@ -129,10 +164,11 @@ function Update-Panel {
     if ($s.internet) { Set-Row 'internet' $GREEN 'Conectado' } else { Set-Row 'internet' $RED 'Sin internet' }
     $t = $s.tunnel; $ui.Outside.IsEnabled = $null -ne $t; $state.quiet = $true; $ui.Outside.IsChecked = [bool]($t -and $t.on); $state.quiet = $false; $state.address = if ($t) { $t.address } else { $null }
     if (-not $t) { Set-Row 'outside' $GREY 'Sin configurar' } elseif (-not $t.on) { Set-Row 'outside' $GREY 'Apagado' } elseif (-not $t.connections) { Set-Row 'outside' $AMBER 'Conectando' } else { Set-Row 'outside' $GREEN $t.address }
-    # Solo avisan: publicar la app y subir a GitHub lo decide una persona.
+    # Firmar, publicar y subir lo decide una persona: el boton aparece solo si hace falta.
     $app = $s.versions.app; $repo = $s.versions.repo; $rows.app.row.Visibility = if ($app) { 'Visible' } else { 'Collapsed' }; $rows.repo.row.Visibility = if ($repo) { 'Visible' } else { 'Collapsed' }
-    if ($app) { if ($app.state -eq 'AL_DIA') { Set-Row 'app' $GREEN "$($app.local) al día" } else { Set-Row 'app' $AMBER "Falta publicar $($app.local)" } }
-    if ($repo) { if ($repo.state -eq 'AL_DIA') { Set-Row 'repo' $GREEN 'Al día' } elseif ($repo.state -eq 'SIN_RESPUESTA') { Set-Row 'repo' $GREY 'Sin respuesta' } else { Set-Row 'repo' $AMBER $(if ($repo.files -gt 1) { "$($repo.files) cambios sin subir" } else { 'Cambios sin subir' }) } }
+    if ($app) { if ($app.state -eq 'AL_DIA') { Set-Row 'app' $GREEN "$($app.local) al día"; Set-Act 'app' $null } else { $state.version = $app.local; $step = Get-AppStep $app.local; Set-Row 'app' $AMBER $(if ($step -eq 'Actualizar') { "Falta actualizar $($app.local)" } else { "Falta publicar $($app.local)" }); Set-Act 'app' $step } }
+    if ($repo -and (Update-Upload $repo)) { Set-Act 'repo' $null }
+    elseif ($repo) { Set-Act 'repo' $(if ($repo.state -eq 'FALTA_SUBIR') { 'Subir' }); if ($repo.state -eq 'AL_DIA') { Set-Row 'repo' $GREEN 'Al día' } elseif ($repo.state -eq 'SIN_RESPUESTA') { Set-Row 'repo' $GREY 'Sin respuesta' } else { Set-Row 'repo' $AMBER $(if ($repo.files -gt 1) { "$($repo.files) cambios sin subir" } else { 'Cambios sin subir' }) } }
     if ($s.server -ne 'OK') { $level = 'medio'; $big = if ($s.server -eq 'CAIDO') { 'Se cayó' } else { 'Arrancando' }; $small = 'Vuelve solo en un momento' }
     elseif (-not $s.internet) { $big = 'Sin internet'; $small = 'Revisá el módem o el cable. Al volver sigue solo' }
     elseif ($s.database -eq $false) { $big = 'Base sin respuesta'; $small = 'Supabase no contesta. Sigo intentando' }
@@ -156,6 +192,8 @@ function Update-Panel {
   }
 }
 
+$rows.app.act.Add_Click({ Start-AppStep; Update-Panel }); $rows.repo.act.Add_Click({ Start-Upload; Update-Panel })
+[Windows.Automation.AutomationProperties]::SetName($rows.repo.act, 'Subir a GitHub')
 $ui.Open.Add_Click({ Open-System })
 $ui.Power.Add_Click({ if ($ui.Power.Content -eq 'Prender') { $state.paused = $false; $state.tries = 0; Start-Server } else { [void](Send-Order 'reiniciar') }; Update-Panel })
 $ui.Outside.Add_Click({ if (-not $state.quiet) { [void](Send-Order $(if ($ui.Outside.IsChecked) { 'afuera si' } else { 'afuera no' })); Update-Panel } })
@@ -177,7 +215,17 @@ if ([Windows.SystemParameters]::ClientAreaAnimation) {
   $ui.HaloS.BeginAnimation([Windows.Media.ScaleTransform]::ScaleXProperty, $a); $ui.HaloS.BeginAnimation([Windows.Media.ScaleTransform]::ScaleYProperty, $a)
   $f = New-Object Windows.Media.Animation.DoubleAnimation 0, 1, ([Windows.Duration][TimeSpan]::FromSeconds(0.35)); $win.BeginAnimation([Windows.Window]::OpacityProperty, $f)
 }
-$clock = New-Object Windows.Threading.DispatcherTimer; $clock.Interval = [TimeSpan]::FromSeconds(3); $clock.Add_Tick({ try { Update-Panel; if ($wake.WaitOne(0)) { Show-Panel } } catch { } })
+# Si este archivo cambio y esta bien escrito, se vuelve a abrir solo con lo nuevo.
+$born = (Get-Item $PSCommandPath).LastWriteTimeUtc
+function Update-Self {
+  $now = (Get-Item $PSCommandPath).LastWriteTimeUtc
+  if ($now -eq $born -or ([DateTime]::UtcNow - $now).TotalSeconds -lt 10 -or @($jobs.Values | Where-Object { $_ -and -not $_.HasExited }).Count) { return }
+  $wrong = $null; [void][Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$wrong); $script:born = $now
+  if ($wrong) { return }
+  $mutex.ReleaseMutex(); $mutex.Dispose(); Start-Process $conhost -ArgumentList $panelArgs -WorkingDirectory $PSScriptRoot -WindowStyle Hidden
+  $clock.Stop(); $state.exit = $true; $tray.Visible = $false; $win.Close(); [Windows.Threading.Dispatcher]::ExitAllFrames()
+}
+$clock = New-Object Windows.Threading.DispatcherTimer; $clock.Interval = [TimeSpan]::FromSeconds(3); $clock.Add_Tick({ try { Update-Panel; if ($wake.WaitOne(0)) { Show-Panel }; Update-Self } catch { } })
 Update-Panel; $win.Show()
 if ($Foto) {
   $stop = New-Object Windows.Threading.DispatcherTimer; $stop.Interval = [TimeSpan]::FromSeconds(2); $stop.Add_Tick({
