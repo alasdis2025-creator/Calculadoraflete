@@ -1,3 +1,4 @@
+import { guideColor as colorOf } from '@alas/core/guide';
 import type { ExpressionSpecification, FilterSpecification, GeoJSONSourceSpecification, LayerSpecification, SymbolLayerSpecification } from 'maplibre-gl';
 import { collection } from './features.ts';
 
@@ -82,13 +83,8 @@ function modelLabel(source: SourceId, id: string, text: LabelPaint, filter?: Fil
 /** Recorrido en vivo. La cola que dibuja la capa 3D usa el mismo color. Con un camión elegido, los demás se apagan. */
 export const TRAIL = { color: '#17729E', night: '#3A8DB5', width: 3.5, selected: '#0D5B83', selectedNight: '#45B0EC', selectedWidth: 6, opacity: 0.95, oldOpacity: 0.5, dimmed: 0.28 } as const;
 
-/** El trayecto dibujado hasta `k` (0 a 1), de más intenso en el camión a más claro en el destino. */
-export function guideColor(k: number, night: boolean, edge = false): ExpressionSpecification {
-  const [a, b] = edge ? (night ? ['11,24,48', '11,24,48'] : ['255,255,255', '255,255,255']) : night ? ['88,178,232', '142,206,240'] : ['58,143,196', '118,184,224'], at = (t: number, alpha: number) => { const [p, q] = [a!, b!].map((s) => s.split(',').map(Number)); return `rgba(${p!.map((v, i) => Math.round(v + (q![i]! - v) * t)).join(',')},${alpha})`; };
-  if (k >= 1) return ['interpolate', ['linear'], ['line-progress'], 0, at(0, 1), 1, at(1, 1)];
-  const tip = Math.min(0.998, Math.max(0.0002, k)), end = Math.min(0.9995, tip * 1.15 + 0.004);
-  return ['interpolate', ['linear'], ['line-progress'], 0, at(0, k > 0 ? 1 : 0), tip, at(tip, k > 0 ? 1 : 0), end, at(end, 0), 1, at(1, 0)];
-}
+/** Los colores del trayecto son los mismos en el panel y en la app. */
+export const guideColor = (k: number, night: boolean, edge = false) => colorOf(k, night, edge) as unknown as ExpressionSpecification;
 
 /** Las líneas engordan al acercarse, como una calle. La cola 3D pide el mismo grosor con `lineWidthAt`. */
 const GROW: readonly [zoom: number, k: number][] = [[5, 0.5], [8, 0.72], [11, 1], [14, 1.4], [17, 2.1], [19, 2.8]];

@@ -153,18 +153,18 @@ export async function buildApp(o: AppOptions) {
     r.get('/live', roles(AOP), async (rq) => ({ items: await T.liveTrucks(ctx, undefined, F.scopeOf(rq.me)) }));
     r.get('/live/tracks', roles(AOP), async (rq) => ({ items: await liveTrails(ctx, F.scopeOf(rq.me)) }));
     // Sin la base de lugares el mapa sigue andando: `ready` avisa que solo se buscan camiones y lugares propios.
-    r.get('/geo/search', roles(AOP), async (rq) => {
+    r.get('/geo/search', roles([...AOP, 'CONDUCTOR']), async (rq) => {
       const coord = (max: number) => z.coerce.number().min(-max).max(max).optional();
       const f = z.object({ q: z.string().trim().max(100), limit: z.coerce.number().int().min(1).max(20).default(8), lat: coord(90), lon: coord(180) }).parse(rq.query), index = await geo();
       return { ready: index !== null, items: index?.search(f.q, f.limit, f.lat !== undefined && f.lon !== undefined ? { lat: f.lat, lon: f.lon } : undefined) ?? [] };
     });
     // Trayecto sugerido. `ready: false` = falta la red de calles; `path: null` = no hay camino, y nunca se reemplaza por una recta.
-    r.get('/geo/route', roles(AOP), async (rq) => {
+    r.get('/geo/route', roles([...AOP, 'CONDUCTOR']), async (rq) => {
       const at = z.string().regex(/^-?\d{1,3}(\.\d+)?,-?\d{1,3}(\.\d+)?$/).transform((s) => { const [lat, lon] = s.split(',').map(Number) as [number, number]; return { lat, lon }; }).refine((p) => Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180);
       const f = z.object({ from: at, to: at, heading: z.coerce.number().min(0).max(360).optional() }).parse(rq.query), found = await roads.route(f.from, f.to, f.heading ?? null);
       return found.ready ? found : { ready: false, path: null };
     });
-    r.get('/geo/near', roles(AOP), async (rq) => { const p = z.object({ lat: z.coerce.number().min(-90).max(90), lon: z.coerce.number().min(-180).max(180) }).parse(rq.query); return { item: (await geo())?.nearest(p.lat, p.lon) ?? null }; });
+    r.get('/geo/near', roles([...AOP, 'CONDUCTOR']), async (rq) => { const p = z.object({ lat: z.coerce.number().min(-90).max(90), lon: z.coerce.number().min(-180).max(180) }).parse(rq.query); return { item: (await geo())?.nearest(p.lat, p.lon) ?? null }; });
     r.get('/geo/pois', roles(AOP), async () => { const index = await geo(); return { ready: index !== null, items: index?.pois ?? {} }; });
     r.get('/live/stream', roles(AOP), (rq, rp) => {
       const scope = F.scopeOf(rq.me);

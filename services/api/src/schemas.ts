@@ -18,7 +18,7 @@ export const SPoint = z.object({
 export const SStart = z.object({
   id: uid, truckId: uid, driverId: uid, plannedTripId: uid.nullable(), startedAt: time, odometerStartKm: odo.nullable(),
   originPlaceId: uid.nullable(), destinationPlaceId: uid.nullable(), originText: note(200), destinationText: note(200),
-  startLat: lat.nullable(), startLon: lon.nullable(),
+  startLat: lat.nullable(), startLon: lon.nullable(), destinationLat: lat.nullish(), destinationLon: lon.nullish(),
 });
 export const SFinish = z.object({ tripId: uid, finishedAt: time, odometerEndKm: odo.nullable(), notes: note(2000), lastSeq: z.int().min(0).max(INT) });
 export const SEvent = z.object({

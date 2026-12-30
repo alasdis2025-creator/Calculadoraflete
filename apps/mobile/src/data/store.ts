@@ -20,6 +20,7 @@ export interface FixContext { source: LocationSource; batteryPct: number | null;
 export interface NewTrip {
   driverId: string; truckId: string; plate: string; plannedTripId: string | null; odometerStartKm: number | null;
   originPlaceId: string | null; destinationPlaceId: string | null; originText: string | null; destinationText: string | null;
+  /** Ubicación de `destinationText`, si se buscó o se marcó. */ destinationSpot?: { lat: number; lon: number } | null;
   originLabel: string | null; destinationLabel: string | null; startFix: RawFix | null;
   /** Salida sin señal: lo anterior a esta hora GPS es de antes del viaje. */ afterMs?: number | null;
 }
@@ -61,6 +62,7 @@ export class Store {
         id, truckId: n.truckId, driverId: n.driverId, plannedTripId: n.plannedTripId, startedAt: iso(startedMs), odometerStartKm: n.odometerStartKm,
         originPlaceId: n.originPlaceId, destinationPlaceId: n.destinationPlaceId, originText: text(n.originText, 200), destinationText: text(n.destinationText, 200),
         startLat: n.startFix?.lat ?? null, startLon: n.startFix?.lon ?? null,
+        ...(n.destinationSpot && !n.destinationPlaceId && text(n.destinationText, 200) ? { destinationLat: n.destinationSpot.lat, destinationLon: n.destinationSpot.lon } : {}),
       };
       this.db.run(`INSERT INTO trips(id, driver_id, truck_id, plate, started_ms, odometer_start_km, origin, destination, start_fix_ms, active, payload)
         VALUES (?,?,?,?,?,?,?,?,?,1,?)`, id, n.driverId, n.truckId, n.plate, startedMs, n.odometerStartKm ?? 0, n.originLabel, n.destinationLabel, n.startFix?.t ?? n.afterMs ?? null, JSON.stringify(s));

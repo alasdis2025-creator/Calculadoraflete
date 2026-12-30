@@ -6,6 +6,7 @@
     "paths": {
       "@alas/core/types": ["../../packages/core/src/types.ts"],
       "@alas/core/links": ["../../packages/core/src/links.ts"],
+      "@alas/core/guide": ["../../packages/core/src/guide.ts"],
       "@alas/core/gps": ["../../packages/core/src/gps/index.ts"]
     }
   },

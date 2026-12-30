@@ -26,6 +26,7 @@ Al 29/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado
 | Freno de GPS al iniciar viaje | Hecho | Web: navegador en tamaño teléfono con GPS simulado (apagado, sin señal, al prenderlo sigue solo). App: tests de la decisión. **Sin probar en teléfono** |
 | Tablero de proveedores y precio por km de cada camión | Hecho | Tests de permisos, fechas y todo o nada; navegador en computadora y teléfono |
 | Trayecto por las calles hasta el destino | Hecho | Tests con una red de prueba; rutas conocidas medidas (Asunción–Ciudad del Este 332 km); navegador con GPS simulado: se dibuja, avanza y recalcula al desviarse. **Sin probar en un camión** |
+| App 0.3.0: check de GPS, destino opcional, mapa que sigue al camión y trayecto | Código hecho | Tests de la lógica y del servidor; APK compilado. **Las pantallas nuevas no se vieron en un teléfono** |
 | App en iPhone | Configurada | El código se empaqueta en esta PC. **Sin compilar**: hace falta cuenta de Apple y una Mac o la nube |
 | Ajuste a rutas (`packages/routing`) | Hecho | Tests con respuestas simuladas. **Sin motor real instalado** |
 | Rastreadores con SIM (Traccar) | Entrada de datos hecha | **Sin equipo ni servidor Traccar real** |

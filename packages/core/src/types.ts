@@ -98,6 +98,7 @@ export interface TripStart {
   id: Uuid; truckId: Uuid; driverId: Uuid; plannedTripId: Uuid | null; startedAt: IsoTime; odometerStartKm: number | null;
   originPlaceId: Uuid | null; destinationPlaceId: Uuid | null; originText: string | null; destinationText: string | null;
   startLat: number | null; startLon: number | null;
+  /** Dónde queda `destinationText`, si se buscó o se marcó en el mapa. */ destinationLat?: number | null; destinationLon?: number | null;
 }
 export interface TripFinish { tripId: Uuid; finishedAt: IsoTime; odometerEndKm: number | null; notes: string | null; lastSeq: number; }
 export type DriverEventKind = 'INCIDENCIA' | 'OBSERVACION' | 'GPS_PERDIDO' | 'GPS_RECUPERADO' | 'RED_PERDIDA' | 'RED_RECUPERADA' | 'APP_REINICIADA' | 'PERMISO_REVOCADO';

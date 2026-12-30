@@ -64,7 +64,7 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | GET `/live/tracks` | A O | `{ items: [{ truckId, tripId, lines: [lon,lat][][] }] }` de los viajes en curso; cada tramo entre huecos es una línea aparte |
 | GET `/geo/search?q=&limit=&lat=&lon=` | A O | `{ ready, items: [{ id, name, kind, detail, lat, lon }] }`. `lat`/`lon` acercan los resultados a esa zona. `ready: false` = falta la base de lugares |
 | GET `/geo/pois` | A O | `{ ready, items: { COMBUSTIBLE, TALLER, SALUD, POLICIA, COMIDA: [lon, lat, nombre, detalle][] } }` |
-| GET `/geo/route?from=lat,lon&to=lat,lon&heading=` | A O P | `{ ready, path: { distanceM, durationS, line: [lon, lat][] } \| null }`. Guía por las calles; no suma km. `ready: false` = falta la red de calles; `path: null` = no hay camino |
+| GET `/geo/route?from=lat,lon&to=lat,lon&heading=` | A O P C | `{ ready, path: { distanceM, durationS, line: [lon, lat][] } \| null }`. Guía por las calles; no suma km. `ready: false` = falta la red de calles; `path: null` = no hay camino |
 | GET `/live/stream` | A O | Server-Sent Events, `event: truck`, dato `LiveTruck` (usar fetch con Bearer, no EventSource) |
 | GET `/trips` `?status&providerId&truckId&from&to&q` | A O F | |
 | POST `/trips` | A O | crea PROGRAMADO. Alcanza con camión, conductor y `scheduledFor`; origen, destino y ruta son opcionales |

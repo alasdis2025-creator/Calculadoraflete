@@ -43,10 +43,13 @@ test('ciudades recorridas: en orden, con los km de cada una y sin adivinar en lo
 let e: Env;
 before(async () => { e = await setup(); });
 after(() => e.close());
-test('la API busca solo para la oficina y sin base de lugares lo avisa', async () => {
+test('la API busca para la oficina y el conductor, y sin base de lugares lo avisa', async () => {
   const r = await e.ok('oper', 'GET', '/geo/search?q=asuncion');
   assert.equal(typeof r.ready, 'boolean');
-  assert.equal((await e.call('chofer', 'GET', '/geo/search?q=asuncion')).status, 403);
+  // El conductor busca su destino desde la app; Finanzas no.
+  assert.equal((await e.call('chofer', 'GET', '/geo/search?q=asuncion')).status, 200);
+  assert.equal((await e.call('fin', 'GET', '/geo/search?q=asuncion')).status, 403);
+  assert.equal((await e.call('fin', 'GET', '/geo/route?from=-25.3,-57.6&to=-25.4,-57.1')).status, 403);
   assert.equal((await e.call('fin', 'GET', '/geo/pois')).status, 403);
   assert.equal((await e.call('oper', 'GET', '/geo/search?q=a&lat=500')).status, 400);
   const dir = await mkdtemp(join(tmpdir(), 'alas-geo-')), load = geoLoader(join(dir, 'x.json'));

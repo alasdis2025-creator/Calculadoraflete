@@ -170,15 +170,17 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
     if (truck!.odometer_ref_km != null && s.odometerStartKm != null && s.odometerStartKm < Number(truck!.odometer_ref_km)) reasons.push('ODOMETRO_MENOR_AL_DE_REFERENCIA');
     const other = await activeOther(q, s.id, s.truckId, driverId);
     if (other) reasons.push('VIAJE_SIMULTANEO');
-    const vals = [s.id, asg.provider_id, s.truckId, driverId, s.originPlaceId, s.destinationPlaceId, s.originText, s.destinationText, s.startedAt, s.startLat, s.startLon, s.odometerStartKm, other?.id ?? null, JSON.stringify(reasons), now];
+    // La ubicación acompaña al texto: un lugar de ALAS ya tiene la suya.
+    const spot = !s.destinationPlaceId && !!s.destinationText && s.destinationLat != null && s.destinationLon != null;
+    const vals = [s.id, asg.provider_id, s.truckId, driverId, s.originPlaceId, s.destinationPlaceId, s.originText, s.destinationText, s.startedAt, s.startLat, s.startLon, s.odometerStartKm, other?.id ?? null, JSON.stringify(reasons), now, spot ? s.destinationLat : null, spot ? s.destinationLon : null];
     const planned = s.plannedTripId ? (await q.query(`select id from trips where id = $1 and status = 'PROGRAMADO' and driver_id = $2 and truck_id = $3 for update`, [s.plannedTripId, driverId, s.truckId]))[0] : null;
     if (!planned && dup) return reject(s.id, 'ID_EN_USO', 'El viaje programado es de otro conductor o camión.');
     // El viaje programado pasa a ser este mismo viaje y conserva su código.
     if (planned) await q.query(`update trips set id = $1, status = 'EN_CURSO', provider_id = $2, truck_id = $3, driver_id = $4, origin_place_id = coalesce((select id from places where id = $5), origin_place_id), destination_place_id = coalesce((select id from places where id = $6), destination_place_id),
-      origin_text = coalesce($7, origin_text), destination_text = coalesce($8, destination_text), started_at = $9, start_lat = $10, start_lon = $11, odometer_start_km = $12, conflict_with = $13, review_reasons = $14::jsonb, received_at = $15, dirty = true
-      where id = $16`, [...vals, planned.id]);
-    else await q.query(`insert into trips(id, status, provider_id, truck_id, driver_id, origin_place_id, destination_place_id, origin_text, destination_text, started_at, start_lat, start_lon, odometer_start_km, conflict_with, review_reasons, received_at, dirty)
-      values ($1,'EN_CURSO',$2,$3,$4,(select id from places where id=$5),(select id from places where id=$6),$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,true)`, vals);
+      origin_text = coalesce($7, origin_text), destination_text = coalesce($8, destination_text), destination_lat = case when $8::text is null then destination_lat else $16::float8 end, destination_lon = case when $8::text is null then destination_lon else $17::float8 end, started_at = $9, start_lat = $10, start_lon = $11, odometer_start_km = $12, conflict_with = $13, review_reasons = $14::jsonb, received_at = $15, dirty = true
+      where id = $18`, [...vals, planned.id]);
+    else await q.query(`insert into trips(id, status, provider_id, truck_id, driver_id, origin_place_id, destination_place_id, origin_text, destination_text, started_at, start_lat, start_lon, odometer_start_km, conflict_with, review_reasons, received_at, destination_lat, destination_lon, dirty)
+      values ($1,'EN_CURSO',$2,$3,$4,(select id from places where id=$5),(select id from places where id=$6),$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16,$17,true)`, vals);
     if (other) await raiseAlert(q, { kind: 'CONFLICTO_VIAJE', tripId: s.id, truckId: s.truckId, providerId: asg.provider_id, detail: `${truck!.plate}: viaje iniciado con ${other.code} todavía en curso.`, key: `conflicto:${s.id}` }, now);
     await audit(q, me, 'INICIAR_VIAJE', 'trips', s.id, null, { startedAt: s.startedAt, odometerStartKm: s.odometerStartKm, reasons });
     acked.starts.push(s.id);

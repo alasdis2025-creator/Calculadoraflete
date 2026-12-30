@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Keyboard } from 'react-native';
 import { checkStart, parseOdometer } from '../../domain/odometer.ts';
 import { fmtOdo, NO_DATA } from '../../domain/format.ts';
 import { goodFix, phoneGate } from '../../domain/start-gate.ts';
@@ -10,15 +10,17 @@ import { resolveNeed } from '../../platform/setup.ts';
 import { currentFix, ensureTracking, lastKnownMs, requireCanTrack, SOURCE } from '../../platform/tracking.ts';
 import { GpsGate } from '../gps-gate.tsx';
 import { Button, Card, confirm, Field, Notice, Page, T, useAction, useApp } from '../kit.tsx';
-import { Ready } from '../ready.tsx';
+import { GpsOn, Ready } from '../ready.tsx';
+import { DestinationPicker, NOWHERE, PickOnMap } from '../destination.tsx';
+import type { Destination } from '../destination.tsx';
 
 export function NewTrip() {
   const { rt, go, home } = useApp();
   const boot = rt.bootstrap();
   const [planned, setPlanned] = useState<ServerTrip | null>(null);
   const [truckId, setTruckId] = useState<string | null>(boot?.trucks.length === 1 ? boot.trucks[0]!.id : null);
-  const [from, setFrom] = useState<Place | null>(null), [to, setTo] = useState<Place | null>(null);
-  const [fromText, setFromText] = useState(''), [toText, setToText] = useState(''), [odo, setOdo] = useState('');
+  const [from, setFrom] = useState<Place | null>(null), [to, setTo] = useState<Destination>(NOWHERE), [marking, setMarking] = useState(false);
+  const [fromText, setFromText] = useState(''), [odo, setOdo] = useState('');
   const [busy, run] = useAction(), [gate, setGate] = useState<Gate | null>(null), here = useRef(true);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   const truck: Truck | undefined = boot?.trucks.find((k) => k.id === truckId), asks = rt.usesOdometer(), km = asks ? parseOdometer(odo) : null;
@@ -45,11 +47,13 @@ export function NewTrip() {
     if (AppState.currentState !== 'active') throw new AppError('APP_OCULTA', 'Dejá la app abierta hasta que empiece el viaje.');
     rt.store.startTrip({
       driverId: rt.session!.user.driverId!, truckId: truck.id, plate: truck.plate, plannedTripId: planned?.id ?? null, odometerStartKm: km,
-      originPlaceId: from?.id ?? null, destinationPlaceId: to?.id ?? null, originText: from ? null : fromText, destinationText: to ? null : toText,
-      originLabel: planned?.originName ?? from?.name ?? (fromText.trim() || null), destinationLabel: planned?.destinationName ?? to?.name ?? (toText.trim() || null), startFix: fix, afterMs: known === null ? null : known + 1,
+      originPlaceId: from?.id ?? null, destinationPlaceId: to.place?.id ?? null, originText: from ? null : fromText, destinationText: to.place ? null : to.text, destinationSpot: to.spot,
+      originLabel: planned?.originName ?? from?.name ?? (fromText.trim() || null), destinationLabel: planned?.destinationName ?? to.place?.name ?? (to.text.trim() || null), startFix: fix, afterMs: known === null ? null : known + 1,
     });
     if (fix) rt.recorder.record([fix], { source: SOURCE });
     home(); go({ name: 'viaje' });
+    // Con posición se abre el mapa y se acerca al camión; "Volver" lleva al viaje.
+    if (fix) go({ name: 'recorrido', tripId: rt.store.activeTrip()!.id });
     // El viaje ya está guardado. Si el sistema no deja encender el seguimiento, la pantalla del viaje lo muestra y se reintenta.
     await ensureTracking(rt);
     void rt.sync({ force: true });
@@ -57,9 +61,10 @@ export function NewTrip() {
 
   if (!boot) return <Page title="Iniciar viaje"><Notice tone="warn">Conectate para ver tus camiones.</Notice></Page>;
   if (gate) return <GpsGate gate={gate} busy={busy} onFix={() => start({ again: true, fixing: gate })} onCheck={() => start({ again: true })} onAnyway={() => start({ again: true, anyway: true })} onCancel={() => setGate(null)} />;
+  if (marking) return <PickOnMap onCancel={() => setMarking(false)} onPick={(d) => { setTo(d); setMarking(false); }} />;
   return (
-    <Page title="Iniciar viaje" back={!busy} footer={<Button label="Iniciar viaje" busy={busy} disabled={!truck || (asks && km === null) || (!planned && !to && !toText.trim())} onPress={() => start()} />}>
-      <Ready quiet />
+    <Page title="Iniciar viaje" back={!busy} footer={<Button label="Iniciar viaje" busy={busy} disabled={!truck || (asks && km === null)} onPress={() => start()} />}>
+      <GpsOn /><Ready quiet />
       {plannedHere.length ? <><T bold>Programados</T>{plannedHere.map((p) => (
         <Card key={p.id} selected={planned?.id === p.id} onPress={() => { const on = planned?.id !== p.id; setPlanned(on ? p : null); if (on) setTruckId(p.truckId); }}>
           <T bold>{p.code} · {p.plate}</T><T>{p.originName ?? NO_DATA} → {p.destinationName ?? NO_DATA}</T>
@@ -71,7 +76,7 @@ export function NewTrip() {
         </Card>)) : <Notice tone="warn">Sin camión asignado. Avisá a la oficina.</Notice>}
       {planned ? null : <>
         <PlacePicker label="Origen" places={boot.places} value={from} onPick={setFrom} text={fromText} onText={setFromText} />
-        <PlacePicker label="Destino" places={boot.places} value={to} onPick={setTo} text={toText} onText={setToText} />
+        <DestinationPicker value={to} onChange={setTo} onMap={() => { Keyboard.dismiss(); setMarking(true); }} />
       </>}
       {asks ? <Field label="Odómetro (km)" value={odo} onChangeText={setOdo} keyboardType="decimal-pad"
         hint={odo && km === null ? 'Número no válido. Ej.: 123456' : km !== null ? `= ${fmtOdo(km)}` : truck ? `Último: ${fmtOdo(refKm)}` : undefined} /> : null}

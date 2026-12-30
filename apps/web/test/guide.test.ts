@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ahead, measured, progress } from '../src/lib/guide.ts';
+import { ahead, measured, progress } from '@alas/core/guide';
 
 // 1 km hacia el este y 1 km de vuelta por la misma calle.
 const K = 0.00994, r = measured({ distanceM: 2000, durationS: 200, line: [[-57.6, -25.3], [-57.6 + K, -25.3], [-57.6, -25.3]] });

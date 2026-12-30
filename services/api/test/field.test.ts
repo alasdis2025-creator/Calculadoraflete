@@ -161,3 +161,14 @@ test('dar de baja al proveedor corta el acceso de su usuario', async () => {
   await fails(as('otro', 'GET', '/live'), 401);
   await fails(e.call(null, 'POST', '/auth/login', { username: 'dos', password: PASS }), 401);
 });
+test('la app manda el destino marcado y sin señal llega igual; con lugar propio vale el del lugar', async () => {
+  const at = { destinationText: 'Cerca de Itá', destinationLat: -25.5, destinationLon: -57.36 }, a = { ...start(e.a, e.clock.t), ...at };
+  await e.ok('chofer', 'POST', '/sync', batch({ starts: [a] }));
+  const seen = await e.ok('admin', 'GET', `/trips/${a.id}`), boot = await e.ok('chofer', 'GET', '/driver/bootstrap');
+  assert.deepEqual([seen.destinationName, seen.destinationLat, seen.destinationLon], ['Cerca de Itá', -25.5, -57.36]);
+  assert.deepEqual([boot.activeTrip.destinationLat, boot.activeTrip.destinationLon], [-25.5, -57.36]);
+  // Una app anterior no manda ubicación, y sin destino también sale.
+  const b = { ...start(e.b, e.clock.t), destinationText: null };
+  await e.ok('chofer2', 'POST', '/sync', batch({ starts: [b] }));
+  const bare = await e.ok('admin', 'GET', `/trips/${b.id}`); assert.deepEqual([bare.destinationName, bare.destinationLat], [null, null]);
+});
