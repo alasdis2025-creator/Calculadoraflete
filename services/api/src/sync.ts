@@ -8,17 +8,26 @@ import { SBatch, SEvent, SFinish, SPoint, SStart } from './schemas.ts';
 import { ApiError } from './errors.ts';
 
 /** Viajes que parecían simultáneos solo porque este fin llegó después: si salieron más tarde, no había conflicto. */
-export async function releaseConflicts(q: Q, tripId: string, finishedAt: Date, now: Date) {
+export async function releaseConflicts(q: Q, tripId: string, finishedAt: Date, now: Date, why = 'El viaje anterior había terminado antes; su cierre llegó después.') {
   for (const c of await q.query('select id, truck_id, driver_id, started_at, status from trips where conflict_with = $1 order by started_at for update', [tripId])) {
-    if (+c.started_at < +finishedAt) continue;
+    // Sí se superpusieron: queda para revisar, pero el que sigue andando vuelve al mapa.
+    if (+c.started_at < +finishedAt) { if (c.status === 'EN_CURSO' && !(await activeOther(q, c.id, c.truck_id, c.driver_id))) await q.query('update trips set conflict_with = null, dirty = true where id = $1', [c.id]); continue; }
     const other = c.status === 'EN_CURSO' ? await activeOther(q, c.id, c.truck_id, c.driver_id) : undefined;
     if (other) { await q.query('update trips set conflict_with = $2 where id = $1', [c.id, other.id]); continue; }
     await q.query(`update trips set conflict_with = null, review_reasons = review_reasons - 'VIAJE_SIMULTANEO', dirty = true where id = $1`, [c.id]);
-    await q.query(`update alerts set resolved_at = $2, resolution = 'El viaje anterior había terminado antes; su cierre llegó después.' where dedupe_key = $1 and resolved_at is null`, [`conflicto:${c.id}`, now]);
+    await q.query(`update alerts set resolved_at = $2, resolution = $3 where dedupe_key = $1 and resolved_at is null`, [`conflicto:${c.id}`, now, why]);
   }
 }
 async function activeOther(q: Q, id: string, truckId: string, driverId: string): Promise<Row | undefined> {
   return (await q.query(`select id, code from trips where status = 'EN_CURSO' and conflict_with is null and id <> $1 and (truck_id = $2 or driver_id = $3) limit 1`, [id, truckId, driverId]))[0];
+}
+
+/** Número de este teléfono dentro del viaje, desde 1. El viaje ya está tomado por la transacción. */
+export async function phoneNo(q: Q, trip: Row, deviceId: string): Promise<number> {
+  const known = (trip.phones as string[]).indexOf(deviceId);
+  if (known >= 0) return known + 1;
+  await q.query('update trips set phones = array_append(phones, $2) where id = $1', [trip.id, deviceId]);
+  return trip.phones.push(deviceId);
 }
 
 type Start = z.infer<typeof SStart>; type Finish = z.infer<typeof SFinish>; type Point = z.infer<typeof SPoint>;
@@ -82,14 +91,15 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
   }
 
   const ids = [...new Set([...points.map((p) => p.tripId), ...events.map((e) => e.tripId)].filter((x): x is string => !!x))];
-  const trips = new Map((await q.query('select id, truck_id, driver_id, status from trips where id = any($1::uuid[]) for update', [ids])).map((t) => [t.id as string, t]));
-  const okPoints: Point[] = [];
+  const trips = new Map((await q.query('select id, truck_id, driver_id, status, phones from trips where id = any($1::uuid[]) for update', [ids])).map((t) => [t.id as string, t]));
+  const okPoints: Point[] = [], phone = new Map<string, number>(), deviceId = b.deviceId.replaceAll('\0', '');
   for (const p of points) {
     const t = own(p.id, trips.get(p.tripId ?? ''));
     if (!t) continue;
     if (t.truck_id !== p.truckId) reject(p.id, 'CAMION_DISTINTO', 'El punto es de otro camión que el del viaje.'); else okPoints.push(p);
   }
   if (okPoints.length) {
+    for (const tripId of new Set(okPoints.map((p) => p.tripId!))) phone.set(tripId, await phoneNo(q, trips.get(tripId)!, deviceId));
     // Primero todos juntos; si la base rechaza alguno, de a uno para apartar solo el culpable.
     if (await guard(() => insertPoints(okPoints))) for (const p of okPoints) { const err = await guard(() => insertPoints([p])); if (err) reject(p.id, 'NO_GUARDADO', NOT_STORED + err); }
     // Se confirma leyendo lo guardado, no por no haber fallado: un id repetido con otro contenido no se da por recibido.
@@ -113,7 +123,7 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
   const touched = [...new Set([...acked.starts, ...acked.finishes, ...ids.filter((i) => trips.get(i)?.driver_id === driverId)])];
   await q.query('update trips set dirty = true, process_retry_at = null where id = any($1::uuid[])', [touched]);
   await q.query('insert into sync_batches(batch_id, user_id, device_id, received_at, counts) values ($1,$2,$3,$4,$5::jsonb) on conflict do nothing',
-    [b.batchId, me.id, b.deviceId.replaceAll('\0', ''), now, JSON.stringify({ starts: acked.starts.length, points: acked.points.length, events: acked.events.length, finishes: acked.finishes.length, rejected: rejected.length })]);
+    [b.batchId, me.id, deviceId, now, JSON.stringify({ starts: acked.starts.length, points: acked.points.length, events: acked.events.length, finishes: acked.finishes.length, rejected: rejected.length })]);
 
   // Mapa en vivo: un camión por vez, siempre con su viaje en curso.
   const live = await q.query(`select k.id as truck_id, (select a.id from trips a where a.truck_id = k.id and a.status = 'EN_CURSO' and a.conflict_with is null) as active
@@ -136,10 +146,10 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
     return t;
   }
   async function insertPoints(list: Point[]) {
-    await q.query(`insert into gps_points(id, trip_id, truck_id, seq, lat, lon, device_time, received_at, accuracy_m, speed_mps, heading_deg, altitude_m, source, battery_pct, online, mocked)
-      select id, "tripId", "truckId", seq, lat, lon, "deviceTime", $2, "accuracyM", "speedMps", "headingDeg", "altitudeM", source, "batteryPct", online, mocked
-      from jsonb_to_recordset($1::jsonb) as x(id uuid, "tripId" uuid, "truckId" uuid, seq int, lat float8, lon float8, "deviceTime" timestamptz, "accuracyM" float8, "speedMps" float8, "headingDeg" float8, "altitudeM" float8, source text, "batteryPct" float8, online boolean, mocked boolean)
-      on conflict (id) do nothing`, [JSON.stringify(list), now]);
+    await q.query(`insert into gps_points(id, trip_id, truck_id, seq, lat, lon, device_time, received_at, accuracy_m, speed_mps, heading_deg, altitude_m, source, battery_pct, online, mocked, phone)
+      select id, "tripId", "truckId", seq, lat, lon, "deviceTime", $2, "accuracyM", "speedMps", "headingDeg", "altitudeM", source, "batteryPct", online, mocked, phone
+      from jsonb_to_recordset($1::jsonb) as x(id uuid, "tripId" uuid, "truckId" uuid, seq int, lat float8, lon float8, "deviceTime" timestamptz, "accuracyM" float8, "speedMps" float8, "headingDeg" float8, "altitudeM" float8, source text, "batteryPct" float8, online boolean, mocked boolean, phone smallint)
+      on conflict (id) do nothing`, [JSON.stringify(list.map((p) => ({ ...p, phone: phone.get(p.tripId!) }))), now]);
   }
 
   async function applyStart(s: Start) {
@@ -157,7 +167,7 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
     if (!asg.vigente) reasons.push('CAMION_NO_ASIGNADO_AL_SALIR');
     if (ms(s.startedAt) > +now + FUTURE_MS) reasons.push('RELOJ_DEL_TELEFONO_ADELANTADO');
     const [truck] = await q.query('select odometer_ref_km, plate from trucks where id = $1 for no key update', [s.truckId]);
-    if (truck!.odometer_ref_km != null && s.odometerStartKm < Number(truck!.odometer_ref_km)) reasons.push('ODOMETRO_MENOR_AL_DE_REFERENCIA');
+    if (truck!.odometer_ref_km != null && s.odometerStartKm != null && s.odometerStartKm < Number(truck!.odometer_ref_km)) reasons.push('ODOMETRO_MENOR_AL_DE_REFERENCIA');
     const other = await activeOther(q, s.id, s.truckId, driverId);
     if (other) reasons.push('VIAJE_SIMULTANEO');
     const vals = [s.id, asg.provider_id, s.truckId, driverId, s.originPlaceId, s.destinationPlaceId, s.originText, s.destinationText, s.startedAt, s.startLat, s.startLon, s.odometerStartKm, other?.id ?? null, JSON.stringify(reasons), now];
@@ -192,7 +202,7 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
     if (t.finished_at) {
       // La base guarda el odómetro con un decimal: se compara con esa precisión.
       if (t.closed_by && t.last_seq == null) await lateFinish(f, t);
-      else if (+t.finished_at === ms(f.finishedAt) && Math.abs(Number(t.odometer_end_km) - f.odometerEndKm) < 0.0501) acked.finishes.push(f.tripId);
+      else if (+t.finished_at === ms(f.finishedAt) && (f.odometerEndKm == null || t.odometer_end_km == null ? f.odometerEndKm == t.odometer_end_km : Math.abs(Number(t.odometer_end_km) - f.odometerEndKm) < 0.0501)) acked.finishes.push(f.tripId);
       else reject(f.tripId, 'YA_FINALIZADO', 'El viaje ya estaba finalizado con otros datos.');
       return;
     }

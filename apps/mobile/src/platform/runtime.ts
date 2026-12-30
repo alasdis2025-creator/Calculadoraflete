@@ -13,8 +13,9 @@ import { openDb } from './database.ts';
 import { isOnline, readPhone } from './phone.ts';
 import { readSession, writeSession } from './secure.ts';
 import type { Session } from './secure.ts';
+import { remindUnsent } from './unsent.ts';
 
-const SYNC_EVERY_MS = 30_000;
+const SYNC_EVERY_MS = 30_000, PHONE_EVERY_MS = 10_000, BOOT_EVERY_MS = 5 * 60_000, BOOT_RETRY_MS = 60_000;
 
 /** Todo lo que comparten la tarea en segundo plano y las pantallas. Hay uno por proceso. */
 export class Runtime {
@@ -23,6 +24,8 @@ export class Runtime {
   readonly engine: SyncEngine;
   session: Session | null;
   private lastSyncMs = 0;
+  private lastPhoneMs = 0;
+  private bootTriedMs = 0;
 
   constructor(db: Db, session: Session | null) {
     const deps = { now: Date.now, uuid: randomUUID };
@@ -44,7 +47,12 @@ export class Runtime {
     if (back) await this.sync({ force: true });
   }
 
-  async refreshPhone(): Promise<void> { this.recorder.check(await readPhone()); }
+  /** `full`: también avisos y batería, que solo importan con la app a la vista. */
+  async refreshPhone(full = false): Promise<void> {
+    if (!full && Math.abs(Date.now() - this.lastPhoneMs) < PHONE_EVERY_MS) return;
+    this.lastPhoneMs = Date.now();
+    const p = await readPhone(full), { notif, saver } = this.recorder.phone; this.recorder.check({ notif, saver, ...p });
+  }
 
   /** Sin `force` respeta el ritmo y la espera entre reintentos. Nunca lanza: un error de envío no puede frenar la captura. */
   async sync(o: { force?: boolean; budgetMs?: number } = {}): Promise<SyncOutcome> {
@@ -60,6 +68,8 @@ export class Runtime {
     } catch (e) {
       console.warn('sync', e);
       return 'ERROR';
+    } finally {
+      await remindUnsent(!this.store.activeTrip() && this.store.pendingCount(this.session?.user.driverId ?? undefined) > 0).catch((e) => console.warn('aviso', e));
     }
   }
 
@@ -105,10 +115,19 @@ export class Runtime {
   // ───────── Datos del conductor ─────────
   /** Lo último descargado: sin señal se puede iniciar un viaje igual. */
   bootstrap(): (Bootstrap & { fetchedMs: number }) | null { return this.store.get('bootstrap'); }
+  /** Un servidor viejo no lo dice y todavía exige el odómetro. */
+  usesOdometer(): boolean { return this.bootstrap()?.odometer !== false; }
   async refreshBootstrap(): Promise<void> {
+    this.bootTriedMs = Date.now();
     const b = await this.authed<Bootstrap>('GET', '/driver/bootstrap');
     this.store.set('bootstrap', { ...b, fetchedMs: Date.now() });
     this.store.set('tracking', b.config);
+  }
+  /** Con la app a la vista: camiones, viajes asignados y ajustes que cambió la oficina. Sin señal reintenta al minuto. */
+  async freshen(back: boolean): Promise<void> {
+    if (!this.session?.token || Math.abs(Date.now() - this.bootTriedMs) < BOOT_RETRY_MS) return;
+    if (!back && Math.abs(Date.now() - (this.bootstrap()?.fetchedMs ?? 0)) < BOOT_EVERY_MS) return;
+    await this.refreshBootstrap().catch(() => {});
   }
   /** Viaje en curso que está en el servidor pero no en este teléfono. */
   foreignTrip(): ServerTrip | null {

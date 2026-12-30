@@ -7,6 +7,8 @@ import { fmtAccuracy, fmtAgo, fmtDateTime, fmtDuration, fmtKm, fmtOdo, fmtSpeed,
 import { currentFix, ensureTracking, lastStorageError, SOURCE, stopTracking } from '../../platform/tracking.ts';
 import { Button, Card, confirm, Field, messageOf, Notice, Page, Row, Stat, Stats, T, useAction, useApp, useNow } from '../kit.tsx';
 import type { Tone } from '../kit.tsx';
+import { nextNeed } from '../../domain/ready.ts';
+import { Ready } from '../ready.tsx';
 
 const GPS: Record<string, [string, Tone]> = { OK: ['Con señal', 'ok'], IMPRECISO: ['Señal débil', 'warn'], SIN_SENAL: ['Sin señal', 'bad'], DESCONOCIDO: ['Buscando', 'warn'] };
 
@@ -24,9 +26,8 @@ export function ActiveTrip() {
       <Button kind="plain" label="Informar incidencia" onPress={() => go({ name: 'incidencia' })} />
     </>}>
       {lastStorageError ? <Notice tone="bad">{/full/i.test(lastStorageError) ? 'Viaje sin guardar. Liberá espacio.' : 'Viaje sin guardar. Avisá a la oficina.'}</Notice> : null}
-      {phone.permission === 'NEGADO' ? <Notice tone="bad">Viaje sin registrar. Permití la ubicación.</Notice>
-        : phone.servicesOn === false ? <Notice tone="bad">Viaje sin registrar. Encendé la ubicación.</Notice>
-        : lastFixAt !== null && now - lastFixAt > 600_000 ? <Notice tone="bad">Sin ubicación {fmtAgo(lastFixAt, now)}.</Notice> : null}
+      <Ready quiet />
+      {rt.recorder.gpsState() === 'SIN_SENAL' && nextNeed(phone)?.tone !== 'bad' ? <Notice tone="bad">{lastFixAt === null ? 'Sin señal de GPS. Buscando.' : `Sin señal de GPS. Última ${fmtAgo(lastFixAt, now)}.`}</Notice> : null}
       {!rt.session?.token ? <Button kind="plain" label="Sesión vencida. Entrar" onPress={() => go({ name: 'sesion' })} /> : null}
       <Card>
         <Stats>
@@ -49,7 +50,7 @@ export function ActiveTrip() {
       <Card>
         <Row label="Destino" value={trip.destination ?? NO_DATA} />
         <Row label="Salida" value={fmtDateTime(trip.started_ms)} />
-        <Row label="Odómetro" value={fmtOdo(trip.odometer_start_km)} />
+        {trip.odometer_start_km ? <Row label="Odómetro" value={fmtOdo(trip.odometer_start_km)} /> : null}
       </Card>
       {to ? <>
         <Button kind="plain" label="Ir con Google Maps" onPress={() => run(async () => { await Linking.openURL(googleMapsUrl(to)); })} />
@@ -86,13 +87,13 @@ export function FinishTrip() {
   const { rt, home, go } = useApp();
   const [odo, setOdo] = useState(''), [notes, setNotes] = useState('');
   const [busy, run] = useAction();
-  const trip = rt.store.activeTrip(), km = parseOdometer(odo);
+  const trip = rt.store.activeTrip(), asks = rt.usesOdometer() && !!trip?.odometer_start_km /* si salió solo con GPS, termina solo con GPS */, km = asks ? parseOdometer(odo) : null;
   if (!trip) return <Page title="Finalizar viaje"><T>Sin viaje en curso.</T></Page>;
 
   const finish = () => run(async () => {
-    if (km === null) return;
-    const check = checkEnd(km, trip.odometer_start_km, trip.distance_m);
-    if (!(await confirm('¿Finalizar viaje?', `Odómetro: ${fmtOdo(km)}. ${check.warnings.length ? `${check.warnings.join(' ')} ` : ''}No se puede cambiar.`, 'Finalizar'))) return;
+    if (asks && km === null) return;
+    const check = km === null ? null : checkEnd(km, trip.odometer_start_km, trip.distance_m);
+    if (!(await confirm('¿Finalizar viaje?', `${check && km !== null ? `Odómetro: ${fmtOdo(km)}. ${check.warnings.length ? `${check.warnings.join(' ')} ` : ''}` : `Recorrido: ${rt.store.lastPoint(trip.id) ? fmtKm(trip.distance_m) : 'sin GPS'}. `}No se puede cambiar.`, 'Finalizar'))) return;
     const last = await currentFix(8000);
     if (last) try { rt.recorder.record([last], { source: SOURCE }); } catch (e) { console.warn('última posición', e); }
     rt.store.distanceM(trip.id);
@@ -103,13 +104,13 @@ export function FinishTrip() {
     home(); go({ name: 'recorrido', tripId: trip.id });
   });
   return (
-    <Page title="Finalizar viaje" footer={<Button label="Finalizar viaje" busy={busy} disabled={km === null} onPress={finish} />}>
+    <Page title="Finalizar viaje" footer={<Button label="Finalizar viaje" busy={busy} disabled={asks && km === null} onPress={finish} />}>
       <Card>
-        <Row label="Salida" value={fmtOdo(trip.odometer_start_km)} />
-        <Row label="GPS" value={rt.store.lastPoint(trip.id) ? fmtKm(trip.distance_m) : NO_DATA} />
+        {asks ? <Row label="Salida" value={fmtOdo(trip.odometer_start_km)} /> : <Row label="Tiempo" value={fmtDuration(Date.now() - trip.started_ms)} />}
+        <Row label={asks ? 'GPS' : 'Recorrido'} value={rt.store.lastPoint(trip.id) ? fmtKm(trip.distance_m) : NO_DATA} />
       </Card>
-      <Field label="Odómetro (km)" value={odo} onChangeText={setOdo} keyboardType="decimal-pad"
-        hint={odo && km === null ? 'Número no válido. Ej.: 123456' : km !== null ? `= ${fmtOdo(km)}` : undefined} />
+      {asks ? <Field label="Odómetro (km)" value={odo} onChangeText={setOdo} keyboardType="decimal-pad"
+        hint={odo && km === null ? 'Número no válido. Ej.: 123456' : km !== null ? `= ${fmtOdo(km)}` : undefined} /> : null}
       <Field label="Observaciones" value={notes} onChangeText={setNotes} multiline maxLength={2000} />
     </Page>
   );

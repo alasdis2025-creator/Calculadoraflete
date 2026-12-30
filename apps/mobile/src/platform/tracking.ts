@@ -13,7 +13,7 @@ import type { Runtime } from './runtime.ts';
 export const TASK = 'alas-recorrido';
 export const SOURCE: LocationSource = Platform.OS === 'ios' ? 'APP_IOS' : 'APP_ANDROID';
 const WATCHDOG = 'alas-sin-registro', CHANNEL = 'avisos';
-const WATCHDOG_S = 600;
+const WATCHDOG_S = 300;
 
 /** iOS informa -1 cuando no conoce velocidad o rumbo. */
 const known = (n: number | null): number | null => (n === null || n < 0 || !Number.isFinite(n) ? null : n);
@@ -50,11 +50,13 @@ TaskManager.defineTask<{ locations?: Location.LocationObject[] }>(TASK, async ({
     await rt.refreshPhone();
     await armWatchdog();
   } catch (e) { console.warn('Después de guardar', e); }
-  await rt.sync({ budgetMs: 15_000 });
+  // Android limita cuánto pueden durar estas tareas y, pasado el límite, no entrega más ubicaciones: el envío va aparte, sostenido por el aviso de viaje en curso.
+  const sent = rt.sync({ budgetMs: 15_000 });
+  if (Platform.OS === 'ios') await sent;
 });
 
 /** Intervalo vigente en este proceso; null = todavía no se pidió. */
-let applied: number | null = null;
+let applied: number | null = null, appliedMs = 0;
 let starting: Promise<void> | null = null;
 let armedMs = 0;
 
@@ -66,15 +68,21 @@ let armedMs = 0;
 export function ensureTracking(rt: Runtime): Promise<void> {
   starting ??= (async () => {
     if (!rt.store.activeTrip()) { await stopTracking(); return; }
-    if (AppState.currentState !== 'active') return;
-    const every = systemIntervalS(rt.recorder.phone, rt.store.tracking());
-    if (applied === every && await Location.hasStartedLocationUpdatesAsync(TASK)) return;
+    // No se puede encender sin la app a la vista, pero el aviso queda puesto: si nadie la abre, el conductor se entera.
+    if (AppState.currentState !== 'active') { if (!armedMs) await armWatchdog(true); return; }
+    const cfg = rt.store.tracking(), every = systemIntervalS(rt.recorder.phone, cfg), started = await Location.hasStartedLocationUpdatesAsync(TASK);
+    // Con el GPS apagado Android acepta el pedido y no lo cumple: no cuenta como encendido y se pide de nuevo cuando vuelve.
+    if (rt.recorder.phone.servicesOn === false) { applied = null; if (started) { if (!armedMs) await armWatchdog(true); return; } }
+    const quietMs = Date.now() - Math.max(appliedMs, rt.recorder.lastFixAt ?? 0);
+    if (started && applied === every && Math.abs(quietMs) < cfg.gapS * 1000) return;
     await Location.startLocationUpdatesAsync(TASK, {
       accuracy: Location.Accuracy.BestForNavigation, timeInterval: every * 1000, distanceInterval: 0,
+      // Con la pantalla bloqueada los puntos llegan juntos: cada entrega despierta a la app y Android limita cuántas veces. Se guardan todos.
+      deferredUpdatesInterval: Math.max(every, Math.min(30, Math.floor(cfg.gapS / 3))) * 1000,
       activityType: Location.ActivityType.AutomotiveNavigation, pausesUpdatesAutomatically: false, showsBackgroundLocationIndicator: true,
       foregroundService: { notificationTitle: 'Viaje en curso', notificationBody: 'Registrando tu ubicación', notificationColor: '#0D5B83', killServiceOnDestroy: false },
     });
-    applied = every;
+    applied = rt.recorder.phone.servicesOn === false ? null : every; appliedMs = Date.now();
     await armWatchdog(true);
   })().finally(() => { starting = null; });
   return starting;
@@ -100,7 +108,7 @@ async function armWatchdog(force = false): Promise<void> {
   await Notifications.dismissNotificationAsync(WATCHDOG).catch(() => {});
   await Notifications.scheduleNotificationAsync({
     identifier: WATCHDOG,
-    content: { title: 'Viaje sin registrar', body: 'Abrí la app.' },
+    content: { title: 'Viaje sin registrar', body: 'Revisá que el GPS esté encendido y abrí la app.' },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: WATCHDOG_S, repeats: true, channelId: CHANNEL },
   });
 }
@@ -116,6 +124,11 @@ export async function currentFix(timeoutMs = 15_000): Promise<RawFix | null> {
     const l = await Promise.race([Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), new Promise<null>((r) => setTimeout(r, timeoutMs, null))]);
     return l && toRaw(l);
   } catch { return null; }
+}
+
+/** Hora de la última posición que el teléfono ya tenía: al salir sin señal, lo que no sea más nuevo no es de este viaje. */
+export async function lastKnownMs(): Promise<number | null> {
+  try { const l = await Location.getLastKnownPositionAsync(); return l && Math.round(l.timestamp); } catch { return null; }
 }
 
 export async function requireCanTrack(): Promise<void> {

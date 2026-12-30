@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type HTMLAttributes, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type HTMLAttributes, type PointerEvent, type RefObject } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { afterEntry, entering } from './entry.ts';
@@ -107,4 +107,15 @@ export function Num({ value, format, className, intro }: { intro?: boolean; valu
     prev.current = to;
   }, { dependencies: [value, format] });
   return <span ref={ref} className={`tabular-nums ${className ?? ''}`} />;
+}
+
+/** Una hoja que sube desde abajo se cierra arrastrando su encabezado. Solo en pantallas de teléfono. */
+export function usePull(box: RefObject<HTMLElement | null>, close: () => void, busy = false) {
+  const from = useRef<number | null>(null);
+  return {
+    onPointerDown: (e: PointerEvent<HTMLElement>) => { if (busy || !matchMedia('(max-width: 767px)').matches || (e.target as Element).closest('button')) return; from.current = e.clientY; e.currentTarget.setPointerCapture(e.pointerId); },
+    onPointerMove: (e: PointerEvent<HTMLElement>) => { if (from.current !== null) gsap.set(box.current, { y: Math.max(0, e.clientY - from.current) }); },
+    onPointerUp: (e: PointerEvent<HTMLElement>) => { if (from.current === null) return; const far = e.clientY - from.current > 90; from.current = null; if (far) close(); else gsap.to(box.current, { y: 0, duration: 0.3, ease: 'power3.out', clearProps: 'transform' }); },
+    onPointerCancel: () => { if (from.current === null) return; from.current = null; gsap.to(box.current, { y: 0, duration: 0.3, clearProps: 'transform' }); },
+  };
 }

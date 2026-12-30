@@ -115,7 +115,7 @@ function ToBuild({ onCreate }: { onCreate: (p: Prefill) => void }) {
     { key: 'do', head: '', w: '112px', right: true, cell: (g) => <Button small kind="primary" aria-label={`Armar pago de ${g.name}`} onClick={() => onCreate({ providerId: g.id, from: g.from, to: g.to })}>Armar pago</Button> },
   ];
   return <>
-    {!!review.data?.length && <Link to="/viajes?status=EN_REVISION" className="flex shrink-0 items-center gap-1 self-start text-body font-semibold text-brand-700 hover:underline">{int(review.data.length)} {review.data.length === 1 ? 'viaje' : 'viajes'} sin aprobar<ChevronRight size={15} aria-hidden /></Link>}
+    {!!review.data?.length && <Link to="/viajes?estado=EN_REVISION" className="flex shrink-0 items-center gap-1 self-start text-body font-semibold text-brand-700 hover:underline">{int(review.data.length)} {review.data.length === 1 ? 'viaje' : 'viajes'} sin aprobar<ChevronRight size={15} aria-hidden /></Link>}
     <DataTable label="Viajes por armar" rows={groups} columns={columns} rowKey={(g) => g.id} rowHeight={64} minHeight={240} error={q.error} retry={q.refetch} empty={<Empty icon={<Wallet size={20} />} title="Sin viajes por armar" />} />
   </>;
 }
@@ -133,10 +133,10 @@ function Paid({ r }: { r: MonthlyRow }) {
   return <span className="block"><span className="block truncate tabular-nums">{both(r.paidMinor)}</span>{part !== null && <span aria-hidden className="mt-1.5 block h-1 overflow-hidden rounded-full bg-ink-100"><i className={cx('block h-full rounded-full', part >= 1 ? 'bg-emerald-500' : 'bg-brand-500')} style={{ width: `${Math.min(100, part * 100)}%` }} /></span>}</span>;
 }
 const bare = (m: number | null) => measured(m).replace(' km', '');
-const MONTHLY: Column<MonthlyRow>[] = [
+const monthly = (odo: boolean): Column<MonthlyRow>[] => [
   { key: 'p', head: 'Proveedor', w: 'minmax(160px,1.5fr)', cell: (r) => <b className="font-semibold">{r.providerName}</b> },
   { key: 'n', head: 'Viajes', w: '52px', right: true, cell: (r) => int(r.trips) },
-  { key: 'g', head: 'Km GPS / odómetro', w: '126px', right: true, cell: (r) => (!r.gpsM && !r.odometerM ? <Val>{null}</Val> : `${bare(r.gpsM)} / ${bare(r.odometerM)}`) },
+  !odo ? { key: 'g', head: 'Km GPS', w: '84px', right: true, cell: (r) => <Val>{measured(r.gpsM)}</Val> } : { key: 'g', head: 'Km GPS / odómetro', w: '126px', right: true, cell: (r) => (!r.gpsM && !r.odometerM ? <Val>{null}</Val> : `${bare(r.gpsM)} / ${bare(r.odometerM)}`) },
   { key: 'r', head: 'Km reconocidos', w: '96px', right: true, cell: (r) => <Val strong>{measured(r.recognizedM)}</Val> },
   { key: 's', head: 'Total', w: 'minmax(116px,1fr)', right: true, cell: (r) => both(r.settledMinor) },
   { key: 'd', head: 'Pagado', w: 'minmax(130px,1fr)', cell: (r) => <Paid r={r} /> },
@@ -156,7 +156,7 @@ function Monthly() {
       <h2 aria-live="polite" className="w-44 text-center text-base font-medium text-ink-800">{monthName(month)}</h2>
       <IconButton label="Mes siguiente" disabled={month >= now} onClick={() => setMonth(addMonths(month, 1))}><ChevronRight size={18} aria-hidden /></IconButton>
     </div>
-    <DataTable label={`Resumen de ${monthName(month)}`} rows={q.data} rowHeight={64} columns={MONTHLY} rowKey={(r) => r.providerId} error={q.error} retry={q.refetch} empty={<Empty title="Sin viajes en el mes" />}
+    <DataTable label={`Resumen de ${monthName(month)}`} rows={q.data} rowHeight={64} columns={monthly(!!q.data?.some((r) => r.odometerM))} rowKey={(r) => r.providerId} error={q.error} retry={q.refetch} empty={<Empty title="Sin viajes en el mes" />}
       foot={<><b>Total</b><span>{int(sum((r) => r.trips))} viajes</span><span>{measured(sum((r) => r.recognizedM))} reconocidos</span><span>A pagar {both(settled)}</span><span>Pagado {both(paid)}</span><b className="text-brand-800">Falta pagar {both(minus(settled, paid))}</b></>} />
   </>;
 }

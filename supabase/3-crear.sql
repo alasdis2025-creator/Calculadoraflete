@@ -516,9 +516,34 @@ create table app_releases (
   created_at timestamptz not null default now()
 );
 
+-- ── 011_request_keys.sql
+-- Cambios que el panel guardó sin conexión: cada uno trae su clave, y repetir el envío no lo aplica dos veces.
+create table request_keys (
+  user_id uuid not null references users(id) on delete cascade,
+  key uuid not null,
+  route text not null,
+  -- null: empezó y no se sabe cómo terminó.
+  status integer,
+  created_at timestamptz not null default now(),
+  primary key (user_id, key)
+);
+
+-- ── 012_gps_only.sql
+-- Los km pasan a reconocerse por GPS: lo que esperaba revisión se vuelve a medir. Lo aprobado, lo pagado y lo ajustado a mano no se toca.
+update trips set dirty = true where status = 'EN_REVISION' and recognized_source is distinct from 'AJUSTE';
+
+-- ── 013_phones.sql
+-- Qué teléfono tomó cada punto. Dos en el mismo viaje no se suman: con relojes corridos unos segundos, el camión parecía ir y volver.
+alter table trips add column phones text[] not null default '{}';
+alter table gps_points add column phone smallint;
+-- El recálculo atiende primero al que hace más que espera.
+alter table trips add column processed_at timestamptz;
+-- Ninguna consulta lo usa y ocupaba casi la quinta parte de cada punto.
+drop index if exists gps_points_truck_id_device_time_idx;
+
 -- ── Qué migraciones ya están: la API no las repite.
 create table schema_migrations (name text primary key, applied_at timestamptz not null default now());
-insert into schema_migrations(name) values ('001_schema.sql'), ('002_fixed_price_and_office_close.sql'), ('003_provider_accounts.sql'), ('004_messages.sql'), ('005_push.sql'), ('006_access.sql'), ('007_home.sql'), ('008_open_truck.sql'), ('009_preview.sql'), ('010_app_releases.sql');
+insert into schema_migrations(name) values ('001_schema.sql'), ('002_fixed_price_and_office_close.sql'), ('003_provider_accounts.sql'), ('004_messages.sql'), ('005_push.sql'), ('006_access.sql'), ('007_home.sql'), ('008_open_truck.sql'), ('009_preview.sql'), ('010_app_releases.sql'), ('011_request_keys.sql'), ('012_gps_only.sql'), ('013_phones.sql');
 
 -- ── Cierra las tablas a la clave pública de Supabase.
 do $$ declare t record; r text; begin

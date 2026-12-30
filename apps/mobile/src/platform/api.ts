@@ -6,7 +6,7 @@ import { API_URL, REQUEST_TIMEOUT_MS } from './config.ts';
 export interface Truck { id: string; plate: string; brand: string | null; model: string | null; vehicleType: string; odometerRefKm: number | null }
 export interface Place { id: string; name: string; kind: string; lat: number; lon: number; radiusM: number }
 export interface ServerTrip { id: string; code: string; status: string; truckId: string; plate: string; driverId: string; originName: string | null; destinationName: string | null; destinationLat?: number | null; destinationLon?: number | null; scheduledFor: string | null; startedAt: string | null; odometerStartKm: number | null }
-export interface Bootstrap { driver: { id: string; fullName: string; providerName: string }; trucks: Truck[]; places: Place[]; plannedTrips: ServerTrip[]; activeTrip: ServerTrip | null; config: TrackingConfig }
+export interface Bootstrap { driver: { id: string; fullName: string; providerName: string }; trucks: Truck[]; places: Place[]; plannedTrips: ServerTrip[]; activeTrip: ServerTrip | null; config: TrackingConfig; /** false: los km salen del GPS y no se pide el odómetro. */ odometer?: boolean }
 
 /** Lanza solo si no hubo respuesta. */
 export async function http(method: 'GET' | 'POST', path: string, o: { token?: string | null; body?: unknown; timeoutMs?: number } = {}): Promise<HttpReply> {

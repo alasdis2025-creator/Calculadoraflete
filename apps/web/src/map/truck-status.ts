@@ -20,14 +20,21 @@ export function truckStatus(t: Pick<LiveTruck, 'gpsState' | 'linkState' | 'stopp
   return t.stopped ? 'DETENIDO' : 'EN_MOVIMIENTO';
 }
 
+type Said = Pick<LiveTruck, 'gpsState' | 'linkState' | 'stopped' | 'stoppedAt'> & Partial<Pick<LiveTruck, 'tripId' | 'startedAt' | 'lastContact'>>;
+/** En viaje, pero ningún teléfono se conectó desde la salida: no es un corte, falta poner el GPS. */
+export const neverJoined = (t: Partial<Pick<LiveTruck, 'tripId' | 'startedAt' | 'lastContact'>>): boolean => !!t.tripId && !!t.startedAt && (!t.lastContact || Date.parse(t.lastContact) < Date.parse(t.startedAt));
+const JOIN = 'Falta conectar GPS';
+
 /** Estado con su tiempo: "Detenido 25 min". */
-export function statusText(t: Pick<LiveTruck, 'gpsState' | 'linkState' | 'stopped' | 'stoppedAt'>, now: number): string {
+export function statusText(t: Said, now: number): string {
+  if (t.linkState === 'SIN_CONEXION' && neverJoined(t)) return JOIN;
   const s = truckStatus(t);
   return s === 'DETENIDO' && t.stoppedAt ? `Detenido ${duration(Math.max(60, (now - Date.parse(t.stoppedAt)) / 1000))}` : TRUCK_STATUS[s].label;
 }
 
 /** Chips de la ficha. Si faltan GPS e internet a la vez, van los dos. */
-export function truckChips(t: Pick<LiveTruck, 'gpsState' | 'linkState' | 'stopped' | 'stoppedAt'>, now = Date.now()): { status: TruckStatus; label: string }[] {
+export function truckChips(t: Said, now = Date.now()): { status: TruckStatus; label: string }[] {
+  if (t.linkState === 'SIN_CONEXION' && neverJoined(t)) return [{ status: 'SIN_SENAL_GPS', label: JOIN }];
   const chips: { status: TruckStatus; label: string }[] = [];
   if (t.linkState === 'SIN_CONEXION') chips.push({ status: 'SIN_CONEXION', label: 'Sin internet' });
   if (t.gpsState === 'SIN_SENAL' || t.gpsState === 'DESCONOCIDO') chips.push({ status: 'SIN_SENAL_GPS', label: 'Sin GPS' });

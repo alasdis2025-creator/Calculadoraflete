@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { byDay, mapLink, noticeKey, tell, worthTelling } from '../src/lib/activity.ts';
 import { ApiError } from '../src/lib/api.ts';
-import { createOutbox, freshFix, quickReplies, tellAuto, weave, type Draft } from '../src/lib/chat.ts';
+import { freshFix, quickReplies, tellAuto, weave, type Draft } from '../src/lib/chat.ts';
+import { createOutbox } from '../src/lib/outbox.ts';
 import type { ActivityRow, AutoMessage, Message } from '../src/lib/types.ts';
 
 const draft = (id: string): Draft => ({ id, providerId: 'p', kind: 'TEXTO', body: id, tripId: null, lat: null, lon: null, sentAt: '2026-12-28T12:00:00Z' });
@@ -13,22 +14,22 @@ describe('envío de mensajes', () => {
   it('sin señal guarda, y al volver manda en orden y con el mismo identificador', async () => {
     let online = false; const got: string[] = [], store = memory();
     const deps = { store, onSent: vi.fn(), send: async (d: Draft) => { if (!online) throw new ApiError(0, 'SIN_RED', ''); got.push(d.id); return msg(d); } };
-    const a = createOutbox(deps); a.open('u1'); a.add(draft('1')); a.add(draft('2')); await settle();
+    const a = createOutbox<Draft, Message>(deps); a.open('u1'); a.add(draft('1')); a.add(draft('2')); await settle();
     expect(a.items().map((d) => d.id)).toEqual(['1', '2']);
     // Se recargó la página: siguen ahí.
-    const b = createOutbox(deps); b.open('u1'); await settle(); expect(b.items()).toHaveLength(2);
+    const b = createOutbox<Draft, Message>(deps); b.open('u1'); await settle(); expect(b.items()).toHaveLength(2);
     online = true; await b.flush();
     expect(got).toEqual(['1', '2']); expect(b.items()).toEqual([]); expect(deps.onSent).toHaveBeenCalledTimes(2);
   });
   it('un rechazo no traba a los demás y se puede reintentar o descartar', async () => {
     let bad = true;
-    const o = createOutbox({ store: memory(), onSent: () => undefined, send: async (d) => { if (d.id === '1' && bad) throw new ApiError(404, 'NO', 'No existe'); return msg(d); } });
+    const o = createOutbox<Draft, Message>({ store: memory(), onSent: () => undefined, send: async (d) => { if (d.id === '1' && bad) throw new ApiError(404, 'NO', 'No existe'); return msg(d); } });
     o.open('u1'); o.add(draft('1')); o.add(draft('2')); await settle(); await settle();
     expect(o.items()).toEqual([{ ...draft('1'), error: 'No existe' }]);
     bad = false; o.retry('1'); await settle(); expect(o.items()).toEqual([]);
   });
   it('cada persona manda solo lo suyo', async () => {
-    const store = memory(), o = createOutbox({ store, onSent: () => undefined, send: async () => { throw new ApiError(0, 'SIN_RED', ''); } });
+    const store = memory(), o = createOutbox<Draft, Message>({ store, onSent: () => undefined, send: async () => { throw new ApiError(0, 'SIN_RED', ''); } });
     o.open('u1'); o.add(draft('1')); await settle(); o.open('u2'); expect(o.items()).toEqual([]); o.open('u1'); expect(o.items()).toHaveLength(1);
   });
   it('una posición vieja no se manda como actual', () => { const f = { at: 1000 } as never; expect(freshFix(f, 60_000)).toBe(f); expect(freshFix(f, 200_000)).toBeNull(); });
@@ -51,6 +52,8 @@ describe('actividad', () => {
   it('interrumpe solo por lo importante', () => {
     const stop = { kind: 'PARADA', sub: 'NORMAL' } as const;
     expect([row({}), row({ kind: 'FIN' }), row(stop), row({ ...stop, sub: 'PROLONGADA' }), row({ kind: 'ALERTA' })].map(worthTelling)).toEqual([true, true, false, true, false]);
+    // Un camión que deja de transmitir sí interrumpe; si ya se resolvió, no.
+    expect([row({ kind: 'ALERTA', sub: 'PERDIDA_GPS' }), row({ kind: 'ALERTA', sub: 'SIN_SINCRONIZAR' }), row({ kind: 'ALERTA', sub: 'PERDIDA_GPS', resolvedAt: '2026-12-28T14:00:00Z' }), row({ kind: 'ALERTA', sub: 'KM_INCONSISTENTE' })].map(worthTelling)).toEqual([true, true, false, false]);
     expect(noticeKey(row(stop))).not.toBe(noticeKey(row({ ...stop, sub: 'PROLONGADA' })));
   });
   it('lleva al punto del aviso, o al camión si sigue en viaje', () => {

@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from './lib/api.ts';
 import { can, homeFor, type Action } from './lib/perms.ts';
 import { previewing } from './lib/preview.ts';
-import { MeProvider, logout, useMe, useSession } from './lib/session.tsx';
+import { MeProvider, logout, refreshMe, useMe, useSession } from './lib/session.tsx';
 import type { Me } from './lib/types.ts';
 import { DOWNLOAD, INSTALL_PATH } from './lib/release.ts';
 import { Install } from './screens/Install.tsx';
@@ -55,6 +55,12 @@ function Guard({ need, children }: { need: Action; children: ReactNode }) {
   return me.can(need) ? children : <Navigate to={homeFor(me.role)} replace />;
 }
 
+/** Los avisos acompañan: si uno falla, la pantalla de trabajo sigue. */
+class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  override render() { return this.state.failed ? null : this.props.children; }
+}
 class Boundary extends Component<{ children: ReactNode; at: string }, { failed: boolean; at: string }> {
   override state = { failed: false, at: this.props.at };
   static getDerivedStateFromError() { return { failed: true }; }
@@ -67,6 +73,7 @@ class Boundary extends Component<{ children: ReactNode; at: string }, { failed: 
 
 function Screens() {
   const me = useMe(), { pathname } = useLocation();
+  useEffect(() => { void refreshMe(); }, []);
   useEffect(() => { document.querySelector('main')?.scrollTo(0, 0); }, [pathname]);
   if (homeFor(me.role) === '/sin-acceso') return (
     <main className="grid h-dvh place-items-center p-4"><div className="card max-w-md"><Empty title="Usá la app del teléfono"><div className="flex gap-2"><a href={DOWNLOAD} download className={buttonClass('primary')}>Descargar</a><Button onClick={() => { void logout(); }}>Cerrar sesión</Button></div></Empty></div></main>
@@ -103,7 +110,7 @@ function Panel() {
   if (!session) return previewing ? null : <Login />;
   return (
     <QueryClientProvider client={clientFor(session.user)} key={session.user.id}>
-      <MeProvider user={session.user}><BrowserRouter><Screens /></BrowserRouter><Toasts /><Tips /></MeProvider>
+      <MeProvider user={session.user}><BrowserRouter><Screens /></BrowserRouter><Quiet><Toasts /><Tips /></Quiet></MeProvider>
     </QueryClientProvider>
   );
 }

@@ -37,6 +37,12 @@ export async function logout() {
   try { await api.post('/auth/logout'); } catch { /* sin red */ }
   set(null);
 }
+/** Lo que cambió del usuario o de los parámetros desde que entró. Sin red queda lo que había. */
+export async function refreshMe() {
+  if (previewing || !current) return;
+  const was = current;
+  try { const user = await api.get<Me>('/auth/me'); if (current === was && JSON.stringify({ ...was.user, ...user }) !== JSON.stringify(was.user)) set({ ...was, user: { ...was.user, ...user } }); } catch { /* sin red */ }
+}
 export const useSession = () => useSyncExternalStore(subscribe, () => current);
 export const sessionExpired = () => expired;
 

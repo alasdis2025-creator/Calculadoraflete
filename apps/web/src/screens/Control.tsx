@@ -179,9 +179,8 @@ export function Control() {
   const root = useRef<HTMLDivElement>(null);
   useIntro(root);
   // Seguir a un camión con la cámara. Arrastrar el mapa, o elegir otro, lo corta.
-  const [follow, setFollow] = useState(false), [starting, setStarting] = useState(false), drives = me.can('trips.drive'), { trip: driving, done } = useTracker(), own = driving?.truckId ?? null;
+  const [follow, setFollow] = useState(false), [starting, setStarting] = useState(false), { trip: driving, done } = useTracker(), own = driving?.truckId ?? null;
   const followTruck = useCallback((id: string) => { setFound(null); setSelected(id); setFollow(true); setUnfolded(false); }, []);
-  useEffect(() => { if (!drives) return; tracker.resume(); return () => tracker.pause(); }, [drives]);
   useEffect(() => { if (own) followTruck(own); }, [own, followTruck]);
   // Enlaces de otras pantallas: ver un camión en vivo o abrir la salida. Se usan una vez.
   const [params, setParams] = useSearchParams(), wanted = params.get('camion'), begin = params.get('iniciar'), point = params.get('punto');

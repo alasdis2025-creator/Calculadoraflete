@@ -10,7 +10,7 @@ import type { Q, Row } from './db.ts';
 import { ApiError, bad, conflict, notFound } from './errors.ts';
 import { processTrip } from './process.ts';
 import { odo, uuid } from './schemas.ts';
-import { releaseConflicts, updateLive } from './sync.ts';
+import { phoneNo, releaseConflicts, updateLive } from './sync.ts';
 import { closeTrip, getTrip } from './trips.ts';
 
 /** Proveedor al que está limitado el usuario; undefined = ve toda la flota. */
@@ -32,6 +32,8 @@ export function forProvider(t: any) {
   const stops = (t.stops ?? []).map(({ driverNote, operatorNote, alert, ...s }: any) => s);
   return { ...out, reviewReasons: [], ...(t.stops ? { stops, events: [], adjustments: [], extras: [] } : {}) };
 }
+/** El conductor ve su viaje, no lo que la oficina anota sobre él. */
+export const forDriver = (t: any) => ({ ...t, operatorNotes: null, reviewReasons: [], closeReason: null, closedByName: null, voidReason: null });
 const view = (me: Me, t: any) => (me.role === 'PROVEEDOR' ? forProvider(t) : t);
 
 /** Próximas salidas, de la más cercana a la más lejana. Una atrasada sigue dos horas y después deja de contar. */
@@ -98,6 +100,7 @@ export async function startTrip(ctx: Ctx, me: Me, b: z.infer<typeof StartBody>) 
       await q.query(`insert into trips(id, status, provider_id, truck_id, driver_id, destination_place_id, destination_text, started_at, start_lat, start_lon, odometer_start_km, started_by, device_id, origin_place_id, created_at, received_at, dirty)
         values ($11,'EN_CURSO',$12,$13,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$4,$4,true)`, [...vals, tripId, k.provider_id, k.id]);
     }
+    if (deviceId) await q.query('update trips set phones = array[$2] where id = $1', [tripId, deviceId]);
     await updateLive(q, { truckId: k.id, tripId, phone: deviceId ? { pending: 0 } : null, now, state: at ? 'OK' : 'DESCONOCIDO', last: at && { ...at, speedMps: null, headingDeg: null, accuracyM: null, batteryPct: null, deviceTime: now.toISOString() } });
     await audit(q, me, 'INICIAR_VIAJE', 'trips', tripId, null, { truckId: k.id, driverId: d.id, plannedTripId: b.plannedTripId ?? null, odometerStartKm: b.odometerStartKm ?? null });
     return tripId;
@@ -112,7 +115,7 @@ async function placeAt(q: Q, at: { lat: number; lon: number }): Promise<Row | nu
 }
 
 async function mine(q: Q, me: Me, id: string): Promise<Row> {
-  const [t] = await q.query('select id, truck_id, provider_id, status, started_at, finished_at, device_id, started_by, odometer_start_km from trips where id = $1 for update', [id]), scope = scopeOf(me);
+  const [t] = await q.query('select id, truck_id, provider_id, status, started_at, finished_at, device_id, started_by, odometer_start_km, phones, closed_by, last_seq, recognized_source from trips where id = $1 for update', [id]), scope = scopeOf(me);
   if (!t || (scope && t.provider_id !== scope)) throw notFound('el viaje');
   return t;
 }
@@ -128,6 +131,9 @@ export async function takeTrip(ctx: Ctx, me: Me, id: string, deviceId: string) {
     const [live] = await q.query('select last_contact from truck_live where truck_id = $1', [t.truck_id]), { alerts } = await loadSettings(q);
     if (t.device_id && live?.last_contact && +now - +live.last_contact < alerts.offlineMin * 60_000) throw OTHER();
     if ((await q.query(`select 1 from trips where device_id = $1 and status = 'EN_CURSO'`, [deviceId]))[0]) throw conflict('EQUIPO_EN_VIAJE', 'Este teléfono ya sigue otro viaje. Finalizalo primero.');
+    // El de antes puede volver con señal: sus puntos se siguen recibiendo.
+    if (t.device_id) await phoneNo(q, t, t.device_id);
+    await phoneNo(q, t, deviceId);
     await q.query('update trips set device_id = $2 where id = $1', [id, deviceId]);
     await updateLive(q, { truckId: t.truck_id, tripId: id, phone: { pending: 0 }, now, state: null, last: null });
     await audit(q, me, 'CAMBIAR_TELEFONO', 'trips', id, null, null);
@@ -139,27 +145,29 @@ export async function takeTrip(ctx: Ctx, me: Me, id: string, deviceId: string) {
 
 const FUTURE_MS = 5 * 60_000;
 export async function addPoints(ctx: Ctx, me: Me, id: string, b: z.infer<typeof PointsBody>) {
-  const truckId = await ctx.db.tx(async (q) => {
-    const t = await mine(q, me, id), now = ctx.now();
-    if (t.device_id !== b.deviceId) throw OTHER();
-    if (!['EN_CURSO', 'FINALIZADO', 'EN_REVISION'].includes(t.status)) throw conflict('ESTADO', 'El viaje ya está cerrado.');
+  const { truckId, status, following } = await ctx.db.tx(async (q) => {
+    const t = await mine(q, me, id), now = ctx.now(), current = t.device_id === b.deviceId;
+    // El teléfono que lo seguía antes puede tener recorrido sin mandar: se guarda, aunque ya no sea el que sigue.
+    if (!current && !t.phones.includes(b.deviceId)) throw OTHER();
+    const out = { truckId: t.truck_id as string, status: t.status as string, following: current && t.status === 'EN_CURSO' };
+    if (t.status === 'ANULADO') return out;
     const { tracking } = await loadSettings(q);
-    // Solo lo ocurrido durante el viaje.
-    const ok = b.points.filter((p) => { const at = Date.parse(p.deviceTime); return at >= +t.started_at - 60_000 && at <= +now + FUTURE_MS && (!t.finished_at || at <= +t.finished_at); });
+    // Solo lo ocurrido durante el viaje. Si lo cerró la oficina se guarda también lo de después: ella no sabía hasta dónde iba.
+    const ok = b.points.filter((p) => { const at = Date.parse(p.deviceTime); return at >= +t.started_at - 60_000 && at <= +now + FUTURE_MS && (!t.finished_at || t.closed_by || at <= +t.finished_at); });
     if (ok.length) {
-      await q.query(`insert into gps_points(id, trip_id, truck_id, seq, lat, lon, device_time, received_at, accuracy_m, speed_mps, heading_deg, altitude_m, source, battery_pct, online, mocked)
-        select id, $2, $3, seq, lat, lon, "deviceTime", $4, "accuracyM", "speedMps", "headingDeg", "altitudeM", 'WEB', "batteryPct", true, false
-        from jsonb_to_recordset($1::jsonb) as x(id uuid, seq int, lat float8, lon float8, "deviceTime" timestamptz, "accuracyM" float8, "speedMps" float8, "headingDeg" float8, "altitudeM" float8, "batteryPct" float8) on conflict (id) do nothing`, [JSON.stringify(ok), id, t.truck_id, now]);
+      await q.query(`insert into gps_points(id, trip_id, truck_id, seq, lat, lon, device_time, received_at, accuracy_m, speed_mps, heading_deg, altitude_m, source, battery_pct, online, mocked, phone)
+        select id, $2, $3, seq, lat, lon, "deviceTime", $4, "accuracyM", "speedMps", "headingDeg", "altitudeM", 'WEB', "batteryPct", true, false, $5
+        from jsonb_to_recordset($1::jsonb) as x(id uuid, seq int, lat float8, lon float8, "deviceTime" timestamptz, "accuracyM" float8, "speedMps" float8, "headingDeg" float8, "altitudeM" float8, "batteryPct" float8) on conflict (id) do nothing`, [JSON.stringify(ok), id, t.truck_id, now, await phoneNo(q, t, b.deviceId)]);
       await q.query('update trips set dirty = true, process_retry_at = null where id = $1', [id]);
     }
-    if (t.status === 'EN_CURSO') {
+    if (out.following) {
       const last = [...ok].sort((x, y) => Date.parse(x.deviceTime) - Date.parse(y.deviceTime)).at(-1) ?? null;
       await updateLive(q, { truckId: t.truck_id, tripId: id, phone: { pending: b.pending }, now, state: last ? (last.accuracyM != null && last.accuracyM > tracking.maxAccuracyM ? 'IMPRECISO' : 'OK') : null, last });
     }
-    return t.truck_id as string;
+    return out;
   });
   ctx.emitTruck(truckId);
-  return { ok: true };
+  return { ok: true, status, following };
 }
 
 export async function finishTrip(ctx: Ctx, me: Me, id: string, b: z.infer<typeof FinishBody>) {
@@ -168,6 +176,14 @@ export async function finishTrip(ctx: Ctx, me: Me, id: string, b: z.infer<typeof
   const truckId = await ctx.db.tx(async (q) => {
     const t = await mine(q, me, id), now = ctx.now(), at = Date.parse(b.finishedAt);
     if (!b.deviceId || t.device_id !== b.deviceId) throw OTHER();
+    // La oficina lo cerró sin saber hasta dónde iba: el cierre del teléfono es el dato original, como en la app. Si ya se decidieron los km, no se toca.
+    if (t.closed_by && t.last_seq == null && ['FINALIZADO', 'EN_REVISION'].includes(t.status) && t.recognized_source !== 'AJUSTE') {
+      const end = new Date(Math.min(Math.max(at, +t.started_at), +now));
+      await q.query('update trips set finished_at = $2, odometer_end_km = coalesce($3, odometer_end_km), last_seq = 0, dirty = true, process_retry_at = null where id = $1', [id, end, b.odometerEndKm ?? null]);
+      await audit(q, me, 'CIERRE_TARDIO_DEL_TELEFONO', 'trips', id, { finishedAt: t.finished_at }, { finishedAt: end.toISOString(), odometerEndKm: b.odometerEndKm ?? null });
+      await releaseConflicts(q, id, end, now);
+      return t.truck_id as string;
+    }
     // Se perdió la respuesta anterior: ya está.
     if (['FINALIZADO', 'EN_REVISION'].includes(t.status)) return null;
     if (t.status !== 'EN_CURSO') throw conflict('ESTADO', 'El viaje ya está cerrado.');

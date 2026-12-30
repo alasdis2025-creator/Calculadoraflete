@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Linking, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import * as Battery from 'expo-battery';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
@@ -7,33 +7,33 @@ import { ZONES } from '../../domain/zones.ts';
 import { deleteZone, downloadedZones, downloadZone } from '../../platform/offlineMap.ts';
 import type { ZoneState } from '../../platform/offlineMap.ts';
 import { isPrecise } from '../../platform/phone.ts';
+import { resolveNeed } from '../../platform/setup.ts';
 import { INSTALLED } from '../../platform/update.ts';
 import { Button, Card, confirm, messageOf, Notice, Page, Row, T, useAction, useApp } from '../kit.tsx';
 
-interface Checks { fg: boolean; precise: boolean; bg: boolean; notif: boolean; saver: boolean | null }
+interface Checks { gps: boolean; fg: boolean; precise: boolean; bg: boolean; notif: boolean; saver: boolean | null }
 export function Settings() {
   const { rt, go, home, refresh } = useApp();
   const [st, setSt] = useState<Checks | null>(null);
   const [busy, run] = useAction();
   const read = useCallback(async () => {
-    const [fg, bg, n, saver] = await Promise.all([Location.getForegroundPermissionsAsync(), Location.getBackgroundPermissionsAsync(), Notifications.getPermissionsAsync(), Platform.OS === 'android' ? Battery.isBatteryOptimizationEnabledAsync().catch(() => null) : null]);
-    setSt({ fg: fg.granted, precise: fg.granted && isPrecise(fg), bg: bg.granted, notif: n.granted, saver });
+    const [gps, fg, bg, n, saver] = await Promise.all([Location.hasServicesEnabledAsync(), Location.getForegroundPermissionsAsync(), Location.getBackgroundPermissionsAsync(), Notifications.getPermissionsAsync(), Platform.OS === 'android' ? Battery.isBatteryOptimizationEnabledAsync().catch(() => null) : null]);
+    setSt({ gps, fg: fg.granted, precise: fg.granted && isPrecise(fg), bg: bg.granted, notif: n.granted, saver });
   }, []);
   useEffect(() => { read().catch(() => {}); }, [read]);
-  const act = (fn: () => Promise<unknown>) => () => run(async () => { await fn(); await read(); await rt.refreshPhone(); });
-  /** Android deja de mostrar el cartel después de dos negativas: ahí solo queda la pantalla del sistema. */
-  const ask = async (get: () => Promise<{ canAskAgain: boolean }>, request: () => Promise<unknown>) => ((await get()).canAskAgain ? request() : Linking.openSettings());
+  const act = (fn: () => Promise<unknown>) => () => run(async () => { await fn(); await read(); await rt.refreshPhone(true); });
 
   return (
     <Page title="Ajustes">
+      <Permission name="GPS" why="encendido" on={st?.gps} busy={busy} action="Encender GPS" onPress={act(() => resolveNeed('GPS'))} />
       <Permission name="Ubicación precisa" why="mide los km" on={st?.precise} busy={busy} action={st?.fg ? 'Activar precisa' : 'Permitir ubicación'}
-        onPress={act(() => (st?.fg ? Linking.openSettings() : ask(Location.getForegroundPermissionsAsync, Location.requestForegroundPermissionsAsync)))} />
+        onPress={act(() => resolveNeed(st?.fg ? 'PRECISION' : 'PERMISO'))} />
       <Permission name="Ubicación siempre" why="evita cortes" on={st?.bg} busy={busy} disabled={!st?.fg} action="Permitir siempre"
-        onPress={act(() => ask(Location.getBackgroundPermissionsAsync, Location.requestBackgroundPermissionsAsync))} />
+        onPress={act(() => resolveNeed('SIEMPRE'))} />
       <Permission name="Notificaciones" why="avisan cortes" on={st?.notif} busy={busy} action="Permitir avisos"
-        onPress={act(() => ask(Notifications.getPermissionsAsync, Notifications.requestPermissionsAsync))} />
+        onPress={act(() => resolveNeed('AVISOS'))} />
       {Platform.OS === 'android' ? <Permission name="Batería sin límite" why="evita cierres" on={st ? st.saver === false : undefined} busy={busy} action="Quitar límite"
-        onPress={act(() => Linking.sendIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS').catch(() => Linking.openSettings()))} /> : null}
+        onPress={act(() => resolveNeed('BATERIA'))} /> : null}
       <Button kind="plain" label="Descargar mapas" onPress={() => go({ name: 'mapas' })} />
       <Button kind="plain" label="Ver rechazados" onPress={() => go({ name: 'problemas' })} />
       <Card>

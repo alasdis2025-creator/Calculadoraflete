@@ -1,11 +1,13 @@
+import type { Option } from '../ui/Select.tsx';
 import { parseDecimal, toInput } from './format.ts';
 
 export type FieldType = 'text' | 'number' | 'integer' | 'select' | 'bool' | 'textarea' | 'email' | 'tel' | 'password' | 'point' | 'size';
 export interface FieldDef {
   key: string; label: string; type: FieldType; required?: boolean; /** Aclaración de una línea, detrás de un ícono. */ tip?: string; wide?: boolean; max?: number;
-  options?: { value: string; label: string }[]; /** Texto de la opción vacía. */ none?: string;
+  options?: Option[]; /** Texto de la opción vacía. */ none?: string;
   /** Solo al crear, o solo al editar. */ only?: 'create' | 'edit';
   /** Valor inicial al crear. */ initial?: string | boolean;
+  /** Aparece según lo cargado en los otros. */ when?: (values: FormValues) => boolean;
   check?: (value: string) => string | null;
 }
 export type FormValues = Record<string, string | boolean>;
@@ -35,7 +37,7 @@ export function validate(fields: FieldDef[], values: FormValues, row: Row | null
   const errors: Record<string, string> = {};
   for (const f of fieldsFor(fields, row)) {
     const v = values[f.key];
-    if (typeof v !== 'string') continue;
+    if (typeof v !== 'string' || (f.when && !f.when(values))) continue;
     const s = v.trim();
     if (!s) { if (f.required) errors[f.key] = f.type === 'select' ? 'Elegí una opción.' : 'Completá este dato.'; continue; }
     if (f.type === 'number' && parseDecimal(s) === null) errors[f.key] = 'Número no válido. Ejemplo: 1,5';
@@ -60,7 +62,7 @@ function toBody(fields: FieldDef[], values: FormValues): Row {
 }
 /** Lo que se manda a la API: al crear, todo; al editar, solo lo que cambió. */
 export function buildBody(fields: FieldDef[], values: FormValues, row: Row | null): Row {
-  const used = fieldsFor(fields, row);
+  const used = fieldsFor(fields, row).filter((f) => !f.when || f.when(values));
   if (!row) return Object.fromEntries(Object.entries(toBody(used, values)).filter(([, v]) => v !== null));
   const before = toValues(fields, row);
   return toBody(used.filter((f) => values[f.key] !== before[f.key]), values);

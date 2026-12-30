@@ -78,7 +78,7 @@ function forDrawing({ points, result }: Measured, verdict: Map<string, string>):
 }
 export async function getTrack(ctx: Ctx, id: string) {
   if (!(await ctx.db.query('select 1 from trips where id = $1', [id]))[0]) throw notFound('el viaje');
-  const m = await measureTrip(ctx.db, id, await loadSettings(ctx.db));
+  const m = await measureTrip(ctx.db, ctx.db, id, await loadSettings(ctx.db));
   if (!m) return { source: null, points: [], gaps: [] };
   const verdict = new Map(m.result.verdicts.map((v) => [v.id, v.verdict])), cum = new Map(m.result.cumulative.map((c) => [c.id, c.distanceM]));
   return { source: m.source, points: forDrawing(m, verdict).map((p) => ({ id: p.id, lat: p.lat, lon: p.lon, t: p.deviceTime, speedMps: p.speedMps, accuracyM: p.accuracyM, verdict: verdict.get(p.id)!, cumM: cum.get(p.id) ?? null })), gaps: m.result.gaps };
@@ -111,7 +111,7 @@ export async function adjustKm(ctx: Ctx, me: Me, id: string, correctedM: number,
 }
 
 interface Priced { truck_id: string; provider_id: string; route_id: string | null; started_at: Date }
-const localDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Asuncion' });
+export const localDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Asuncion' });
 /** Lee tarifas y tipos de camión una sola vez y devuelve cómo resolver cada viaje, sin ir a la base por cada uno. */
 export async function tariffBook(q: Q, trips: Priced[]) {
   const uniq = (k: 'truck_id' | 'provider_id') => [...new Set(trips.map((t) => t[k]))];
@@ -145,6 +145,8 @@ export async function voidTrip(ctx: Ctx, me: Me, id: string, reason: string) {
     if ((await q.query('select 1 from settlement_items where trip_id = $1 and not voided', [id]))[0]) throw conflict('EN_LIQUIDACION', 'Anulá primero su pago.');
     await q.query(`update trips set status = 'ANULADO', void_reason = $2 where id = $1`, [id, reason]);
     await q.query('update truck_live set trip_id = null where trip_id = $1', [id]);
+    // Anulado, no hubo dos viajes a la vez.
+    await releaseConflicts(q, id, new Date(0), ctx.now(), 'El otro viaje se anuló.');
     await audit(q, me, 'ANULAR_VIAJE', 'trips', id, { status: t.status }, { status: 'ANULADO', reason });
   });
   return getTrip(ctx, id);

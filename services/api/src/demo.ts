@@ -34,7 +34,7 @@ export async function seedDemo(o: DemoOptions) {
     if (r.statusCode >= 300) throw new Error(`${method} ${url}: ${r.body}`);
     return r.json();
   };
-  await user('admin', 'Administración DEMO', 'ADMIN'); if (!pre) await user('gerencia', 'Gerencia DEMO', 'ADMIN'); await user('operador', 'Operaciones DEMO', 'OPERADOR'); await user('finanzas', 'Finanzas DEMO', 'FINANZAS');
+  await user('admin', 'Administración DEMO', 'ADMIN'); await user('gerencia', 'Gerencia DEMO', 'ADMIN'); await user('operador', 'Operaciones DEMO', 'OPERADOR');
 
   const C: Record<string, [number, number]> = { asu: [-25.2867, -57.647], slo: [-25.3397, -57.5088], ita: [-25.3925, -57.3542], ypa: [-25.407, -57.289], caa: [-25.3857, -57.1422], eus: [-25.3753, -56.96], ovi: [-25.444, -56.44], cgz: [-25.47, -56.017], cam: [-25.37, -55.7], cde: [-25.5097, -54.6111], itaa: [-25.5, -57.3667], par: [-25.62, -57.147], car: [-25.7667, -57.2333], sjb: [-26.67, -57.146], enc: [-27.3306, -55.8667] };
   clock = Date.now() - 12 * 86_400_000;
@@ -94,7 +94,7 @@ export async function seedDemo(o: DemoOptions) {
   clock = null; for (const k of Object.keys(tok)) delete tok[k];
   for (const id of done.slice(0, 5)) { const t = await call('admin', 'GET', `/trips/${id}`); if (t.recognizedM != null) await call('admin', 'POST', `/trips/${id}/approve`); }
   const iso = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString().slice(0, 10);
-  const s = await call('finanzas', 'POST', '/settlements', { providerId: units[0].providerId, from: iso(15), to: iso(0), currency: 'PYG' }); await call('admin', 'POST', `/settlements/${s.id}/approve`);
+  const s = await call('gerencia', 'POST', '/settlements', { providerId: units[0].providerId, from: iso(15), to: iso(0), currency: 'PYG' }); await call('admin', 'POST', `/settlements/${s.id}/approve`);
   await call('operador', 'POST', '/trips', { truckId: units[3].truckId, driverId: units[3].driverId, scheduledFor: new Date(Date.now() + 86_400_000).toISOString(), originPlaceId: P.slo.id, destinationPlaceId: P.enc.id });
 
   // En curso: dos en marcha, uno detenido y uno que dejó de comunicarse.

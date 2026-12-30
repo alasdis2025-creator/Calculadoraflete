@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import type { TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppError } from '../data/error.ts';
@@ -16,10 +16,16 @@ export interface AppCtx { rt: Runtime; go(s: Screen): void; back(): void; home()
 export const Ctx = createContext<AppCtx | null>(null);
 export const useApp = (): AppCtx => useContext(Ctx)!;
 
-/** Vuelve a dibujar cada `ms`: el estado vive en la base, la pantalla solo lo lee. */
+/** Vuelve a dibujar cada `ms`: el estado vive en la base, la pantalla solo lo lee. Con la app oculta no gasta batería. */
 export function useNow(ms: number): number {
   const [now, set] = useState(Date.now);
-  useEffect(() => { const t = setInterval(() => set(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  useEffect(() => {
+    let t: ReturnType<typeof setInterval> | undefined;
+    const turn = () => { clearInterval(t); if (AppState.currentState !== 'background') { set(Date.now()); t = setInterval(() => set(Date.now()), ms); } };
+    turn();
+    const sub = AppState.addEventListener('change', turn);
+    return () => { clearInterval(t); sub.remove(); };
+  }, [ms]);
   return now;
 }
 
@@ -50,14 +56,14 @@ export const confirm = (title: string, message: string, yes: string): Promise<bo
 export function Page({ title, children, footer, back = true }: { title: string; children: ReactNode; footer?: ReactNode; back?: boolean }) {
   const c = useTheme(), i = useSafeAreaInsets(), app = useContext(Ctx);
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: i.top }}>
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.bg, paddingTop: i.top }}>
       <View style={s.header}>
         {back && app ? <Pressable onPress={app.back} style={s.back} accessibilityRole="button" accessibilityLabel="Volver"><Text style={{ color: c.link, fontSize: 18, fontWeight: '600' }}>Volver</Text></Pressable> : null}
         <Text style={{ color: c.text, fontSize: 24, fontWeight: '700', flexShrink: 1 }} accessibilityRole="header">{title}</Text>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: footer ? 16 : i.bottom + 24 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
       {footer ? <View style={{ padding: 16, paddingBottom: i.bottom + 16, gap: 10, borderTopWidth: 1, borderColor: c.line, backgroundColor: c.card }}>{footer}</View> : null}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

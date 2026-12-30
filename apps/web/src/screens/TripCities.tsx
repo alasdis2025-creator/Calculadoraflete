@@ -102,7 +102,7 @@ function Road({ stops, truck, moving }: { stops: Stop[]; truck: LiveTruck | null
   );
 }
 
-/** Ver detalles: ciudades recorridas con sus km y el total. */
+/** Ver recorrido: ciudades recorridas con sus km y el total. */
 export function TripCities({ trip: t, truck, onClose }: { trip: Trip; truck: LiveTruck | null; onClose: () => void }) {
   const going = t.status === 'EN_CURSO', now = useNow(30_000);
   const c = useQuery({ queryKey: ['trip', t.id, 'cities'], refetchInterval: going ? 20_000 : false, queryFn: ({ signal }) => api.get<Cities>(`/trips/${t.id}/cities`, undefined, signal) });

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { fmtAgo, fmtDateTime, fmtKm, NO_DATA } from '../../domain/format.ts';
 import { availableUpdate, openUpdate } from '../../platform/update.ts';
 import { Button, Card, confirm, Notice, Page, Row, Stat, Stats, T, useAction, useApp, useNow } from '../kit.tsx';
+import { Ready } from '../ready.tsx';
 
 export function Home() {
   const { rt, go, refresh } = useApp(), now = useNow(2000);
@@ -14,6 +15,7 @@ export function Home() {
     <Page title={rt.session?.user.fullName ?? ''} back={false} footer={trip
       ? <Button label="Ver viaje" onPress={() => go({ name: 'viaje' })} />
       : <Button label="Iniciar viaje" disabled={!!foreign} onPress={() => go({ name: 'nuevo' })} />}>
+      <Ready />
       {trip ? (
         <Card onPress={() => go({ name: 'viaje' })}>
           <Row label="En viaje" value={trip.plate} tone="ok" />

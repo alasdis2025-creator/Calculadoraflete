@@ -18,12 +18,12 @@ import { StepLine } from './PaymentSteps.tsx';
 
 const path = (i: SettlementItem) => `${i.originName ?? NO_DATA} → ${i.destinationName ?? NO_DATA}`;
 const bare = (m: number | null) => km(m).replace(' km', '');
-const columns = (c: Currency): Column<SettlementItem>[] => [
+const columns = (c: Currency, odo: boolean): Column<SettlementItem>[] => [
   { key: 't', head: 'Viaje', w: '88px', cell: (i) => <Link to={`/viajes/${i.tripId}`} className="font-semibold text-brand-700 hover:underline">{i.tripCode}</Link> },
   { key: 'd', head: 'Fecha', w: '78px', cell: (i) => <Val>{date(i.startedAt)}</Val> },
   { key: 'p', head: 'Camión', w: '74px', cell: (i) => <Val>{i.plate}</Val> },
   { key: 'r', head: 'Recorrido', w: 'minmax(120px,1.4fr)', cell: (i) => <span title={path(i)}>{path(i)}</span> },
-  { key: 'g', head: 'Km GPS / odómetro', w: '126px', right: true, cell: (i) => (!i.gpsM && i.odometerM === null ? <Val>{null}</Val> : <span title={`GPS: ${km(i.gpsM || null)}. Odómetro: ${km(i.odometerM)}`}>{bare(i.gpsM || null)} / {bare(i.odometerM)}</span>) },
+  !odo ? { key: 'g', head: 'Km GPS', w: '84px', right: true, cell: (i) => <Val>{km(i.gpsM || null)}</Val> } : { key: 'g', head: 'Km GPS / odómetro', w: '126px', right: true, cell: (i) => (!i.gpsM && i.odometerM === null ? <Val>{null}</Val> : <span title={`GPS: ${km(i.gpsM || null)}. Odómetro: ${km(i.odometerM)}`}>{bare(i.gpsM || null)} / {bare(i.odometerM)}</span>) },
   { key: 'k', head: 'Km reconocidos', w: '92px', right: true, cell: (i) => <Val strong>{km(i.recognizedM)}</Val> },
   { key: 'f', head: 'Tarifa', w: '124px', right: true, cell: (i) => <span title={TARIFF_LEVEL[i.tariffLevel]}>{i.fixedMinor ? 'Por viaje' : priceText(i, c)}</span> },
   { key: 'b', head: 'Importe', w: 'minmax(98px,.7fr)', right: true, cell: (i) => money(i.baseMinor, c) },
@@ -35,7 +35,7 @@ export function SettlementPage() {
   const { id = '' } = useParams(), me = useMe(), qc = useQueryClient(), navigate = useNavigate(), state = useLocation().state as { skipped?: { tripCode: string; reason: string }[]; /** Acción elegida en la lista. */ open?: 'approve' | 'pay' } | null;
   const q = useQuery({ queryKey: ['settlement', id], queryFn: ({ signal }) => api.get<SettlementDetail>(`/settlements/${id}`, undefined, signal) }), s = q.data;
   const [action, setAction] = useState<'approve' | 'pay' | 'void' | null>(null), [busy, setBusy] = useState<string | null>(null), [failed, setFailed] = useState<unknown>(null);
-  const cols = useMemo(() => columns(s?.currency ?? 'PYG'), [s?.currency]);
+  const cols = useMemo(() => columns(s?.currency ?? 'PYG', !!s?.items.some((i) => i.odometerM !== null)), [s]);
   // Abre lo elegido en la lista y lo olvida: al recargar no tiene que volver a abrirse.
   const open = state?.open;
   useEffect(() => {

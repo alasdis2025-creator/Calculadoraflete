@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { createContext, use, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { CircleAlert, Inbox, Info, LoaderCircle, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { Appear, useAppear, useMarker } from './motion.tsx';
 import { api } from '../lib/session.tsx';
@@ -49,32 +49,31 @@ export function Fact({ label, children, wide }: { label: string; children: React
 }
 
 // ───────── Campos ─────────
-const FieldContext = createContext<{ id: string; describedBy: string | undefined; invalid: boolean; required: boolean } | null>(null);
+const FieldContext = createContext<{ id: string; label: string; describedBy: string | undefined; invalid: boolean; required: boolean } | null>(null);
 /** `tip`: aclaración de una línea detrás de un ícono; se lee junto con la etiqueta. */
 export function Field({ label, tip, hint, error, required = false, children, className }: { label: string; tip?: string | undefined; hint?: ReactNode; error?: string | null | undefined; required?: boolean; children: ReactNode; className?: string }) {
   const id = useId(), note = error || hint;
   return (
     <div data-field className={cx('min-w-0', className)}>
       <label htmlFor={id} className="mb-1 block text-meta font-semibold text-ink-700">{label}{!required && <span className="font-normal text-ink-500"> (opcional)</span>}{tip && <Info size={13} role="img" aria-label={`. ${tip}`} className="ml-1 inline align-[-2px] text-ink-500"><title>{tip}</title></Info>}</label>
-      <FieldContext value={{ id, describedBy: note ? `${id}-n` : undefined, invalid: !!error, required }}>{children}</FieldContext>
+      <FieldContext value={{ id, label, describedBy: note ? `${id}-n` : undefined, invalid: !!error, required }}>{children}</FieldContext>
       {note && <p id={`${id}-n`} className={cx('mt-1 text-meta', error ? 'font-semibold text-red-700' : 'text-ink-500')}>{note}</p>}
     </div>
   );
 }
-function useField() { const f = use(FieldContext); return f ? { id: f.id, 'aria-describedby': f.describedBy, 'aria-invalid': f.invalid || undefined, 'aria-required': f.required || undefined } : {}; }
-export const Input = ({ className, ...p }: ComponentProps<'input'>) => <input {...useField()} autoComplete="off" {...p} className={cx('control', className)} />;
-export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...useField()} rows={3} {...p} className={cx('control resize-y', className)} />;
-export interface Option { value: string; label: string }
-export function Select({ options, placeholder, className, ...p }: SelectHTMLAttributes<HTMLSelectElement> & { options: Option[]; placeholder?: string }) {
-  return <select {...useField()} {...p} className={cx('control pr-8', className)}>{placeholder !== undefined && <option value="">{placeholder}</option>}{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>;
-}
+interface FieldProps { id?: string; label?: string; 'aria-describedby'?: string | undefined; 'aria-invalid'?: true | undefined; 'aria-required'?: true | undefined }
+export function useField(): FieldProps { const f = use(FieldContext); return f ? { id: f.id, label: f.label, 'aria-describedby': f.describedBy, 'aria-invalid': f.invalid || undefined, 'aria-required': f.required || undefined } : {}; }
+const useInput = () => { const { label: _, ...p } = useField(); return p; };
+export const Input = ({ className, ...p }: ComponentProps<'input'>) => <input {...useInput()} autoComplete="off" {...p} className={cx('control', className)} />;
+export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...useInput()} rows={3} {...p} className={cx('control resize-y', className)} />;
+export { Select, type Option } from './Select.tsx';
 export function Check({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-body font-semibold text-ink-700"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />{label}</label>;
 }
 /** Sí o no. */
-export function Switch({ label, on, busy = false, onChange, className }: { label: string; on: boolean; busy?: boolean; onChange: (v: boolean) => void; className?: string }) {
+export function Switch({ label, aria, on, busy = false, onChange, className }: { label: string; aria?: string; on: boolean; busy?: boolean; onChange: (v: boolean) => void; className?: string }) {
   return (
-    <button type="button" role="switch" aria-checked={on} disabled={busy} aria-busy={busy || undefined} onClick={() => onChange(!on)} className={cx('flex min-h-10 w-full items-center justify-between gap-3 text-left text-body max-md:min-h-[52px] max-md:text-sm font-medium text-ink-800', className)}>{label}
+    <button type="button" role="switch" aria-label={aria} aria-checked={on} disabled={busy} aria-busy={busy || undefined} onClick={() => onChange(!on)} className={cx('flex min-h-10 w-full items-center justify-between gap-3 text-left text-body max-md:min-h-[52px] max-md:text-sm font-medium text-ink-800', className)}>{label}
       <span aria-hidden className={cx('h-6 w-10 shrink-0 rounded-full p-0.5 transition-colors', on ? 'bg-brand-600' : 'bg-ink-300', busy && 'animate-pulse')}><i className={cx('block h-5 w-5 rounded-full bg-white shadow-e1 transition-transform motion-reduce:transition-none', on && 'translate-x-4')} /></span></button>
   );
 }
@@ -129,8 +128,10 @@ export function Page({ title, right, children, back, scroll }: { title: ReactNod
 }
 
 /** Botón que abre un panel propio. Se cierra con Escape, al tocar afuera o al salir con Tab. */
-export function Popover({ button, children, label, align = 'left', up, className }: { up?: boolean; label: string; button: (p: { open: boolean; props: { 'aria-expanded': boolean; 'aria-haspopup': 'dialog'; onClick: () => void } }) => ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; className?: string }) {
-  const [open, setOpen] = useState(false), root = useRef<HTMLDivElement>(null);
+export function Popover({ button, children, label, align = 'left', up, sheet, className }: { up?: boolean; /** En el teléfono, abajo y a todo el ancho: al lado del botón quedaba cortado. */ sheet?: boolean; label: string; button: (p: { open: boolean; props: { 'aria-expanded': boolean; 'aria-haspopup': 'dialog'; onClick: () => void } }) => ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; className?: string }) {
+  const [open, setOpen] = useState(false), root = useRef<HTMLDivElement>(null), low = useMedia('(max-width: 767px)') && !!sheet;
+  // Por encima de todo: adentro de un panel animado, lo fijo se acomoda al panel y no a la pantalla.
+  useLayoutEffect(() => { if (open && low) root.current?.querySelector<HTMLElement>('[popover]')?.showPopover?.(); }, [open, low]);
   useEffect(() => {
     if (!open) return;
     const out = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
@@ -142,14 +143,14 @@ export function Popover({ button, children, label, align = 'left', up, className
   return (
     <div ref={root} className="relative" onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); close(); } }} onBlur={(e) => { if (e.relatedTarget && !root.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
       {button({ open, props: { 'aria-expanded': open, 'aria-haspopup': 'dialog', onClick: () => setOpen(!open) } })}
-      {open && <Appear from={{ y: up ? 10 : -10, scale: 0.94 }} origin={`${align === 'right' ? '100%' : '0'} ${up ? '100%' : '0'}`} role="dialog" aria-label={label} className={cx('panel absolute z-30', up ? 'bottom-[calc(100%+14px)]' : 'top-[calc(100%+8px)]', align === 'right' ? 'right-0' : 'left-0', className)}>{children(close)}</Appear>}
+      {open && <Appear key={low ? 'hoja' : 'panel'} {...(low ? { popover: 'manual' as const } : {})} from={low ? { y: 60 } : { y: up ? 10 : -10, scale: 0.94 }} origin={`${align === 'right' ? '100%' : '0'} ${up ? '100%' : '0'}`} role="dialog" aria-label={label} className={low ? cx(className, 'hoja-filtro panel') : cx('panel absolute z-30', up ? 'bottom-[calc(100%+14px)]' : 'top-[calc(100%+8px)]', align === 'right' ? 'right-0' : 'left-0', className)}>{children(close)}</Appear>}
     </div>
   );
 }
 /** Filtros que no se usan siempre: quedan detrás de un botón que avisa cuántos hay puestos. */
 export function MoreFilters({ count, onClear, children }: { count: number; onClear: () => void; children: ReactNode }) {
   return (
-    <Popover label="Filtros" align="right" className="w-[320px] p-5" button={({ props }) => <Button {...props} icon={<SlidersHorizontal size={15} aria-hidden />}>Filtros{count > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-caption tabular-nums text-white">{count}<span className="sr-only"> puestos</span></span>}</Button>}>
+    <Popover sheet label="Filtros" align="right" className="w-[320px] p-5" button={({ props }) => <Button {...props} icon={<SlidersHorizontal size={15} aria-hidden />}>Filtros{count > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-caption tabular-nums text-white">{count}<span className="sr-only"> puestos</span></span>}</Button>}>
       {(close) => <div className="space-y-3">{children}<div className="flex justify-between gap-2 pt-1"><Button kind="ghost" disabled={!count} onClick={onClear}>Limpiar</Button><Button onClick={close}>Listo</Button></div></div>}
     </Popover>
   );

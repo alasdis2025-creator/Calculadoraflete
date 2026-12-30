@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { distanceToleranceM, SettlementError, validateDistance } from '../src/settlement/index.ts';
-import { DEFAULT_VALIDATION as cfg } from '../src/types.ts';
+import { DEFAULT_VALIDATION } from '../src/types.ts';
 import type { DistanceInput, DistanceIssue } from '../src/types.ts';
 
 /** Viaje sano de 100 km, sin ruta planificada. */
 const ok: DistanceInput = { odometerStartKm: 1000, odometerEndKm: 1100, gpsM: 98000, coverage: 0.97, validPoints: 500, mockedPoints: 0, routeM: null };
+/** Las reglas con odómetro; las de solo GPS van al final. */
+const cfg = { ...DEFAULT_VALIDATION, useOdometer: true };
 const run = (o: Partial<DistanceInput> = {}) => validateDistance({ ...ok, ...o }, cfg);
 const reasons = (o: Partial<DistanceInput>): DistanceIssue[] => run(o).issues.filter((i) => i.severity === 'REVISION').map((i) => i.code);
 /** Viaje de `odoM` metros según odómetro y `gpsM` según GPS. */
@@ -130,4 +132,21 @@ test('entradas y configuración inválidas', () => {
   for (const o of [{ maxDiffPct: -1 }, { maxDiffKm: NaN }, { minCoverage: 90 }, { maxTripKm: Infinity }]) {
     assert.throws(() => validateDistance(ok, { ...cfg, ...o }), (e) => e instanceof SettlementError && e.code === 'CONFIGURACION_INVALIDA', JSON.stringify(o));
   }
+});
+
+const gps = (o: Partial<DistanceInput> = {}) => validateDistance({ odometerStartKm: null, odometerEndKm: null, gpsM: 120_000, coverage: 0.97, validPoints: 900, mockedPoints: 0, routeM: null, ...o }, DEFAULT_VALIDATION);
+test('solo GPS: es la forma de trabajo de fábrica, y reconoce lo que midió sin pedir odómetro', () => {
+  const v = gps();
+  assert.equal(v.suggestedM, 120_000); assert.equal(v.needsReview, false); assert.equal(v.odometerM, null); assert.equal(v.diffPct, null);
+  // Una lectura cargada de antes no cambia nada.
+  assert.deepEqual(gps({ odometerStartKm: 1000, odometerEndKm: 900 }), v);
+});
+test('solo GPS: con cortes, simulado, sin recorrido o demasiado largo no reconoce o lo manda a revisar', () => {
+  const codes = (v: ReturnType<typeof gps>) => v.issues.filter((i) => i.severity === 'REVISION').map((i) => i.code);
+  assert.deepEqual([gps({ coverage: 0.8 }).suggestedM, codes(gps({ coverage: 0.8 }))], [null, ['COBERTURA_BAJA']]);
+  assert.deepEqual([gps({ mockedPoints: 1 }).suggestedM, codes(gps({ mockedPoints: 1 }))], [null, ['UBICACION_SIMULADA']]);
+  assert.deepEqual([gps({ validPoints: 0, gpsM: 0, coverage: 0 }).suggestedM, codes(gps({ validPoints: 0, gpsM: 0, coverage: 0 }))], [null, ['GPS_INSUFICIENTE']]);
+  assert.deepEqual([gps({ gpsM: 0 }).suggestedM, codes(gps({ gpsM: 0 }))], [null, ['GPS_INSUFICIENTE']]);
+  assert.deepEqual(codes(gps({ gpsM: 2_600_000 })), ['GPS_EXCESIVO']);
+  assert.deepEqual(codes(gps({ routeM: 200_000 })), ['DESVIO_DE_RUTA']);
 });

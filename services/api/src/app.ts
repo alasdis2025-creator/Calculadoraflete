@@ -16,6 +16,7 @@ import { accountRoutes } from './account.ts';
 import { releaseRoutes } from './releases.ts';
 import { maintenanceRoutes } from './maintenance.ts';
 import type { Progress } from './demo.ts';
+import { fleetRoutes } from './fleet.ts';
 import { crudRoutes, currency, date, page } from './crud.ts';
 import { toApi } from './db.ts';
 import type { Db } from './db.ts';
@@ -33,6 +34,7 @@ import type { PushSend } from './push.ts';
 import { DETAIL_DIR, DETAIL_ZOOM, detailTiles, inParaguay } from './detail.ts';
 import type { DetailSource } from './detail.ts';
 import { GEO_FILE, geoLoader } from './geo.ts';
+import { ONCE, onceHooks } from './once.ts';
 import { handleSync } from './sync.ts';
 import { ingestTraccar } from './telematics.ts';
 import { upkeepRoutes } from './upkeep.ts';
@@ -44,7 +46,7 @@ declare module 'fastify' {
   interface FastifyRequest { me: Me }
   interface FastifyContextConfig { roles?: string[]; public?: boolean }
 }
-export interface AppOptions { db: Db; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Casas y negocios que se suman al mapa: dónde se guardan y de dónde salen. */ detailDir?: string; detailSource?: DetailSource; /** Otras direcciones desde las que se abre el panel, como la de Vercel. */ webOrigins?: string[]; /** Dónde se guardan los APK. */ appDir?: string; /** Cargar la demostración y borrar datos desde Ajustes. */ demoTools?: boolean; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; /** Carpeta del panel ya compilado, para servirlo desde acá. */ webDir?: string | undefined; upkeep?: UpkeepOptions; }
+export interface AppOptions { db: Db; /** Segundos entre dos recálculos de un viaje en curso. */ recalcS?: number; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Casas y negocios que se suman al mapa: dónde se guardan y de dónde salen. */ detailDir?: string; detailSource?: DetailSource; /** Otras direcciones desde las que se abre el panel, como la de Vercel. */ webOrigins?: string[]; /** Dónde se guardan los APK. */ appDir?: string; /** Cargar la demostración y borrar datos desde Ajustes. */ demoTools?: boolean; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; /** Carpeta del panel ya compilado, para servirlo desde acá. */ webDir?: string | undefined; upkeep?: UpkeepOptions; }
 
 export async function buildApp(o: AppOptions) {
   // Un recorrido de 500 puntos pesa ~200 KB. Detrás de un proxy, la IP real llega por X-Forwarded-For solo desde la propia máquina.
@@ -68,8 +70,14 @@ export async function buildApp(o: AppOptions) {
   app.addHook('preClose', async () => { for (const p of panels.keys()) p.end(); });
   await app.register(helmet);
   // Sin cookies: la sesión va en una cabecera, y solo la puede mandar un panel de esta lista.
-  if (o.webOrigins?.length) await app.register(cors, { origin: o.webOrigins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], allowedHeaders: ['authorization', 'content-type'], exposedHeaders: ['content-disposition', 'date'], maxAge: 7200 });
+  if (o.webOrigins?.length) await app.register(cors, { origin: o.webOrigins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], allowedHeaders: ['authorization', 'content-type', ONCE], exposedHeaders: ['content-disposition', 'date'], maxAge: 7200 });
   await app.register(rateLimit, { global: false });
+  // El túnel pasa los pedidos sin cuerpo como "en trozos" y sin tipo: vacío es lo mismo que nada. Con algo adentro, no se acepta.
+  app.addContentTypeParser('*', (_rq, body, done) => {
+    let full = false;
+    body.on('data', () => { full = true; }); body.on('error', (e: Error) => done(e));
+    body.on('end', () => (full ? done(new ApiError(415, 'TIPO_INVALIDO', 'Ese tipo de dato no se acepta.')) : done(null, undefined)));
+  });
 
   app.setErrorHandler((e: any, rq, rp) => {
     const send = (status: number, code: string, message: string) => rp.code(status).send({ error: { code, message } });
@@ -101,6 +109,7 @@ export async function buildApp(o: AppOptions) {
       // Una ruta sin roles declarados queda cerrada: olvidarse no abre nada.
       if (!c.roles?.includes(rq.me.role)) throw new ApiError(403, 'SIN_PERMISO', 'Tu usuario no tiene permiso para esto.');
     });
+    onceHooks(r, ctx);
     const ALL = ['ADMIN', 'OPERADOR', 'FINANZAS', 'CONDUCTOR', 'PROVEEDOR'], P = ['PROVEEDOR'], AOP = ['ADMIN', 'OPERADOR', 'PROVEEDOR'], AOFP = ['ADMIN', 'OPERADOR', 'FINANZAS', 'PROVEEDOR'], AOF = ['ADMIN', 'OPERADOR', 'FINANZAS'], AO = ['ADMIN', 'OPERADOR'], AF = ['ADMIN', 'FINANZAS'], A = ['ADMIN'], C = ['CONDUCTOR'];
     const roles = (x: string[]) => ({ config: { roles: x } });
     const id = (p: unknown) => z.object({ id: uuid }).parse(p).id;
@@ -111,7 +120,7 @@ export async function buildApp(o: AppOptions) {
       return login(ctx.db, b.username, b.password, b.deviceId ?? null, ctx.now(), { ip: rq.ip, agent: rq.headers['user-agent'] });
     });
     r.post('/auth/logout', roles(ALL), async (rq) => { await logout(ctx.db, rq.headers.authorization!, ctx.now()); return { ok: true }; });
-    r.get('/auth/me', roles(ALL), async (rq) => { const { ip, ...me } = rq.me; return me; });
+    r.get('/auth/me', roles(ALL), async (rq) => { const { ip, ...me } = rq.me; return { ...me, odometer: (await loadSettings(ctx.db)).validation.useOdometer }; });
     r.post('/users/:id/preview', roles(['ADMIN']), async (rq) => {
       const out = await preview(ctx.db, rq.me, id(rq.params), ctx.now(), { ip: rq.ip, agent: rq.headers['user-agent'] });
       if (out.user.id !== rq.me.id) await audit(ctx.db, rq.me, 'VER_COMO', 'users', out.user.id, null, null, rq.ip);
@@ -125,7 +134,7 @@ export async function buildApp(o: AppOptions) {
 
     // ── Conductor
     r.get('/driver/bootstrap', roles(C), async (rq) => {
-      const d = rq.me.driverId;
+      const d = rq.me.driverId, settings = await loadSettings(ctx.db);
       if (!d) throw new ApiError(403, 'SIN_CONDUCTOR', 'Tu usuario no tiene un conductor asociado.');
       const q = ctx.db;
       const [driver] = await q.query('select x.id, x.full_name, x.provider_id, p.legal_name as provider_name from drivers x join providers p on p.id = x.provider_id where x.id = $1', [d]);
@@ -133,9 +142,9 @@ export async function buildApp(o: AppOptions) {
       const places = await q.query('select id, name, kind, lat, lon, radius_m from places where active order by name');
       const planned = await T.listTrips(ctx, { driverId: d, status: 'PROGRAMADO', limit: 50, offset: 0 });
       const active = await T.listTrips(ctx, { driverId: d, status: 'EN_CURSO', limit: 1, offset: 0 });
-      return { driver: toApi(driver!), trucks: trucks.map((x) => toApi(x)), places: places.map((x) => toApi(x)), plannedTrips: planned.items, activeTrip: active.items[0] ?? null, config: (await loadSettings(q)).tracking };
+      return { driver: toApi(driver!), trucks: trucks.map((x) => toApi(x)), places: places.map((x) => toApi(x)), plannedTrips: planned.items.map(F.forDriver), activeTrip: active.items[0] ? F.forDriver(active.items[0]) : null, config: settings.tracking, odometer: settings.validation.useOdometer };
     });
-    r.get('/driver/trips', roles(C), async (rq) => { const p = page.parse(rq.query); if (!rq.me.driverId) return { items: [], nextCursor: null }; return T.listTrips(ctx, { driverId: rq.me.driverId, limit: p.limit, offset: p.cursor }); });
+    r.get('/driver/trips', roles(C), async (rq) => { const p = page.parse(rq.query); if (!rq.me.driverId) return { items: [], nextCursor: null }; const out = await T.listTrips(ctx, { driverId: rq.me.driverId, limit: p.limit, offset: p.cursor }); return { ...out, items: out.items.map(F.forDriver) }; });
     r.post('/sync', roles(C), async (rq) => handleSync(ctx, rq.me, rq.body));
 
     // ── Operación
@@ -200,8 +209,9 @@ export async function buildApp(o: AppOptions) {
     r.post('/trips/:id/close', roles(AO), async (rq) => T.closeTrip(ctx, rq.me, id(rq.params), reason.extend({ finishedAt: z.iso.datetime({ offset: true }), odometerEndKm: odo.nullable() }).parse(rq.body)));
     r.post('/trips/:id/notes', roles(AO), async (rq) => T.noteOn(ctx, rq.me, 'trips', id(rq.params), 'operator_notes', z.object({ operatorNotes: z.string().max(2000).nullable() }).parse(rq.body).operatorNotes));
     r.post('/stops/:id/notes', roles(AO), async (rq) => T.noteOn(ctx, rq.me, 'stops', id(rq.params), 'operator_note', z.object({ operatorNote: z.string().max(2000).nullable() }).parse(rq.body).operatorNote));
-    r.post('/trips/:id/extras', roles(AF), async (rq) => T.withoutLocations(await T.addExtra(ctx, rq.me, id(rq.params), z.object({ kind: z.enum(['VIATICO', 'PEAJE', 'AJUSTE']), amountMinor: z.string().regex(/^-?\d{1,15}$/), currency, reason: z.string().trim().min(5).max(500) }).parse(rq.body))));
+    r.post('/trips/:id/extras', roles(AF), async (rq) => { const t = await T.addExtra(ctx, rq.me, id(rq.params), z.object({ kind: z.enum(['VIATICO', 'PEAJE', 'AJUSTE']), amountMinor: z.string().regex(/^-?\d{1,15}$/), currency, reason: z.string().trim().min(5).max(500) }).parse(rq.body)); return rq.me.role === 'FINANZAS' ? T.withoutLocations(t) : t; });
     crudRoutes(r as any, ctx);
+    fleetRoutes(r as any, ctx);
     accountRoutes(r, ctx);
     releaseRoutes(r, ctx, o.appDir);
     upkeep = upkeepRoutes(r, ctx, push, o.upkeep ?? {});
@@ -284,11 +294,13 @@ export async function buildApp(o: AppOptions) {
     r.put('/settings/:key', roles(A), async (rq) => {
       const { key } = z.object({ key: z.enum(['tracking', 'validation', 'alerts', 'map', 'retention']) }).parse(rq.params), all = await loadSettings(ctx.db);
       const pos = z.number().positive().max(1_000_000), shape: Record<string, z.ZodType> = key === 'map' ? { styleUrl: z.url({ protocol: /^https?$/ }).nullable(), satelliteToken: z.string().trim().min(20).max(2000).regex(/^[\w.~-]+$/).nullable() } : key === 'retention' ? { gpsDays: z.int().min(30).max(36_500).nullable() }
-        : Object.fromEntries(Object.keys(DEFAULT_SETTINGS[key]).map((k) => [k, k === 'minCoverage' ? z.number().min(0).max(1) : pos]));
+        : Object.fromEntries(Object.keys(DEFAULT_SETTINGS[key]).map((k) => [k, k === 'minCoverage' ? z.number().min(0).max(1) : k === 'useOdometer' ? z.boolean() : pos]));
       const value = z.strictObject(shape).partial().parse(rq.body), next: any = { ...all[key], ...value };
       if (key === 'tracking' && !(next.minStopS <= next.longStopS && next.longStopS <= next.alertStopS)) throw bad('PARAMETROS', 'Los tiempos de parada van de menor a mayor.');
       await ctx.db.tx(async (q) => {
         await q.query('insert into settings(key, value, updated_by, updated_at) values ($1,$2::jsonb,$3,$4) on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at', [key, JSON.stringify(next), rq.me.id, ctx.now()]);
+        // Cambió con qué se miden los km: se mide de nuevo lo que todavía espera revisión.
+        if (next.useOdometer !== all.validation.useOdometer && key === 'validation') await q.query(`update trips set dirty = true where status = 'EN_REVISION' and recognized_source is distinct from 'AJUSTE'`);
         await audit(q, rq.me, 'CAMBIAR_AJUSTES', 'settings', key, all[key], next, rq.ip);
       });
       return next;
@@ -304,7 +316,7 @@ export async function buildApp(o: AppOptions) {
   }, { prefix: '/v1' });
   // Mientras se carga la demo, el reloj de esos viajes es otro: los procesa quien los carga.
   const idle = <T>(fn: () => Promise<T>) => async () => (data.busy() ? undefined : fn()), progress: Progress = new Map();
-  return { app, ctx, push, upkeep, processDirty: idle(() => processDirty(ctx)), evaluateAlerts: idle(() => evaluateAlerts(ctx)), moveDemo: idle(async () => (await import('./demo.ts')).moveDemo(ctx, progress)) };
+  return { app, ctx, push, upkeep, processDirty: idle(() => processDirty(ctx, 50, o.recalcS)), evaluateAlerts: idle(() => evaluateAlerts(ctx)), moveDemo: idle(async () => (await import('./demo.ts')).moveDemo(ctx, progress)) };
 }
 
 async function dashboard(ctx: Ctx) {

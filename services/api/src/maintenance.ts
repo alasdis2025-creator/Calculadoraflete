@@ -12,8 +12,8 @@ import { ApiError, conflict } from './errors.ts';
 export type DataState = 'VACIA' | 'CARGANDO' | 'INCOMPLETA' | 'DEMO' | 'CON_DATOS';
 export const DEMO_PREFIX = 'demo.';
 const HISTORY = ['trips', 'gps_points', 'truck_live', 'stops', 'trip_events', 'alerts', 'km_adjustments', 'settlements', 'settlement_items', 'settlement_extras', 'payments', 'sync_batches', 'messages', 'message_reads', 'push_log', 'audit_log', 'login_failures'];
-/** Quedan los administradores; se van las demás cuentas y la que cargó la demo. */
-const GONE = `(select id from users where role <> 'ADMIN' or username = '${DEMO_PREFIX}admin')`;
+/** Quedan los administradores; se van las demás cuentas y las que cargaron la demo. */
+const GONE = `(select id from users where role <> 'ADMIN' or username in ('${DEMO_PREFIX}admin', '${DEMO_PREFIX}gerencia'))`;
 
 /** HISTORIAL: viajes, pagos, alertas, mensajes y auditoría. TODO: además los maestros y las cuentas que no son de administrador. */
 export async function wipe(ctx: Ctx, me: Me, scope: 'HISTORIAL' | 'TODO') {
@@ -58,7 +58,7 @@ export function maintenanceRoutes(app: FastifyInstance, ctx: Ctx, enabled: boole
       const { seedDemo } = await import('./demo.ts');
       const built = await seedDemo({ db: ctx.db, password: randomBytes(24).toString('base64url'), prefix: DEMO_PREFIX });
       await built.app.close();
-      await ctx.db.query('update users set active = false where username = $1', [`${DEMO_PREFIX}admin`]);
+      await ctx.db.query('update users set active = false where username = any($1::text[])', [[`${DEMO_PREFIX}admin`, `${DEMO_PREFIX}gerencia`]]);
       await ctx.db.query('update sessions set revoked_at = $1 where revoked_at is null and user_id in (select id from users where username like $2)', [ctx.now(), `${DEMO_PREFIX}%`]);
       await audit(ctx.db, rq.me, 'CARGAR_DEMO', 'settings', 'datos', null, null);
     })().catch((e) => { app.log.error(e, 'demo'); error = 'La demostración no terminó de cargarse. Borrá todo y probá de nuevo.'; }).finally(() => { loading = false; });

@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Building2, FileText, Play, Radio, Route as RouteIcon, Truck as TruckIcon } from 'lucide-react';
 import { sizeOf } from '../lib/fleet.ts';
-import { ago, dateTime, duration, km, NO_DATA } from '../lib/format.ts';
+import { ago, dateTime, duration, km } from '../lib/format.ts';
 import { useCatalog, useOptions, usePaged } from '../lib/queries.ts';
 import { useTripSheet } from '../lib/report.ts';
 import { api, useMe } from '../lib/session.tsx';
@@ -34,8 +34,8 @@ function Column({ title, color, count, error, retry, loading, empty, children }:
     </section>
   );
 }
-/** Tarjeta del tablero, igual en las tres columnas: quién, por dónde y, abajo, la medida con su acción. Toda la tarjeta abre el viaje; los botones van encima. */
-function Tile({ to, label, glyph, tint, plate, state, who, path, main, sub, action }: { to?: string; label: string; glyph: ReactNode; tint: string; plate: string; state?: ReactNode; who: string; path?: ReactNode; main: ReactNode; sub?: ReactNode; action?: ReactNode }) {
+/** Tarjeta del tablero, igual en las tres columnas: quién y, abajo, la medida con su acción. Toda la tarjeta abre el viaje; los botones van encima. */
+function Tile({ to, label, glyph, tint, plate, state, who, main, sub, action }: { to?: string; label: string; glyph: ReactNode; tint: string; plate: string; state?: ReactNode; who: string; main: ReactNode; sub?: ReactNode; action?: ReactNode }) {
   return (
     <li className={cx('relative rounded-2xl bg-white p-4 shadow-e1 transition-[box-shadow,translate] duration-200', to && 'hover:-translate-y-px hover:shadow-e2')}>
       {to && <Link to={to} aria-label={label} className="absolute inset-0 rounded-2xl" />}
@@ -44,7 +44,6 @@ function Tile({ to, label, glyph, tint, plate, state, who, path, main, sub, acti
         <div className="min-w-0 flex-1"><b className="block truncate text-[15px] font-semibold leading-5 text-ink-900">{plate}</b><p className="line-clamp-2 text-meta text-ink-500" title={who}>{who}</p></div>
         {state && <span className="flex shrink-0 items-center gap-1.5 self-start pt-0.5 text-meta font-medium text-ink-700">{state}</span>}
       </div>
-      {path}
       <div className="mt-3 flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-2.5 border-t border-ink-100 pt-3 [&_a]:relative [&_button]:relative">
         <div className="min-w-0"><div className="truncate text-[17px] font-semibold leading-5 tabular-nums tracking-[-.01em] text-ink-900">{main}</div>{sub && <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-meta tabular-nums text-ink-500">{sub}</div>}</div>
         {action && <div className="flex grow justify-end gap-1.5 max-md:[&>*]:flex-1">{action}</div>}
@@ -52,16 +51,6 @@ function Tile({ to, label, glyph, tint, plate, state, who, path, main, sub, acti
     </li>
   );
 }
-/** Origen y destino, uno debajo del otro. */
-const Path = ({ t }: { t: { originName: string | null; destinationName: string | null } }) => (
-  <div className="relative mt-3 pl-5 [&>p+i+p]:mt-1.5 text-body">
-    <i aria-hidden className="absolute bottom-[10px] left-[4.5px] top-[10px] w-px bg-ink-200" />
-    <i aria-hidden className="absolute left-0 top-[5px] h-2.5 w-2.5 rounded-full border-2 border-brand-400 bg-white" />
-    <p className="truncate leading-5 text-ink-500">{t.originName ?? NO_DATA}</p>
-    <i aria-hidden className="absolute bottom-[5px] left-0 h-2.5 w-2.5 rounded-full bg-brand-600" />
-    <p className="truncate font-medium leading-5 text-ink-900">{t.destinationName ?? NO_DATA}</p>
-  </div>
-);
 const has = (word: string, ...texts: (string | null | undefined)[]) => !word || texts.some((x) => x?.toLowerCase().includes(word.toLowerCase()));
 
 /** Tablero: quién está parado, quién anda y qué terminó. */
@@ -88,16 +77,16 @@ export function Trips() {
       {!!sheet.error && <ErrorState compact error={sheet.error} />}
       <div className="-mx-1 flex min-h-0 flex-1 gap-3 overflow-x-auto px-1 pb-1">
         {seesLive && <Column title="Inactivos" color={COLOR.INACTIVO} count={n(idle)} error={live.data ? null : live.error} retry={live.refetch} loading={!idle} empty="Ninguno">
-          {(idle ?? []).map((t) => { const plan = next.get(t.truckId); return <Tile key={t.truckId} {...(plan ? { to: `/viajes/${plan.id}` } : {})} label={plan ? `Viaje programado ${plan.code}` : t.plate} plate={t.plate} tint={COLOR.INACTIVO} glyph={<TruckGlyph size={sizeOf(t)} color={COLOR.INACTIVO} />} who={[t.driverName, t.providerName].filter(Boolean).join(' · ')} path={plan && (plan.originName || plan.destinationName) && <Path t={plan} />}
+          {(idle ?? []).map((t) => { const plan = next.get(t.truckId); return <Tile key={t.truckId} {...(plan ? { to: `/viajes/${plan.id}` } : {})} label={plan ? `Viaje programado ${plan.code}` : t.plate} plate={t.plate} tint={COLOR.INACTIVO} glyph={<TruckGlyph size={sizeOf(t)} color={COLOR.INACTIVO} />} who={[t.driverName, t.providerName].filter(Boolean).join(' · ')}
             main={plan ? `${dateTime(plan.scheduledFor).slice(0, 5)} · ${dateTime(plan.scheduledFor).slice(11)}` : <span className="text-body font-medium text-ink-600">Disponible</span>} sub={plan?.scheduledFor && (Date.parse(plan.scheduledFor) > now ? `Sale en ${duration(Math.ceil((Date.parse(plan.scheduledFor) - now) / 60_000) * 60)}` : 'Sin iniciar')} action={starts && <Link to={`/?camion=${t.truckId}&iniciar=1`} aria-label={`Iniciar viaje con ${t.plate}`} className={buttonClass('primary', true)}><Play size={12} fill="currentColor" aria-hidden />Iniciar</Link>} />; })}
         </Column>}
         <Column title="En curso" color={COLOR.EN_CURSO} count={n(going.rows, going.hasMore)} error={going.rows ? null : going.error} retry={going.retry} loading={!going.rows} empty="Ninguno">
-          {(going.rows ?? []).map((t) => { const l = by.get(t.truckId), s = l?.tripId === t.id ? truckStatus(l) : null, tint = s ? TRUCK_STATUS[s].color : COLOR.EN_CURSO; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={t.plate} tint={tint} glyph={<TruckGlyph {...(l ? { size: sizeOf(l) } : {})} color={tint} />} state={s && l && <Live t={l} now={now} />} who={`${t.driverName} · ${t.providerName}`} path={<Path t={t} />}
-            main={km(l?.tripId === t.id ? l.distanceM : t.gpsM)} sub={<>{t.startedAt && duration((now - Date.parse(t.startedAt)) / 1000)}</>} action={seesLive && <>{seesLive && <Button small icon={<RouteIcon size={14} aria-hidden />} onClick={() => setDetail(t)}>Ver detalles</Button>}<Link to={`/?camion=${t.truckId}`} aria-label={`Ver ${t.plate} en vivo`} className={buttonClass('danger', true)}><Radio size={14} aria-hidden className="motion-safe:animate-pulse" />En vivo</Link></>} />; })}
+          {(going.rows ?? []).map((t) => { const l = by.get(t.truckId), s = l?.tripId === t.id ? truckStatus(l) : null, tint = s ? TRUCK_STATUS[s].color : COLOR.EN_CURSO; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={t.plate} tint={tint} glyph={<TruckGlyph {...(l ? { size: sizeOf(l) } : {})} color={tint} />} state={s && l && <Live t={l} now={now} />} who={`${t.driverName} · ${t.providerName}`}
+            main={km(l?.tripId === t.id ? l.distanceM : t.gpsM)} sub={<>{t.startedAt && duration((now - Date.parse(t.startedAt)) / 1000)}</>} action={seesLive && <>{seesLive && <Button small kind="primary" aria-label={`Ver recorrido de ${t.plate}`} icon={<RouteIcon size={14} aria-hidden />} onClick={() => setDetail(t)}>Ver recorrido</Button>}<Link to={`/?camion=${t.truckId}`} aria-label={`Ver ${t.plate} en vivo`} className={buttonClass('danger', true)}><Radio size={14} aria-hidden className="motion-safe:animate-pulse" />En vivo</Link></>} />; })}
         </Column>
         <Column title={status === 'ANULADO' ? 'Anulados' : 'Finalizados'} color={status === 'ANULADO' ? COLOR.ANULADO : COLOR.FINALIZADO} count={n(done.rows, done.hasMore)} error={done.rows ? null : done.error} retry={done.retry} loading={!done.rows} empty="Ninguno">
-          {[...(done.rows ?? []).map((t) => { const state = t.status === 'ANULADO' ? 'ANULADO' as const : 'FINALIZADO' as const; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={t.plate} tint={COLOR[state]} glyph={<TruckGlyph color={COLOR[state]} />} state={t.status === 'EN_REVISION' && 'A revisar'} who={`${t.driverName} · ${t.providerName}`} path={<Path t={t} />}
-            main={km(t.recognizedM ?? t.gpsM)} sub={<>{t.finishedAt && <span title={dateTime(t.finishedAt)}>{ago(t.finishedAt, now)}</span>}</>} action={state === 'FINALIZADO' && <>{seesLive && <Button small icon={<RouteIcon size={14} aria-hidden />} onClick={() => setDetail(t)}>Ver detalles</Button>}<Button small kind="primary" aria-label={`Reporte PDF del viaje ${t.code}`} icon={<FileText size={14} aria-hidden />} busy={sheet.busy === t.id} disabled={!!sheet.busy} onClick={() => { void sheet.run(t); }}>Reporte PDF</Button></>} />; }),
+          {[...(done.rows ?? []).map((t) => { const state = t.status === 'ANULADO' ? 'ANULADO' as const : 'FINALIZADO' as const; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={t.plate} tint={COLOR[state]} glyph={<TruckGlyph color={COLOR[state]} />} state={t.status === 'EN_REVISION' && 'A revisar'} who={`${t.driverName} · ${t.providerName}`}
+            main={km(t.recognizedM ?? t.gpsM)} sub={<>{t.finishedAt && <span title={dateTime(t.finishedAt)}>{ago(t.finishedAt, now)}</span>}</>} action={state === 'FINALIZADO' && <>{seesLive && <Button small kind="primary" aria-label={`Ver recorrido de ${t.plate}`} icon={<RouteIcon size={14} aria-hidden />} onClick={() => setDetail(t)}>Ver recorrido</Button>}<Button small aria-label={`Reporte PDF del viaje ${t.code}`} icon={<FileText size={14} aria-hidden />} busy={sheet.busy === t.id} disabled={!!sheet.busy} onClick={() => { void sheet.run(t); }}>Reporte PDF</Button></>} />; }),
             ...(done.hasMore ? [<li key="mas" className="py-1 text-center"><Button small busy={done.loadingMore} onClick={() => { void done.loadMore(); }}>Ver más</Button></li>] : [])]}
         </Column>
       </div>

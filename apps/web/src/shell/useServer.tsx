@@ -15,13 +15,20 @@ export function useServer() {
   const qc = useQueryClient(), navigate = useNavigate();
   useEffect(() => {
     if (previewing) return;
-    let w = WATCH, off = false, windows = false, timer = 0; const stop = new AbortController();
+    let w = WATCH, off = false, looking = false, windows = false, timer = 0; const stop = new AbortController();
     const settings = () => { void navigate('/ajustes/servidor'); };
     const look = async () => {
+      if (looking) return;
+      looking = true; clearTimeout(timer);
+      try { await once(); } finally { looking = false; }
+      if (!off && !gone) timer = window.setTimeout(() => void look(), w.misses ? LOST_MS : LOOK_MS);
+    };
+    let gone = false;
+    const once = async () => {
       let r: ServerStatus | 'CAIDO' | null = null;
       try { r = await api.get<ServerStatus>('/server/status', undefined, stop.signal); }
       // Un servidor anterior no tiene esta consulta: no hay nada para avisar.
-      catch (e) { if (off || (e instanceof ApiError && e.status === 404)) return; if (isDown(e)) r = 'CAIDO'; }
+      catch (e) { if (off) return; if (e instanceof ApiError && e.status === 404) { gone = true; return; } if (isDown(e)) r = 'CAIDO'; }
       if (off) return;
       if (r) {
         const now = r === 'CAIDO' ? Date.now() : Date.parse(r.now), [next, say] = step(w, r, now); w = next;
@@ -35,9 +42,8 @@ export function useServer() {
           if (r.windowsRestart && !windows) { windows = true; notify({ id: 'windows', icon: <MonitorCog size={18} />, title: 'Windows necesita reiniciarse', text: 'Tocá para elegir el momento', stay: true, go: settings }); }
         }
       }
-      timer = window.setTimeout(() => void look(), w.misses ? LOST_MS : LOOK_MS);
     };
-    const seen = () => { if (document.visibilityState === 'visible') { clearTimeout(timer); void look(); } };
+    const seen = () => { if (document.visibilityState === 'visible') void look(); };
     void look(); document.addEventListener('visibilitychange', seen);
     return () => { off = true; stop.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', seen); };
   }, [qc, navigate]);

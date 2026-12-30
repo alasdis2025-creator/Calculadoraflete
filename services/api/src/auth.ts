@@ -2,6 +2,7 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 import type { Role } from '@alas/core/types';
 import type { Q } from './db.ts';
+import { loadSettings } from './context.ts';
 import { ApiError } from './errors.ts';
 
 const scrypt = promisify(scryptCb) as (p: string, s: Buffer, n: number, o: object) => Promise<Buffer>;
@@ -59,7 +60,7 @@ export async function login(q: Q, username: string, password: string, deviceId: 
   const expiresAt = new Date(+now + (['CONDUCTOR', 'PROVEEDOR'].includes(u.role) ? 30 * 24 : 12) * 3600_000);
   await q.query('insert into sessions(token_hash, user_id, device_id, created_at, expires_at, ip, user_agent, last_seen_at) values ($1,$2,$3,$4,$5,$6,$7,$4)', [sha(token), u.id, deviceId, now, expiresAt, from.ip ?? null, agentOf(from)]);
   const [me] = await q.query(`${ME} where u.id = $1`, [u.id]);
-  return { token, expiresAt: expiresAt.toISOString(), user: toMe(me) };
+  return { token, expiresAt: expiresAt.toISOString(), user: { ...toMe(me), odometer: (await loadSettings(q)).validation.useOdometer } };
 }
 /** Un administrador abre el sistema como lo ve otra cuenta, o la suya. Sin clave, de solo lectura y por media hora. */
 export async function preview(q: Q, by: Me, userId: string, now: Date, from: From = {}) {
@@ -70,7 +71,7 @@ export async function preview(q: Q, by: Me, userId: string, now: Date, from: Fro
   const token = randomBytes(32).toString('base64url'), expiresAt = new Date(+now + 30 * 60_000);
   await q.query('insert into sessions(token_hash, user_id, created_at, expires_at, ip, user_agent, preview_by) values ($1,$2,$3,$4,$5,$6,$7)', [sha(token), u.id, now, expiresAt, from.ip ?? null, agentOf(from), by.id]);
   const [me] = await q.query(`${ME} where u.id = $1`, [u.id]);
-  return { token, expiresAt: expiresAt.toISOString(), user: toMe(me) };
+  return { token, expiresAt: expiresAt.toISOString(), user: { ...toMe(me), odometer: (await loadSettings(q)).validation.useOdometer } };
 }
 const SEEN_MS = 30_000;
 /** La vista previa se corta si quien mira deja de ser administrador. */

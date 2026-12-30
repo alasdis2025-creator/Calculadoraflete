@@ -1,0 +1,21 @@
+import type { Fix } from './tracker.ts';
+
+/** Por qué el teléfono todavía no puede salir. Solo sin señal se deja salir igual: el GPS está prendido y aparece en el camino. */
+export type GpsNeed = 'PERMISO' | 'APAGADO' | 'PRECISA' | 'SENAL';
+export type GpsAnswer = { fix: Fix; need: null } | { fix: null; need: GpsNeed; /** Lo que dio, aunque no alcance para medir. */ rough?: Fix };
+
+/** Código de error del navegador: 1 sin permiso, 2 no disponible (apagado), 3 no llegó a tiempo. */
+export const fromError = (code: number): GpsAnswer => ({ fix: null, need: code === 1 ? 'PERMISO' : code === 2 ? 'APAGADO' : 'SENAL' });
+/** Con la ubicación aproximada el teléfono da un círculo de más de un kilómetro: no sirve para medir. */
+export const fromFix = (fix: Fix): GpsAnswer => ((fix.accuracyM ?? 0) > 1000 ? { fix: null, need: 'PRECISA', rough: fix } : (fix.accuracyM ?? 0) > 200 ? { fix: null, need: 'SENAL', rough: fix } : { fix, need: null });
+
+const iphone = (ua: string) => /iPhone|iPad|iPod/.test(ua);
+export function gpsHelp(need: GpsNeed, ua: string): { title: string; how: string; action: string } {
+  const ios = iphone(ua);
+  switch (need) {
+    case 'PERMISO': return { title: 'Permití la ubicación', how: ios ? 'Ajustes → Privacidad → Localización → Safari' : 'Candado de la dirección → Permisos → Ubicación', action: 'Ya la permití' };
+    case 'APAGADO': return { title: 'Encendé el GPS', how: ios ? 'Ajustes → Privacidad → Localización' : 'Deslizá desde arriba y tocá Ubicación', action: 'Ya lo encendí' };
+    case 'PRECISA': return { title: 'Activá la ubicación precisa', how: ios ? 'Ajustes → Privacidad → Localización → Safari' : 'Ajustes → Aplicaciones → tu navegador → Ubicación', action: 'Ya la activé' };
+    case 'SENAL': return { title: 'Buscando señal GPS', how: 'Salí a cielo abierto y probá de nuevo', action: 'Reintentar' };
+  }
+}

@@ -2,6 +2,7 @@ import { access, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createRoutingProvider } from '@alas/routing';
 import { cleanAccess } from './access.ts';
+import { cleanOnce } from './once.ts';
 import { dropLogs, systemProbe, trimJournal } from './agent.ts';
 import { hashPassword } from './auth.ts';
 import { buildApp } from './app.ts';
@@ -30,13 +31,15 @@ for (const x of webOrigins) if (!URL.canParse(x) || new URL(x).origin !== x) thr
 const kept = process.env.ALAS_KEEP === '1' && !!process.send, { ALAS_DOWN_FROM } = process.env;
 const web = resolve(process.env.WEB_DIR || '../../apps/web/dist'), webDir = await access(web).then(() => web, () => undefined);
 const dir = process.env.KEEP_DIR || '.data/servidor', journal = `${dir}/diario.jsonl`; let workAt = Date.now();
+/** Supabase gratis: 500 MB. Con otro plan se cambia DB_MAX_MB. */
+const dbMax = (Number(process.env.DB_MAX_MB) || (/\.supabase\.(co|com)[:/]/.test(DATABASE_URL ?? '') ? 500 : 0)) * 1024 ** 2 || null;
 await trimJournal(journal);
-const { app, ctx, push, upkeep, processDirty, evaluateAlerts, moveDemo } = await buildApp({ db, demoTools, webOrigins, gatewayKey: GATEWAY_KEY || null, routing, logger: true, webDir, upkeep: { restart: kept ? () => void close(RESTART_CODE) : undefined, downFrom: ALAS_DOWN_FROM ? new Date(ALAS_DOWN_FROM) : null, probe: systemProbe(db, () => workAt), journal, freeSpace: () => dropLogs(dir) } });
+const { app, ctx, push, upkeep, processDirty, evaluateAlerts, moveDemo } = await buildApp({ db, recalcS: 20, demoTools, webOrigins, gatewayKey: GATEWAY_KEY || null, routing, logger: true, webDir, upkeep: { restart: kept ? () => void close(RESTART_CODE) : undefined, downFrom: ALAS_DOWN_FROM ? new Date(ALAS_DOWN_FROM) : null, probe: systemProbe(db, () => workAt, dbMax), journal, freeSpace: () => dropLogs(dir) } });
 if (applied.length) app.log.info({ applied }, 'migraciones aplicadas');
 
 /** Repite sin solaparse: la próxima vuelta empieza cuando terminó la anterior. */
 const loop = (name: string, ms: number, fn: () => Promise<unknown>) => { let t: NodeJS.Timeout, off = false; const go = async () => { try { await fn(); } catch (e) { app.log.error(e, name); } if (!off) t = setTimeout(go, ms); }; t = setTimeout(go, ms); return () => { off = true; clearTimeout(t); }; };
-const stops = [loop('procesar', 2_000, async () => { await processDirty(); workAt = Date.now(); }), loop('revisión', Number(process.env.KEEP_LOOK_MS ?? 60_000), () => upkeep.agent!.look()), ...(demoTools ? [loop('demo', 5_000, moveDemo)] : []), loop('alertas', 60_000, evaluateAlerts), loop('notificaciones', 5_000, push.dispatch), loop('limpieza', 3600_000, async () => { await push.clean(); await cleanAccess(ctx); }), loop('retención', 6 * 3600_000, () => purgeOldPoints(ctx))];
+const stops = [loop('procesar', 2_000, async () => { await processDirty(); workAt = Date.now(); }), loop('revisión', Number(process.env.KEEP_LOOK_MS ?? 60_000), () => upkeep.agent!.look()), ...(demoTools ? [loop('demo', 5_000, moveDemo)] : []), loop('alertas', 60_000, evaluateAlerts), loop('notificaciones', 5_000, push.dispatch), loop('limpieza', 3600_000, async () => { await push.clean(); await cleanAccess(ctx); await cleanOnce(ctx); }), loop('retención', 6 * 3600_000, () => purgeOldPoints(ctx))];
 await app.listen({ port: Number(PORT), host: HOST });
 let closing = false;
 async function close(code: number) {
@@ -52,5 +55,8 @@ if (kept) {
   // Sin el vigilante no quedaría nadie a cargo.
   process.on('disconnect', () => void close(0));
   process.send!({ ready: true });
+  // Para el panel del Escritorio: qué versión de la app se puede descargar.
+  const tellRelease = async () => { const [r] = await db.query('select max(version_code)::int as n from app_releases where active'); if (process.connected) process.send!({ release: r?.n ?? null }); };
+  void tellRelease().catch(() => undefined); stops.push(loop('versión', 60_000, tellRelease));
 }
 upkeep.started(); void upkeep.agent!.look();

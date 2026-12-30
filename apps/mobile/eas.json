@@ -12,7 +12,12 @@
       "extends": "base",
       "distribution": "internal",
       "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_URL": "https://REEMPLAZAR-POR-EL-SERVIDOR" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://fleet.alasfleet.com" }
+    },
+    "iphone": {
+      "extends": "base",
+      "distribution": "store",
+      "env": { "EXPO_PUBLIC_API_URL": "https://fleet.alasfleet.com" }
     }
   }
 }

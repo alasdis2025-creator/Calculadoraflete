@@ -3,7 +3,7 @@ import { MAX_TAGS, MAX_TRUCKS_WITH_TAGS, STEM_PX, TAG_SIZE, fitPadding, layoutTa
 import type { TagCandidate, TagPlacement } from './tag-layout.ts';
 import { destinationText, formatKm, tagLabel } from './tags.ts';
 import { truck } from './test-truck.ts';
-import { truckChips } from './truck-status.ts';
+import { statusText, truckChips } from './truck-status.ts';
 
 const NONE = { top: 0, right: 0, bottom: 0, left: 0 };
 const screen = { width: 1600, height: 900, padding: NONE, zoom: 8, compact: false, shown: new Map<string, TagPlacement>() };
@@ -100,6 +100,10 @@ describe('contenido de la ficha', () => {
 
   it('GPS e internet son chips distintos', () => {
     expect(truckChips(truck()).map((x) => x.label)).toEqual(['En movimiento']);
+    // En viaje y ningún teléfono se conectó desde la salida: no es un corte de internet.
+    const waiting = truck({ linkState: 'SIN_CONEXION', gpsState: 'DESCONOCIDO', tripId: 'v', startedAt: '2026-12-28T12:00:00Z', lastContact: null });
+    expect([truckChips(waiting).map((x) => x.label), statusText(waiting, 0)]).toEqual([['Falta conectar GPS'], 'Falta conectar GPS']);
+    expect(statusText({ ...waiting, lastContact: '2026-12-28T12:30:00Z' }, 0)).toBe('Sin internet');
     expect(truckChips(truck({ stopped: true })).map((x) => x.label)).toEqual(['Detenido']);
     expect(truckChips(truck({ stopped: true, stoppedAt: '2026-12-28T12:00:00Z' }), Date.parse('2026-12-28T13:05:00Z'))[0]!.label).toBe('Detenido 1 h 05 min');
     expect(truckChips(truck({ linkState: 'SIN_CONEXION', gpsState: 'SIN_SENAL' })).map((x) => x.label)).toEqual(['Sin internet', 'Sin GPS']);

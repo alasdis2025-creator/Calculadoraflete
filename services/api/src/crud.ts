@@ -14,9 +14,10 @@ const req = (n = 200) => z.string().trim().min(1).max(n);
 export const date = z.iso.date();
 export const vehicleType = z.enum(['CAMIONETA', 'FURGON', 'CAMION_LIVIANO', 'CAMION_MEDIANO', 'CAMION_PESADO', 'TRACTO']);
 export const currency = z.enum(['PYG', 'USD']);
-const price = z.union([z.string(), z.number()]).transform(String).pipe(z.string().regex(/^\d{1,10}(\.\d{1,4})?$/, 'Precio inválido').refine((v) => Number(v) > 0, 'Tiene que ser mayor que cero'));
+export const price = z.union([z.string(), z.number()]).transform(String).pipe(z.string().regex(/^\d{1,10}(\.\d{1,4})?$/, 'Precio inválido').refine((v) => Number(v) > 0, 'Tiene que ser mayor que cero'));
 const fixed = z.string().regex(/^\d{1,15}$/, 'Precio inválido').refine((v) => /[1-9]/.test(v), 'Tiene que ser mayor que cero');
-const role = z.enum(['ADMIN', 'OPERADOR', 'FINANZAS', 'CONDUCTOR', 'PROVEEDOR']);
+/** FINANZAS ya no se asigna: las cuentas viejas siguen andando hasta que se les cambie el rol. */
+const role = z.enum(['ADMIN', 'OPERADOR', 'CONDUCTOR', 'PROVEEDOR'], 'Ese rol ya no se usa');
 /** La cuenta de proveedor lleva uno; las demás, ninguno. */
 const providerFor = (r: string, id: string | null | undefined): string | null => {
   if (r !== 'PROVEEDOR') return null;
@@ -25,7 +26,8 @@ const providerFor = (r: string, id: string | null | undefined): string | null =>
 };
 
 interface Entity { table: string; select: string; order: string; search: string[]; create: z.ZodObject; read: string[]; name: string; noPatch?: boolean; after?: (q: Q, ctx: Ctx, me: Me, id: string, body: Row, before: Row | null) => Promise<void>; }
-const ENTITIES: Record<string, Entity> = {
+export const plate = req(12).transform((v) => v.toUpperCase().replace(/\s+/g, ''));
+export const ENTITIES: Record<string, Entity> = {
   providers: {
     name: 'el proveedor', table: 'providers', read: ['ADMIN', 'OPERADOR', 'FINANZAS'], order: 'x.legal_name', search: ['x.legal_name', 'x.ruc'],
     select: 'select x.*, (select count(*)::int from trucks k where k.provider_id = x.id) as truck_count from providers x',
@@ -35,7 +37,7 @@ const ENTITIES: Record<string, Entity> = {
     name: 'el camión', table: 'trucks', read: ['ADMIN', 'OPERADOR', 'FINANZAS'], order: 'x.plate', search: ['x.plate', 'x.brand', 'x.model'],
     select: `select x.id, x.plate, x.brand, x.model, x.year, x.provider_id, x.vehicle_type, coalesce(x.size, case when x.vehicle_type in ('CAMIONETA','FURGON','CAMION_LIVIANO') then 'CHICO' else 'GRANDE' end) as size, x.capacity_kg::float8 as capacity_kg, x.odometer_ref_km::float8 as odometer_ref_km, x.status, p.legal_name as provider_name, a.driver_id, d.full_name as driver_name
       from trucks x join providers p on p.id = x.provider_id left join truck_assignments a on a.truck_id = x.id and a.valid_to is null left join drivers d on d.id = a.driver_id`,
-    create: z.object({ plate: req(12).transform((v) => v.toUpperCase().replace(/\s+/g, '')), brand: txt(60), model: txt(60), year: z.int().min(1950).max(2100).nullish(), providerId: uuid, vehicleType, size: z.enum(['CHICO', 'GRANDE', 'ABIERTO']).nullish(), capacityKg: z.number().positive().nullish(), odometerRefKm: z.number().min(0).nullish(), status: z.enum(['ACTIVO', 'MANTENIMIENTO', 'INACTIVO']).optional() }),
+    create: z.object({ plate, brand: txt(60), model: txt(60), year: z.int().min(1950).max(2100).nullish(), providerId: uuid, vehicleType, size: z.enum(['CHICO', 'GRANDE', 'ABIERTO']).nullish(), capacityKg: z.number().positive().nullish(), odometerRefKm: z.number().min(0).nullish(), status: z.enum(['ACTIVO', 'MANTENIMIENTO', 'INACTIVO']).optional() }),
     async after(q, ctx, me, id, body, before) {
       if (!before) await q.query('insert into truck_assignments(truck_id, provider_id, valid_from, assigned_by) values ($1,$2,$3,$4)', [id, body.providerId, ctx.now(), me.id]);
       else if (body.providerId && body.providerId !== before.provider_id) await reassign(q, ctx, me, id, body.providerId, null);
@@ -45,6 +47,8 @@ const ENTITIES: Record<string, Entity> = {
     name: 'el conductor', table: 'drivers', read: ['ADMIN', 'OPERADOR', 'FINANZAS'], order: 'x.full_name', search: ['x.full_name'],
     select: 'select x.*, p.legal_name as provider_name, u.username from drivers x join providers p on p.id = x.provider_id left join users u on u.id = x.user_id',
     create: z.object({ fullName: req(), providerId: uuid, phone: txt(40), userId: uuid.nullish(), active: z.boolean().optional() }),
+    // Dado de baja o en otra empresa, no sigue figurando en el camión de antes.
+    async after(q, ctx, me, id, body, before) { if (before && (body.active === false || (body.providerId && body.providerId !== before.provider_id))) await releaseDriver(q, ctx, me, id, null); },
   },
   places: {
     name: 'el lugar', table: 'places', read: ['ADMIN', 'OPERADOR', 'FINANZAS', 'PROVEEDOR'], order: 'x.name', search: ['x.name', 'x.address'], select: 'select x.* from places x',
@@ -72,7 +76,17 @@ const ENTITIES: Record<string, Entity> = {
     create: z.object({ imei: z.string().regex(/^\d{14,16}$/, 'El IMEI tiene 15 dígitos'), truckId: uuid.nullish(), model: txt(80), simIccid: txt(24), active: z.boolean().optional() }),
   },
 };
+/** Una persona maneja un solo camión: lo suelta en cualquier otro donde figure. Un turno por vez, para que dos cambios juntos no la dejen en dos. */
+export async function releaseDriver(q: Q, ctx: Ctx, me: Me, driverId: string, keepTruck: string | null, ip?: string) {
+  await q.query('select pg_advisory_xact_lock(7102)');
+  for (const a of await q.query('select * from truck_assignments where driver_id = $1 and valid_to is null and truck_id is distinct from $2::uuid for update', [driverId, keepTruck])) {
+    await reassign(q, ctx, me, a.truck_id, a.provider_id, null);
+    await audit(q, me, 'ASIGNAR', 'trucks', a.truck_id, toApi(a), { driverId: null, providerId: a.provider_id }, ip);
+  }
+}
 export async function reassign(q: Q, ctx: Ctx, me: Me, truckId: string, providerId: string, driverId: string | null) {
+  // Con el viaje en marcha, el proveedor nuevo vería el recorrido y el chofer de otro.
+  if ((await q.query(`select 1 from trips where truck_id = $1 and status = 'EN_CURSO' and provider_id <> $2 limit 1`, [truckId, providerId]))[0]) throw conflict('CAMION_EN_VIAJE', 'Está en viaje. Cambiá el proveedor cuando termine.');
   await q.query('update truck_assignments set valid_to = $2 where truck_id = $1 and valid_to is null', [truckId, ctx.now()]);
   await q.query('insert into truck_assignments(truck_id, provider_id, driver_id, valid_from, assigned_by) values ($1,$2,$3,$4,$5)', [truckId, providerId, driverId, ctx.now(), me.id]);
 }
@@ -126,10 +140,12 @@ export function crudRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/trucks/:id/assign', { config: { roles: ['ADMIN'] } }, async (rq) => {
     const { id } = idParam.parse(rq.params), b = z.object({ driverId: uuid.nullable(), providerId: uuid }).parse(rq.body);
     await ctx.db.tx(async (q) => {
+      await q.query('select pg_advisory_xact_lock(7102)');
       const [t] = await q.query('select * from trucks where id = $1 for update', [id]);
       if (!t) throw notFound('el camión');
       if (b.driverId && !(await q.query('select 1 from drivers where id = $1 and provider_id = $2 and active', [b.driverId, b.providerId]))[0]) throw conflict('CONDUCTOR_DE_OTRO_PROVEEDOR', 'Conductor inactivo o de otro proveedor.');
       const [prev] = await q.query('select * from truck_assignments where truck_id = $1 and valid_to is null', [id]);
+      if (b.driverId) await releaseDriver(q, ctx, rq.me, b.driverId, id, rq.ip);
       await reassign(q, ctx, rq.me, id, b.providerId, b.driverId);
       await q.query('update trucks set provider_id = $2 where id = $1', [id, b.providerId]);
       await audit(q, rq.me, 'ASIGNAR', 'trucks', id, prev && toApi(prev), b, rq.ip);

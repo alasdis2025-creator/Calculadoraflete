@@ -3,7 +3,8 @@ import type { GpsState, TrackingConfig } from '@alas/core/types';
 import { tx } from '../data/db.ts';
 import type { FixContext, RawFix, Store, TripRow } from '../data/store.ts';
 
-export interface PhoneState { permission: 'SIEMPRE' | 'EN_USO' | 'NEGADO' | null; servicesOn: boolean | null; online: boolean | null; batteryPct: number | null; charging: boolean }
+export interface PhoneState { permission: 'SIEMPRE' | 'EN_USO' | 'NEGADO' | null; servicesOn: boolean | null; online: boolean | null; batteryPct: number | null; charging: boolean;
+  /** Solo se leen con la app a la vista. */ precise?: boolean | null; notif?: boolean | null; saver?: boolean | null }
 export const UNKNOWN_PHONE: PhoneState = { permission: null, servicesOn: null, online: null, batteryPct: null, charging: false };
 
 /** Situación que ya se informó, para registrar cada cambio una sola vez. Vive en la base: sobrevive al cierre de la app. */
@@ -84,7 +85,8 @@ export class Recorder {
     this.noteRestart();
     const n = this.noted(trip.id), next = { ...n }, now = this.store.deps.now();
     tx(this.store.db, () => {
-      if (phone.permission) {
+      // Con el GPS apagado el permiso no se puede saber: iPhone lo informa como negado.
+      if (phone.permission && phone.servicesOn !== false) {
         next.denied = phone.permission === 'NEGADO';
         if (next.denied && !n.denied) this.store.addEvent(trip.id, 'PERMISO_REVOCADO', 'El permiso de ubicación está desactivado.');
       }

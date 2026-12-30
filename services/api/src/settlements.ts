@@ -6,7 +6,7 @@ import type { Currency, SettlementLine } from '@alas/core/types';
 import { toApi } from './db.ts';
 import type { Q, Row } from './db.ts';
 import type { Me } from './auth.ts';
-import { audit } from './context.ts';
+import { audit, loadSettings } from './context.ts';
 import type { Ctx } from './context.ts';
 import { conflict, notFound } from './errors.ts';
 import { tariffBook, tariffError } from './trips.ts';
@@ -64,9 +64,10 @@ export async function createSettlement(ctx: Ctx, me: Me, b: { providerId: string
     if (!lines.length) throw conflict('SIN_VIAJES', skipped.length ? `No hay viajes para pagar en ${b.currency}. ${skipped.map((s) => `${s.tripCode}: ${s.reason}`).join(' ')}` : 'Sin viajes aprobados en ese período.');
     const total = lines.reduce((s, l) => s + l.line.totalMinor, 0n);
     const [s] = await q.query('insert into settlements(provider_id, period_from, period_to, currency, total_minor, created_by, created_at) values ($1,$2,$3,$4,$5::bigint,$6,$7) returning id, code', [b.providerId, b.from, b.to, b.currency, total.toString(), me.id, ctx.now()]);
+    const { useOdometer } = (await loadSettings(q)).validation;
     // Los importes van como texto dentro del JSON: ninguno pasa por coma flotante.
     const items = lines.map(({ t, line, tariffId, level, ex }) => ({
-      id: randomUUID(), trip_id: t.id, gps_m: t.gps_m, odometer_m: t.odometer_start_km != null && t.odometer_end_km != null ? Math.round((Number(t.odometer_end_km) - Number(t.odometer_start_km)) * 1000) : null, recognized_m: t.recognized_m,
+      id: randomUUID(), trip_id: t.id, gps_m: t.gps_m, odometer_m: useOdometer && t.odometer_start_km != null && t.odometer_end_km != null ? Math.round((Number(t.odometer_end_km) - Number(t.odometer_start_km)) * 1000) : null, recognized_m: t.recognized_m,
       tariff_id: tariffId, tariff_level: level, price_per_km: line.pricePerKm, fixed_minor: line.fixedMinor?.toString() ?? null, base_minor: line.baseMinor.toString(), extras_minor: (line.totalMinor - line.baseMinor).toString(), total_minor: line.totalMinor.toString(),
       extras: ex.map((e) => ({ id: e.id, kind: e.kind, amountMinor: e.amount_minor, currency: e.currency, reason: e.reason })),
     }));
@@ -117,6 +118,7 @@ export async function voidSettlement(ctx: Ctx, me: Me, id: string, reason: strin
 }
 
 export async function monthlyReport(q: Q, month: string) {
+  const { useOdometer } = (await loadSettings(q)).validation;
   // Un viaje tiene como mucho una línea vigente (one_live_item_per_trip): la unión no lo cuenta dos veces.
   const rows = await q.query(`select p.id as provider_id, p.legal_name as provider_name, p.ruc, count(*)::int as trips, coalesce(sum(t.gps_m),0)::float8 as gps_m, coalesce(sum(t.recognized_m),0)::float8 as recognized_m,
       (sum(case when t.odometer_end_km >= t.odometer_start_km then (t.odometer_end_km - t.odometer_start_km) * 1000 end))::float8 as odometer_m,
@@ -125,7 +127,7 @@ export async function monthlyReport(q: Q, month: string) {
       coalesce(sum(i.total_minor) filter (where i.currency = 'PYG' and s.status = 'PAGADA'),0)::text as paid_pyg, coalesce(sum(i.total_minor) filter (where i.currency = 'USD' and s.status = 'PAGADA'),0)::text as paid_usd
     from trips t join providers p on p.id = t.provider_id left join settlement_items i on i.trip_id = t.id and not i.voided left join settlements s on s.id = i.settlement_id
     where t.status not in ('PROGRAMADO','ANULADO') and to_char(t.started_at at time zone 'America/Asuncion', 'YYYY-MM') = $1 group by p.id order by p.legal_name`, [month]);
-  return { month, items: rows.map(({ settled_pyg, settled_usd, paid_pyg, paid_usd, ...r }) => ({ ...toApi(r), settledMinor: { PYG: settled_pyg, USD: settled_usd }, paidMinor: { PYG: paid_pyg, USD: paid_usd } })) };
+  return { month, items: rows.map(({ settled_pyg, settled_usd, paid_pyg, paid_usd, ...r }) => ({ ...toApi(r), ...(!useOdometer && { odometerM: null }), settledMinor: { PYG: settled_pyg, USD: settled_usd }, paidMinor: { PYG: paid_pyg, USD: paid_usd } })) };
 }
 
 const km = (m: number | null) => (m == null ? null : m / 1000);
@@ -141,11 +143,13 @@ export async function exportXlsx(q: Q, id: string): Promise<{ name: string; data
   const cur = s.currency as Currency, money = (v: string) => (cur === 'PYG' ? Number(v) : Number(v) / 100), fmt = cur === 'PYG' ? '#,##0' : '#,##0.00';
   ws.addRows([[`Pago ${s.code}`], ['Proveedor', safe(s.providerName)], ['RUC', safe(s.ruc)], ['Período', `${dmy(s.periodFrom)} a ${dmy(s.periodTo)}`], ['Estado', STATUS[s.status] ?? s.status], []]);
   ws.getCell('A1').font = { bold: true, size: 14 };
-  const head = ws.addRow(['Viaje', 'Fecha', 'Chapa', 'Origen', 'Destino', 'Km GPS', 'Km odómetro', 'Km reconocidos', 'Cobro', `Tarifa (${cur})`, 'Importe', 'Adicionales', 'Total']);
+  // Los pagos sin odómetro no llevan su columna; los de antes la conservan.
+  const odo = s.items.some((i: any) => i.odometerM != null), only = <T>(...x: T[]) => (odo ? x : []), at = odo ? 0 : 1;
+  const head = ws.addRow(['Viaje', 'Fecha', 'Chapa', 'Origen', 'Destino', 'Km GPS', ...only('Km odómetro'), 'Km reconocidos', 'Cobro', `Tarifa (${cur})`, 'Importe', 'Adicionales', 'Total']);
   head.eachCell((c) => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0D5B83' } }; });
-  for (const i of s.items) ws.addRow([i.tripCode, day(i.startedAt), safe(i.plate), safe(i.originName), safe(i.destinationName), km(i.gpsM), km(i.odometerM) ?? '—', km(i.recognizedM) ?? '—', i.fixedMinor ? 'Por viaje' : 'Por km', i.fixedMinor ? money(i.fixedMinor) : Number(i.pricePerKm), money(i.baseMinor), money(i.extrasMinor), money(i.totalMinor)]);
-  const tot = ws.addRow(['Total', '', '', '', '', '', '', '', '', '', '', '', money(s.totalMinor)]); tot.font = { bold: true };
-  ws.columns.forEach((c, n) => { c.width = [16, 14, 12, 24, 24, 11, 13, 15, 11, 16, 16, 14, 18][n]!; if (n >= 5 && n <= 7) c.numFmt = '#,##0.0'; if (n >= 10) c.numFmt = fmt; });
+  for (const i of s.items) ws.addRow([i.tripCode, day(i.startedAt), safe(i.plate), safe(i.originName), safe(i.destinationName), km(i.gpsM), ...only(km(i.odometerM) ?? '—'), km(i.recognizedM) ?? '—', i.fixedMinor ? 'Por viaje' : 'Por km', i.fixedMinor ? money(i.fixedMinor) : Number(i.pricePerKm), money(i.baseMinor), money(i.extrasMinor), money(i.totalMinor)]);
+  const tot = ws.addRow(['Total', '', '', '', '', '', ...only(''), '', '', '', '', '', money(s.totalMinor)]); tot.font = { bold: true };
+  ws.columns.forEach((c, n) => { c.width = [16, 14, 12, 24, 24, 11, ...only(13), 15, 11, 16, 16, 14, 18][n]!; if (n >= 5 && n <= 7 - at) c.numFmt = '#,##0.0'; if (n >= 10 - at) c.numFmt = fmt; });
   const ex = s.items.flatMap((i: any) => i.extras.map((e: any) => [i.tripCode, e.kind, money(e.amountMinor), safe(e.reason)]));
   if (ex.length) { const w2 = wb.addWorksheet('Adicionales'); w2.addRow(['Viaje', 'Tipo', 'Importe', 'Motivo']).font = { bold: true }; w2.addRows(ex); w2.getColumn(3).numFmt = fmt; w2.columns.forEach((c) => { c.width = 24; }); }
   return { name: `${s.code}.xlsx`, data: Buffer.from(await wb.xlsx.writeBuffer()) };
@@ -156,7 +160,8 @@ export async function exportPdf(q: Q, id: string): Promise<{ name: string; data:
   const chunks: Buffer[] = []; doc.on('data', (c: Buffer) => chunks.push(c)); const end = new Promise<void>((r) => doc.on('end', () => r()));
   doc.font('Helvetica-Bold').fontSize(16).fillColor('#0D5B83').text(`Pago ${s.code}`).fillColor('#132437').font('Helvetica').fontSize(10).moveDown(0.3)
     .text(`${s.providerName} · RUC ${s.ruc ?? '—'}`).text(`${dmy(s.periodFrom)} a ${dmy(s.periodTo)} · ${STATUS[s.status] ?? s.status}`).moveDown();
-  const cols: [string, number, 'left' | 'right'][] = [['Viaje', 62, 'left'], ['Fecha', 52, 'left'], ['Chapa', 56, 'left'], ['Recorrido', 158, 'left'], ['Km GPS', 54, 'right'], ['Km odóm.', 54, 'right'], ['Km recon.', 56, 'right'], ['Tarifa', 62, 'right'], ['Importe', 74, 'right'], ['Adic.', 62, 'right'], ['Total', 80, 'right']];
+  const odo = s.items.some((i: any) => i.odometerM != null);
+  const cols: [string, number, 'left' | 'right'][] = [['Viaje', 62, 'left'], ['Fecha', 52, 'left'], ['Chapa', 56, 'left'], ['Recorrido', odo ? 158 : 212, 'left'], ['Km GPS', 54, 'right'], ...(odo ? [['Km odóm.', 54, 'right'] as [string, number, 'right']] : []), ['Km recon.', 56, 'right'], ['Tarifa', 62, 'right'], ['Importe', 74, 'right'], ['Adic.', 62, 'right'], ['Total', 80, 'right']];
   const n1 = (v: number | null) => (v == null ? '—' : v.toLocaleString('es-PY', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
   const row = (cells: string[], bold = false) => {
     doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8);
@@ -167,7 +172,7 @@ export async function exportPdf(q: Q, id: string): Promise<{ name: string; data:
     doc.moveTo(36, y + h).lineTo(x, y + h).lineWidth(0.5).strokeColor('#CBD5E1').stroke(); doc.x = 36; doc.y = y + h;
   };
   row(cols.map((c) => c[0]), true);
-  for (const i of s.items) row([i.tripCode, day(i.startedAt), i.plate, `${i.originName ?? '—'} - ${i.destinationName ?? '—'}`, n1(km(i.gpsM)), n1(km(i.odometerM)), n1(km(i.recognizedM)), i.fixedMinor ? 'Por viaje' : `${Number(i.pricePerKm).toLocaleString('es-PY', { maximumFractionDigits: 4 })}/km`, formatMinor(BigInt(i.baseMinor), cur), formatMinor(BigInt(i.extrasMinor), cur), formatMinor(BigInt(i.totalMinor), cur)]);
+  for (const i of s.items) row([i.tripCode, day(i.startedAt), i.plate, `${i.originName ?? '—'} - ${i.destinationName ?? '—'}`, n1(km(i.gpsM)), ...(odo ? [n1(km(i.odometerM))] : []), n1(km(i.recognizedM)), i.fixedMinor ? 'Por viaje' : `${Number(i.pricePerKm).toLocaleString('es-PY', { maximumFractionDigits: 4 })}/km`, formatMinor(BigInt(i.baseMinor), cur), formatMinor(BigInt(i.extrasMinor), cur), formatMinor(BigInt(i.totalMinor), cur)]);
   doc.moveDown().font('Helvetica-Bold').fontSize(12).text(`Total a pagar: ${formatMinor(BigInt(s.totalMinor), cur)}`, 36, undefined, { align: 'right', width: 770 });
   doc.font('Helvetica').fontSize(8).moveDown().text(`Creado por ${s.createdByName}. ${s.approvedByName ? `Aprobado por ${s.approvedByName}.` : 'Sin aprobar.'} ${s.payment ? `Pagado el ${dmy(s.payment.paidOn)}, ref. ${s.payment.reference}.` : ''}`, 36);
   doc.end(); await end;

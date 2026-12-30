@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createECDH, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, beforeEach, test } from 'node:test';
 import { validEndpoint } from '../src/push.ts';
-import { fullTrip, PASS, setup } from './helpers.ts';
+import { fullTrip, PASS, setup, start } from './helpers.ts';
 import type { Env } from './helpers.ts';
 
 let e: Env, status = 201;
@@ -94,6 +94,20 @@ test('reintenta si el servicio falla y olvida al que ya no existe', async () => 
   got.length = 0; status = 410; e.advance(5); await say('admin', e.prov2.id, { body: 'b' }); await flush();
   assert.equal(titles('dos').length, 1);
   got.length = 0; status = 201; await say('admin', e.prov2.id, { body: 'c' }); await flush(); assert.deepEqual(got, []);
+});
+
+test('camión sin GPS: avisa a la oficina y a su proveedor, con el motivo y una sola vez', async () => {
+  const lost = () => got.filter((g) => /Sin GPS|Sin transmitir/.test(g.title)).map((g) => [g.to, g.title, g.body]);
+  const id = randomUUID(), at = () => new Date(e.clock.t).toISOString();
+  const sync = (over: object) => e.ok('chofer', 'POST', '/sync', { batchId: randomUUID(), deviceId: 'tel-gps', sentAt: at(), pendingAfter: 0, starts: [], points: [], events: [], finishes: [], ...over });
+  const s = start(e.a, e.clock.t, 9000, id);
+  await e.relogin(); await sync({ starts: [s] });
+  await e.evaluateAlerts(); await flush(); assert.deepEqual(lost(), [], 'recién salido todavía está buscando');
+  await sync({ events: [{ id: randomUUID(), tripId: id, kind: 'GPS_PERDIDO', occurredAt: at(), lat: null, lon: null, note: 'La ubicación del teléfono está apagada.' }] });
+  await e.evaluateAlerts(); await e.evaluateAlerts(); await flush(); await flush();
+  assert.deepEqual(lost().map((x) => x[0]).sort(), ['admin', 'nuevo', 'uno'], 'la oficina y el proveedor del camión, no el otro'); assert.match(lost()[0]![2]!, /^GPS apagado en el teléfono/); assert.ok(got.filter((g) => /Sin GPS/.test(g.title)).every((g) => g.urgent));
+  // El mismo corte no vuelve a avisar cuando además pasa el tiempo.
+  e.advance(15 * 60); await e.evaluateAlerts(); await flush(); assert.equal(lost().length, 3);
 });
 
 test('al salir, al desactivar o al bloquear el usuario deja de recibir', async () => {

@@ -9,7 +9,7 @@ export type { LiveTruck, Track, TrackPoint, Trail, TruckSize, PoiKind, PoiPoint 
 export type Numeric = number | string;
 
 export interface Page<T> { items: T[]; nextCursor: string | null }
-export interface Me { id: Uuid; username: string; fullName: string; role: Role; driverId?: Uuid | null; providerId?: Uuid | null; privacyAcceptedAt: IsoTime | null }
+export interface Me { id: Uuid; username: string; fullName: string; role: Role; driverId?: Uuid | null; providerId?: Uuid | null; privacyAcceptedAt: IsoTime | null; /** Se trabaja con odómetro. Sin este dato, solo GPS. */ odometer?: boolean }
 export interface Session { token: string; expiresAt: IsoTime; user: Me }
 
 /** GET /trips/start-options. `tripId` = en viaje, no se puede elegir. */

@@ -68,6 +68,19 @@ export function Login() {
       .from('[data-volver]', { opacity: 0, duration: 0.6, clearProps: 'opacity' }, 1.1)
       .add(reveal(body.current!), 0.55);
   }, { scope: root });
+  // En el teléfono la pantalla ocupa lo que se ve de verdad: con el teclado abierto se achica, el mapa se retira y el botón queda a mano.
+  useLayoutEffect(() => {
+    const el = root.current!, v = window.visualViewport, bar = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]'), color = bar?.content;
+    const fit = () => {
+      const phone = innerWidth < 768, h = v && Math.abs(v.scale - 1) < 0.01 ? v.height : innerHeight;
+      el.style.height = phone ? `${h}px` : ''; el.style.top = phone ? `${v?.offsetTop ?? 0}px` : '';
+      el.toggleAttribute('data-justo', phone && h < 610);
+    };
+    fit(); v?.addEventListener('resize', fit); v?.addEventListener('scroll', fit); addEventListener('resize', fit);
+    // La franja de la hora toma el color de esta pantalla.
+    if (bar) bar.content = '#E3E9F6';
+    return () => { v?.removeEventListener('resize', fit); v?.removeEventListener('scroll', fit); removeEventListener('resize', fit); if (bar && color) bar.content = color; };
+  }, []);
   // El mapa acompaña apenas al puntero. Solo se corre el lienzo ya dibujado.
   useGSAP((_, safe) => {
     if (reduced() || !window.matchMedia('(pointer: fine)').matches) return;
@@ -122,6 +135,7 @@ export function Login() {
     const map = !reduced() && !document.hidden && location.pathname === '/' && homeFor(me.role) === '/';
     if (!map) void import('../map/index.ts').then((m) => m.dropMap()).catch(() => undefined);
     if (reduced() || document.hidden) return;
+    root.current?.setAttribute('data-ya', ''); // el acercamiento se ve aunque el teclado siga cerrándose
     if (map) scene.current?.dive(); else scene.current?.leave();
     gsap.to(card.current!.querySelectorAll('[data-sale], [data-a]'), { x: -26, opacity: 0, duration: 0.26, stagger: 0.02, ease: 'power2.in', overwrite: true });
     // El panel se arma con el velo ya puesto: el acercamiento termina encima.
@@ -131,6 +145,7 @@ export function Login() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy || !user.trim() || !password) return;
+    if (innerWidth < 768) (document.activeElement as HTMLElement | null)?.blur();
     setBusy(true); setError(null); setShown(false); going.current = true; center.current(); scene.current?.hurry(true); if (!reduced()) void scene.current?.ready(opensDark());
     try { await login(user, password, ready); } catch (x) { setError(x); setPassword(''); setBusy(false); going.current = false; scene.current?.hurry(false); }
   };
@@ -155,10 +170,10 @@ export function Login() {
   );
 
   return (
-    <main ref={root} className="ingreso relative h-dvh overflow-x-hidden overflow-y-auto">
+    <main ref={root} className="ingreso relative h-dvh overflow-x-hidden overflow-y-auto max-md:fixed max-md:inset-x-0 max-md:top-0">
       <canvas ref={canvas} aria-hidden className="pointer-events-none fixed inset-0 h-full w-full" />
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="fixed bottom-2 right-3 z-10 text-[10px] text-ink-500 hover:text-brand-700 max-md:bottom-[calc(6px+env(safe-area-inset-bottom))]">© OpenStreetMap</a>
-      <div className="relative flex min-h-full items-center px-[clamp(32px,8vw,140px)] py-8 md:portrait:items-end md:portrait:justify-center md:portrait:pb-[9vh] max-md:items-end max-md:justify-center max-md:px-7 max-md:pb-[calc(36px+env(safe-area-inset-bottom))] max-md:pt-48">
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="ingreso-fuente fixed bottom-2 right-3 z-10 text-[10px] text-ink-500 hover:text-brand-700 max-md:bottom-[calc(6px+env(safe-area-inset-bottom))]">© OpenStreetMap</a>
+      <div className="relative flex min-h-full items-center px-[clamp(32px,8vw,140px)] py-8 md:portrait:items-end md:portrait:justify-center md:portrait:pb-[9vh] max-md:items-end max-md:justify-center max-md:px-7 max-md:pb-[calc(36px+env(safe-area-inset-bottom))] max-md:pt-[calc(24px+env(safe-area-inset-top))]">
         <div ref={card} className="ingreso-cara w-full max-w-[340px] max-md:max-w-[420px]">
           <div data-sale className="mb-10 flex h-11 items-center gap-4 max-md:mb-7 max-md:gap-3.5">
             <img data-logo src="/logo-alas.png" alt="ALAS" width={315} height={100} className="h-[38px] w-auto max-md:h-[34px]" />

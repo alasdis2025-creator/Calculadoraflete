@@ -36,6 +36,7 @@ function check(i: DistanceInput, cfg: ValidationConfig): void {
   input(isNonNegative(i.coverage) && i.coverage <= 1, 'Porcentaje de cobertura', i.coverage);
   input(isCount(i.validPoints), 'Número de puntos válidos', i.validPoints);
   input(isCount(i.mockedPoints), 'Número de puntos simulados', i.mockedPoints);
+  input(i.unmeasuredM === undefined || isNonNegative(i.unmeasuredM), 'Tramo sin medir', i.unmeasuredM);
   input(i.routeM === null || (Number.isFinite(i.routeM) && i.routeM > 0), 'Largo de la ruta', i.routeM);
   for (const [k, v] of Object.entries({ maxDiffPct: cfg.maxDiffPct, maxDiffKm: cfg.maxDiffKm, maxRouteDeviationPct: cfg.maxRouteDeviationPct, maxTripKm: cfg.maxTripKm })) {
     if (!isNonNegative(v)) throw new SettlementError('CONFIGURACION_INVALIDA', `Parámetro ${k} inválido: ${String(v)}`);
@@ -61,7 +62,10 @@ const pct = (fraction: number) => `${(Math.floor(fraction * 1000) / 10).toFixed(
 /**
  * Compara odómetro, GPS y ruta planificada. Nunca promedia ni completa km que nadie midió.
  *
- * `suggestedM` sale SOLO si hay odómetro utilizable, puntos GPS suficientes, cobertura ≥ minCoverage, ningún punto
+ * Con `useOdometer: false` el GPS es la única medida: `suggestedM` es lo que midió, y sale solo si la señal cubrió
+ * `minCoverage` del viaje y no hay puntos simulados. Lo que falte por un corte no se agrega: decide una persona.
+ *
+ * Con odómetro, `suggestedM` sale SOLO si hay odómetro utilizable, puntos GPS suficientes, cobertura ≥ minCoverage, ningún punto
  * simulado, y ambas mediciones coinciden dentro de `distanceToleranceM`. Cuando sale, es la distancia del ODÓMETRO:
  * el GPS mide de menos por construcción (los huecos sin señal no se suman y entre puntos se corta por la cuerda),
  * así que sirve para confirmar el odómetro y no para reemplazarlo. Si no coinciden, no se elige ninguna: null.
@@ -77,7 +81,9 @@ export function validateDistance(input: DistanceInput, cfg: ValidationConfig): D
   const review = (code: DistanceIssue, detail: string) => { issues.push({ code, severity: 'REVISION', detail }); };
 
   let odometerM: number | null = null;
-  if (input.odometerStartKm === null || input.odometerEndKm === null) {
+  if (!cfg.useOdometer) {
+    if (gpsM > cfg.maxTripKm * 1000) review('GPS_EXCESIVO', `Viaje muy largo por GPS: ${over(gpsM, cfg.maxTripKm * 1000)}`);
+  } else if (input.odometerStartKm === null || input.odometerEndKm === null) {
     const missing = input.odometerStartKm === null && input.odometerEndKm === null ? 'Faltan las dos lecturas' : input.odometerStartKm === null ? 'Falta la lectura inicial' : 'Falta la lectura final';
     review('ODOMETRO_FALTANTE', `${missing} del odómetro`);
   } else {
@@ -90,13 +96,16 @@ export function validateDistance(input: DistanceInput, cfg: ValidationConfig): D
     review('ODOMETRO_EXCESIVO', `Viaje muy largo por odómetro: ${over(odometerM, cfg.maxTripKm * 1000)}`);
   }
 
-  const gpsMeasured = input.validPoints >= 2;
+  const gpsMeasured = input.validPoints >= 2 && (cfg.useOdometer || gpsM > 0);
   const gpsCovered = gpsMeasured && input.coverage >= cfg.minCoverage;
   if (!gpsMeasured) {
     review('GPS_INSUFICIENTE', 'Sin recorrido GPS');
   } else if (!gpsCovered) {
     review('COBERTURA_BAJA', `Señal GPS en ${pct(input.coverage)} del viaje (mín. ${pct(cfg.minCoverage)})`);
   }
+  // La señal se mide en tiempo: un salto de un punto al otro casi no la baja y puede esconder muchos km. Con odómetro ya lo muestra la diferencia.
+  const unmeasuredM = Math.round(input.unmeasuredM ?? 0), jumped = !cfg.useOdometer && gpsCovered && unmeasuredM > Math.max(distanceToleranceM(gpsM + unmeasuredM, cfg), 1000);
+  if (jumped) review('SALTO_GPS', `Faltan ${short(unmeasuredM)} o más sin GPS`);
   if (input.mockedPoints > 0) {
     review('UBICACION_SIMULADA', `Ubicación simulada: ${input.mockedPoints} ${input.mockedPoints === 1 ? 'punto' : 'puntos'}`);
   }
@@ -125,6 +134,6 @@ export function validateDistance(input: DistanceInput, cfg: ValidationConfig): D
     if (off.length > 0) review('DESVIO_DE_RUTA', `Ruta prevista ${short(routeM)}, ${off.join(', ')} (máx. ±${short(allowed)})`);
   }
 
-  const suggestedM = agree && gpsCovered && input.mockedPoints === 0 ? odometerM : null;
+  const suggestedM = !gpsCovered || jumped || input.mockedPoints > 0 ? null : !cfg.useOdometer ? gpsM : agree ? odometerM : null;
   return { odometerM, gpsM, routeM, diffPct, issues, suggestedM, needsReview: issues.some((x) => x.severity === 'REVISION') };
 }

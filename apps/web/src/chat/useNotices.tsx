@@ -1,17 +1,19 @@
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, CircleCheck, CirclePause, Flag, MessageCircle, Play } from 'lucide-react';
+import { BellRing, CircleCheck, CirclePause, Flag, MessageCircle, Play, SatelliteDish, type LucideIcon } from 'lucide-react';
 import { mapLink, noticeKey, tell, worthTelling } from '../lib/activity.ts';
 import { openChat, useChats, useChatView } from '../lib/chat.ts';
 import { enablePush, usePush } from '../lib/push.ts';
 import { api, useMe } from '../lib/session.tsx';
-import type { ActivityRow, Page, ReportKind } from '../lib/types.ts';
+import type { ActivityKind, ActivityRow, Page, ReportKind } from '../lib/types.ts';
 import { errorText } from '../lib/api.ts';
 import { clearNotices, dismiss, notify, toast } from '../ui/toast.tsx';
 import { REPORT_ICON } from './Chat.tsx';
 
-const ICON = { INICIO: Play, PARADA: CirclePause, LLEGADA: Flag, FIN: CircleCheck } as const;
+/** Todos los tipos, así el compilador avisa si falta uno: un aviso sin ícono tumbaría la pantalla entera. */
+export const ICON: Record<Exclude<ActivityKind, 'REPORTE'>, LucideIcon> = { INICIO: Play, PARADA: CirclePause, LLEGADA: Flag, FIN: CircleCheck, ALERTA: SatelliteDish };
+export const noticeIcon = (a: Pick<ActivityRow, 'kind' | 'sub'>): LucideIcon => (a.kind === 'REPORTE' ? REPORT_ICON[a.sub as ReportKind] : ICON[a.kind]) ?? BellRing;
 const ASKED = 'alas-fleet-push-ofrecido', offered = { get: () => { try { return localStorage.getItem(ASKED) === '1'; } catch { return true; } }, set: () => { try { localStorage.setItem(ASKED, '1'); } catch { /* sin almacenamiento */ } } };
 /** Avisa en el momento lo que va pasando. Lo que ya estaba al entrar no se avisa. */
 export function useNotices() {
@@ -26,7 +28,7 @@ export function useNotices() {
     void qc.invalidateQueries({ queryKey: ['/activity'] });
     if (fresh.some((a) => a.kind === 'REPORTE' || a.kind === 'ALERTA')) { void qc.invalidateQueries({ queryKey: ['dashboard'] }); void qc.invalidateQueries({ queryKey: ['/alerts'] }); }
     for (const a of fresh.filter(worthTelling).toReversed()) {
-      const s = tell(a, api.now()), Icon = a.kind === 'REPORTE' ? REPORT_ICON[a.sub as ReportKind] : ICON[a.kind as keyof typeof ICON], link = mapLink(a, s.title);
+      const s = tell(a, api.now()), Icon = noticeIcon(a), link = mapLink(a, s.title);
       notify({ id: noticeKey(a), icon: <Icon size={18} />, title: [a.plate ?? a.providerName, s.title].filter(Boolean).join(' · '), text: s.detail || (a.driverName ?? a.providerName ?? ''), urgent: s.urgent,
         go: () => { if (a.kind === 'REPORTE') openChat(a.providerId); if (link) void go(link); else if (a.kind !== 'REPORTE' && a.tripId) void go(`/viajes/${a.tripId}`); } });
     }

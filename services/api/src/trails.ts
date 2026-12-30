@@ -1,6 +1,7 @@
 import { simplify } from '@alas/core';
 import { loadSettings } from './context.ts';
 import type { Ctx } from './context.ts';
+import { keepOnly } from './points.ts';
 import { measureTrip } from './process.ts';
 import type { Measured } from './process.ts';
 
@@ -21,13 +22,14 @@ const TOLERANCE_M = 6;
 export async function liveTrails(ctx: Ctx, providerId?: string): Promise<Trail[]> {
   const trips = await ctx.db.query(`select id, truck_id, provider_id from trips where status = 'EN_CURSO' order by id`), s = await loadSettings(ctx.db), cfg = JSON.stringify(s.tracking), seen = of(ctx);
   const live = new Set(trips.map((t) => t.id));
+  keepOnly(ctx.db, live);
   for (const id of seen.keys()) if (!live.has(id)) seen.delete(id);
   const out: Trail[] = [];
   for (const t of trips) {
     if (providerId && t.provider_id !== providerId) continue;
     let hit = seen.get(t.id);
     // La promesa queda guardada: dos paneles a la vez esperan la misma medición.
-    if (hit?.cfg !== cfg) { hit = { cfg, lines: measureTrip(ctx.db, t.id, s).then(linesOf) }; seen.set(t.id, hit); hit.lines.catch(() => seen.delete(t.id)); }
+    if (hit?.cfg !== cfg) { hit = { cfg, lines: measureTrip(ctx.db, ctx.db, t.id, s).then(linesOf) }; seen.set(t.id, hit); hit.lines.catch(() => seen.delete(t.id)); }
     out.push({ tripId: t.id, truckId: t.truck_id, lines: await hit.lines });
   }
   return out;

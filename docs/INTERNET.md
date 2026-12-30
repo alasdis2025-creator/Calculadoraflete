@@ -19,8 +19,11 @@ La dirección del túnel ya muestra el panel completo. Vercel es opcional: es ot
 Hace falta una cuenta de Cloudflare con un dominio adentro.
 
 1. En Cloudflare, crear un túnel y publicar una aplicación: `fleet.<dominio>` → `http://127.0.0.1:<PORT>`.
+   **Sin administrador:** `cloudflared tunnel login`, `tunnel create alas-fleet` y `tunnel route dns alas-fleet fleet.<dominio>`; armar un `config.yml` al lado del programa (con `metrics: 127.0.0.1:20240`) y ponerlo en `TUNNEL_CONFIG` de `services/api/.env`. El servidor la prende, la vigila y la levanta si se cae. El paso 2 no hace falta.
 2. Instalar `cloudflared` en la PC y registrar el servicio, como administrador, con el comando que muestra Cloudflare. Lleva una clave: no compartirla ni guardarla en Git.
 3. Comprobar que `https://fleet.<dominio>/alive` responda `{"ok":true}`.
+
+Un dominio nuevo puede quedar bloqueado unos días por el filtro web de la oficina (Fortinet: "Newly Observed Domain"). Desde otras redes no afecta; lo destraba IT o la revisión de FortiGuard.
 
 La red tiene que dejar salir a `region1.v2.argotunnel.com` y `region2.v2.argotunnel.com`, puerto 7844, TCP y UDP.
 
@@ -45,6 +48,6 @@ La app Android se arma con `EXPO_PUBLIC_API_URL=https://fleet.<dominio>`.
 
 ## Cortar el acceso
 
-Detener el servicio `cloudflared`. El sistema sigue andando dentro de la PC.
+En el panel del Escritorio, **Acceso desde afuera**; con el servicio instalado, detener `cloudflared`. El sistema sigue andando dentro de la PC.
 
 Fuentes, leídas el 29/12/2026: [túnel y puertos](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/), [crear un túnel](https://developers.cloudflare.com/tunnel/get-started/), [túneles rápidos](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), [límites de Vercel](https://vercel.com/docs/limits), [Tailscale](https://tailscale.com/pricing).

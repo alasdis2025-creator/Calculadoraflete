@@ -5,6 +5,7 @@ import { buildBody, fieldsFor, parsePoint, pointText, toValues, validate, type F
 import { sizeFor } from '../../lib/fleet.ts';
 import type { TruckSize } from '../../lib/types.ts';
 import { refresh, useCatalog, type CatalogName } from '../../lib/queries.ts';
+import { useKeep } from '../../lib/pending.ts';
 import { api, useMe } from '../../lib/session.tsx';
 import type { Place } from '../../map/types.ts';
 import { Button, cx, Empty, Field, IconButton, Input, Select, StateBadge, Switch, Textarea } from '../../ui/kit.tsx';
@@ -40,7 +41,7 @@ export const SectionHead = ({ title, count, right, children }: { title: string; 
   <header data-part className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-4 gap-y-2"><h2 className="flex items-center gap-2 text-lg font-medium text-ink-900">{title}{count !== undefined && <span className="rounded-full bg-white px-2 text-meta font-semibold tabular-nums text-ink-600 shadow-e1">{count}</span>}</h2>{children}<div className="ml-auto flex gap-2">{right}</div></header>
 );
 const FindBox = ({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) => (
-  <label className="group flex h-9 w-60 max-md:order-last max-md:h-11 max-md:w-full max-md:focus-within:w-full items-center gap-2 rounded-xl bg-white pl-3 pr-1 text-ink-500 shadow-e1 transition-[width,box-shadow] duration-300 focus-within:w-72 focus-within:shadow-[0_0_0_2px_#17729E]"><Search size={15} aria-hidden className="shrink-0 transition-colors group-focus-within:text-brand-600" /><input type="text" role="searchbox" aria-label={label} placeholder="Buscar" value={value} onChange={(e) => onChange(e.target.value)} className="min-w-0 flex-1 bg-transparent text-body text-ink-900 outline-none placeholder:text-ink-500" />{value && <IconButton label="Borrar búsqueda" onClick={() => onChange('')} className="!h-7 !w-7"><X size={14} aria-hidden /></IconButton>}</label>
+  <label className="group flex h-9 w-60 max-md:order-last max-md:h-11 max-md:w-full max-md:focus-within:w-full items-center gap-2 rounded-xl bg-white pl-3 pr-1 text-ink-500 shadow-e1 transition-[width,box-shadow] duration-300 focus-within:w-72 focus-within:shadow-[0_0_0_2px_#17729E]"><Search size={15} aria-hidden className="shrink-0 transition-colors group-focus-within:text-brand-600" /><input type="text" role="searchbox" aria-label={label} placeholder="Buscar" value={value} onChange={(e) => onChange(e.target.value)} className="min-w-0 flex-1 bg-transparent text-body max-md:text-base text-ink-900 outline-none placeholder:text-ink-500" />{value && <IconButton label="Borrar búsqueda" onClick={() => onChange('')} className="!h-7 !w-7"><X size={14} aria-hidden /></IconButton>}</label>
 );
 /** Primera columna: qué es, con su ícono, y un dato debajo. */
 export const Who = ({ icon, name, note }: { icon: ReactNode; name: string; note?: ReactNode }) => (
@@ -56,8 +57,9 @@ export function Slide({ children, label, from }: { children: ReactNode; label: s
   return <section ref={ref} aria-label={label} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3.5">{children}</section>;
 }
 
-function CatalogForm({ name, fields, row, title, icon, onClose }: { icon: ReactNode; name: CatalogName; fields: FieldDef[]; row: object | null; title: string; onClose: () => void }) {
-  const qc = useQueryClient(), data = row as Record<string, unknown> | null;
+const LATER: CatalogName[] = ['providers', 'drivers', 'trucks', 'places', 'routes'];
+export function CatalogForm({ name, fields, row, title, icon, onClose }: { icon: ReactNode; name: CatalogName; fields: FieldDef[]; row: object | null; title: string; onClose: () => void }) {
+  const qc = useQueryClient(), save = useKeep(), data = row as Record<string, unknown> | null;
   const [values, setValues] = useState(() => toValues(fields, data)), [tried, setTried] = useState(false);
   const used = fieldsFor(fields, data), errors = tried ? validate(fields, values, data) : {}, hasPoint = used.some((f) => f.type === 'point');
   const set = (k: string, v: string | boolean) => setValues((x) => ({ ...x, [k]: v }));
@@ -66,14 +68,22 @@ function CatalogForm({ name, fields, row, title, icon, onClose }: { icon: ReactN
       setTried(true);
       if (Object.keys(validate(fields, values, data)).length) return false;
       const body = buildBody(fields, values, data);
-      if (data) { if (!Object.keys(body).length) return; await api.patch(`/${name}/${String(data['id'])}`, body); } else await api.post(`/${name}`, body);
+      if (data && !Object.keys(body).length) return;
+      const id = String(data?.['id']);
+      // Usuarios lleva contraseñas y los rastreadores, su clave: eso no se guarda en el equipo.
+      if (LATER.includes(name)) {
+        const who = ['plate', 'legalName', 'fullName', 'name'].map((k) => values[k]).find((v) => v), label = data ? title : `${title}${who ? ` ${String(who)}` : ''}`;
+        await save({ method: data ? 'patch' : 'post', path: data ? `/${name}/${id}` : `/${name}`, body, label, ...(data ? { was: { list: `/${name}`, id, values: Object.fromEntries(Object.keys(body).map((k) => [k, data[k] ?? null])) } } : {}) }, 'Guardado', 'catalog', 'live', '/trips', 'dashboard');
+        return;
+      }
+      if (data) await api.patch(`/${name}/${id}`, body); else await api.post(`/${name}`, body);
       await refresh(qc, 'catalog');
       void refresh(qc, 'live', '/trips', 'dashboard');
       toast('Guardado');
     }}>
       <div className={cx('grid gap-x-3.5 gap-y-3', hasPoint ? 'md:grid-cols-[280px_minmax(0,1fr)]' : '')}>
         <div className={cx('grid content-start gap-x-3.5 gap-y-3', !hasPoint && 'md:grid-cols-2')}>
-          {used.map((f) => {
+          {used.filter((f) => !f.when || f.when(values)).map((f) => {
             const v = values[f.key], cls = f.wide || f.type === 'textarea' ? 'col-span-full' : '';
             if (f.type === 'bool') return <div key={f.key} data-field className="flex items-end"><Switch label={f.label} on={v === true} onChange={(x) => set(f.key, x)} className="rounded-xl bg-tint px-3" /></div>;
             // Sin elegir se muestra el que le toca por su tipo, y no se manda nada.

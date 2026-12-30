@@ -26,7 +26,7 @@ export const EVENT_KIND: Record<DriverEventKind, Meta> = {
 };
 export const ALERT_KIND: Record<AlertKind, Meta> = {
   PARADA_PROLONGADA: { label: 'Parada larga', tone: 'amber' }, PERDIDA_GPS: { label: 'Sin señal GPS', tone: 'red' }, SIN_SINCRONIZAR: { label: 'Sin enviar datos', tone: 'amber' }, DESVIO_RUTA: { label: 'Fuera de ruta', tone: 'red' },
-  VIAJE_PROLONGADO: { label: 'Viaje largo', tone: 'amber' }, KM_INCONSISTENTE: { label: 'Km no coinciden', tone: 'violet' }, SIN_MOVIMIENTO: { label: 'Sin movimiento', tone: 'amber' }, FINALIZACION_PENDIENTE: { label: 'Viaje sin cerrar', tone: 'brand' }, CONFLICTO_VIAJE: { label: 'Viajes cruzados', tone: 'violet' }, REPORTE: { label: 'Aviso', tone: 'red' },
+  VIAJE_PROLONGADO: { label: 'Viaje largo', tone: 'amber' }, KM_INCONSISTENTE: { label: 'Revisar km', tone: 'violet' }, SIN_MOVIMIENTO: { label: 'Sin movimiento', tone: 'amber' }, FINALIZACION_PENDIENTE: { label: 'Viaje sin cerrar', tone: 'brand' }, CONFLICTO_VIAJE: { label: 'Viajes cruzados', tone: 'violet' }, REPORTE: { label: 'Aviso', tone: 'red' },
 };
 export const REPORT_KIND: Record<ReportKind, string> = { ACCIDENTE: 'Accidente', AVERIA: 'Avería', DEMORA: 'Demora', OTRO: 'Otro aviso' };
 export const ACTIVITY_KIND: Record<ActivityKind, string> = { INICIO: 'Inicios', PARADA: 'Paradas', LLEGADA: 'Llegadas', FIN: 'Finalizados', REPORTE: 'Avisos', ALERTA: 'Alertas' };
@@ -34,15 +34,17 @@ export const VEHICLE: Record<VehicleType, string> = { CAMIONETA: 'Camioneta', FU
 export const PLACE_KIND: Record<PlaceKind, string> = { CENTRAL: 'Casa central', DEPOSITO: 'Depósito', SUCURSAL: 'Sucursal', CLIENTE: 'Cliente', CARGA: 'Punto de carga', DESCARGA: 'Punto de descarga', POI: 'Otro lugar' };
 export const EXTRA_KIND: Record<ExtraKind, string> = { VIATICO: 'Viático', PEAJE: 'Peaje', AJUSTE: 'Ajuste' };
 export const ROLE: Record<Role, string> = { ADMIN: 'Administrador', OPERADOR: 'Operador', FINANZAS: 'Finanzas', CONDUCTOR: 'Conductor', PROVEEDOR: 'Proveedor' };
+/** Qué hace cada uno, en una línea. */
+export const ROLE_NOTE: Record<Role, string> = { ADMIN: 'Ve y maneja todo, también pagos y usuarios', OPERADOR: 'Sigue el mapa, los viajes y las alertas', PROVEEDOR: 'Inicia sus viajes y ve sus camiones', CONDUCTOR: 'Maneja con la app del celular', FINANZAS: 'Ya no se usa' };
 export const CURRENCY: Record<Currency, string> = { PYG: 'Guaraníes', USD: 'Dólares' };
 export const TRUCK_STATE = { ACTIVO: { label: 'Activo', tone: 'green' }, MANTENIMIENTO: { label: 'En mantenimiento', tone: 'amber' }, INACTIVO: { label: 'Inactivo', tone: 'slate' } } as const satisfies Record<string, Meta>;
 /** En el orden en que se aplican. */
 export const TARIFF_LEVEL: Record<TariffLevel, string> = {
   CAMION: 'Camión', PROVEEDOR_RUTA: 'Proveedor y ruta', PROVEEDOR_TIPO: 'Proveedor y tipo', PROVEEDOR: 'Proveedor', RUTA: 'Ruta', TIPO: 'Tipo de vehículo', GENERAL: 'General',
 };
-const REVIEW: Record<DistanceIssue | 'CAMION_NO_ASIGNADO_AL_SALIR' | 'RELOJ_DEL_TELEFONO_ADELANTADO' | 'ODOMETRO_MENOR_AL_DE_REFERENCIA' | 'VIAJE_SIMULTANEO' | 'FALTAN_PUNTOS_POR_SINCRONIZAR' | 'CERRADO_DESDE_LA_OFICINA', string> = {
-  ODOMETRO_FALTANTE: 'Falta odómetro', ODOMETRO_RETROCEDE: 'Odómetro final menor al inicial', ODOMETRO_EXCESIVO: 'Demasiados km en odómetro', GPS_INSUFICIENTE: 'Pocos datos GPS',
-  COBERTURA_BAJA: 'Muchos tramos sin GPS', DIFERENCIA_GPS_ODOMETRO: 'GPS y odómetro no coinciden', DESVIO_DE_RUTA: 'Km distintos a la ruta', RUTA_NO_DISPONIBLE: 'Sin ruta para comparar', UBICACION_SIMULADA: 'Ubicación simulada',
+const REVIEW: Record<DistanceIssue | 'DOS_TELEFONOS' | 'CAMION_NO_ASIGNADO_AL_SALIR' | 'RELOJ_DEL_TELEFONO_ADELANTADO' | 'ODOMETRO_MENOR_AL_DE_REFERENCIA' | 'VIAJE_SIMULTANEO' | 'FALTAN_PUNTOS_POR_SINCRONIZAR' | 'CERRADO_DESDE_LA_OFICINA', string> = {
+  ODOMETRO_FALTANTE: 'Falta odómetro', ODOMETRO_RETROCEDE: 'Odómetro final menor al inicial', ODOMETRO_EXCESIVO: 'Demasiados km en odómetro', GPS_EXCESIVO: 'Demasiados km en GPS', GPS_INSUFICIENTE: 'Pocos datos GPS',
+  COBERTURA_BAJA: 'Muchos tramos sin GPS', SALTO_GPS: 'Faltan km sin GPS', DOS_TELEFONOS: 'Dos teléfonos a la vez', DIFERENCIA_GPS_ODOMETRO: 'GPS y odómetro no coinciden', DESVIO_DE_RUTA: 'Km distintos a la ruta', RUTA_NO_DISPONIBLE: 'Sin ruta para comparar', UBICACION_SIMULADA: 'Ubicación simulada',
   CAMION_NO_ASIGNADO_AL_SALIR: 'Camión no asignado al conductor', RELOJ_DEL_TELEFONO_ADELANTADO: 'Hora del teléfono adelantada', ODOMETRO_MENOR_AL_DE_REFERENCIA: 'Odómetro inicial menor al anterior', VIAJE_SIMULTANEO: 'Otro viaje al mismo tiempo', FALTAN_PUNTOS_POR_SINCRONIZAR: 'Faltan datos del teléfono', CERRADO_DESDE_LA_OFICINA: 'Cerrado desde la oficina',
 };
 /** Código → frase. Lo desconocido se muestra legible, no se esconde. */

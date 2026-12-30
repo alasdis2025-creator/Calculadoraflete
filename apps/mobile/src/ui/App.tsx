@@ -12,7 +12,8 @@ import { identifyMapRequests } from '../platform/offlineMap.ts';
 import app from '../../app.json';
 import { Button, confirm, Ctx, messageOf, Notice, Page, T, useAction } from './kit.tsx';
 import type { AppCtx, Screen } from './kit.tsx';
-import { Login, Privacy } from './screens/access.tsx';
+import { Privacy } from './screens/access.tsx';
+import { Login } from './screens/login.tsx';
 import { Home } from './screens/home.tsx';
 import { NewTrip } from './screens/new-trip.tsx';
 import { ActiveTrip, FinishTrip, Incident } from './screens/active-trip.tsx';
@@ -47,11 +48,15 @@ function Main({ rt }: { rt: Runtime }) {
 
   // Con la app a la vista: revisa permisos, GPS y red, sostiene el seguimiento y envía lo pendiente.
   useEffect(() => {
+    let going = false;
     const round = async (first: boolean) => {
-      if (AppState.currentState !== 'active') return;
-      try { await rt.refreshPhone(); await ensureTracking(rt); } catch (e) { console.warn('seguimiento', e); }
+      if (AppState.currentState !== 'active' || (going && !first)) return;
+      going = true;
+      try { await rt.refreshPhone(true); await ensureTracking(rt); } catch (e) { console.warn('seguimiento', e); }
       await rt.sync({ force: first });
-      await checkUpdate().catch(() => {});
+      await rt.freshen(first);
+      if (!rt.store.activeTrip()) await checkUpdate().catch(() => {});
+      going = false;
       bump((n) => n + 1);
     };
     void round(true);

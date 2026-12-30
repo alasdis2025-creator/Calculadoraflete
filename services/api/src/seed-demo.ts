@@ -16,7 +16,7 @@ const { app, push, processDirty, moveDemo } = await seedDemo({ db, password: DEM
 await db.query('update users set password_hash = $1 where username = $2', [await hashPassword(ADMIN_PASSWORD), 'admin']);
 // Las claves de la demo son conocidas: se abre a la red (HOST=0.0.0.0) solo para probar la app en un teléfono.
 await app.listen({ port: Number(process.env.PORT ?? 4100), host: process.env.HOST ?? '127.0.0.1' });
-console.log(`DEMO lista en http://127.0.0.1:${process.env.PORT ?? 4100} · usuarios admin, gerencia, operador, finanzas, proveedor · clave ${DEMO_PASSWORD} (admin: ${ADMIN_PASSWORD})`);
+console.log(`DEMO lista en http://127.0.0.1:${process.env.PORT ?? 4100} · usuarios admin, gerencia, operador, proveedor · clave ${DEMO_PASSWORD} (admin: ${ADMIN_PASSWORD})`);
 let busy = false;
 const timer = setInterval(async () => {
   if (busy) return; busy = true;

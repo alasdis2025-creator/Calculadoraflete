@@ -6,8 +6,9 @@ import { migrate, openPglite } from '../src/db.ts';
 import type { GpsPoint, SyncBatch } from '@alas/core/types';
 
 export const PASS = 'clave-de-prueba-1';
-export async function setup(gatewayKey: string | null = null, over: Partial<AppOptions> = {}) {
+export async function setup(gatewayKey: string | null = null, over: Partial<AppOptions> = {}, /** De fábrica se trabaja solo con GPS; las reglas con odómetro se siguen probando. */ odometer = true) {
   const db = await openPglite(); await migrate(db);
+  if (odometer) await db.query(`insert into settings(key, value) values ('validation', '{"useOdometer": true}')`);
   const clock = { t: Date.parse('2026-06-10T12:00:00Z') };
   const built = await buildApp({ db, now: () => new Date(clock.t), gatewayKey, loginLimit: 1000, ...over });
   const hash = await hashPassword(PASS), users: Record<string, string> = {}, tokens: Record<string, string> = {};

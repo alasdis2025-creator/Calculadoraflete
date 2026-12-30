@@ -193,7 +193,7 @@ function Composer({ providerId, reports, quick, onSent }: { providerId: string; 
     const next = k === kind ? null : k;
     setKind(next); input.current?.focus();
     // La posición se busca mientras escribe. Sin permiso o sin señal, el aviso sale igual.
-    if (next) spot.current ??= locate().catch(() => null);
+    if (next) spot.current ??= locate().then((r) => r.fix ?? r.rough ?? null, () => null);
   };
   const plane = useRef<HTMLSpanElement>(null), chips = useRef<HTMLDivElement>(null);
   useAppear(chips, { from: { y: 10, scale: 0.9 }, each: 0.05 });

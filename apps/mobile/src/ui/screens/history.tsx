@@ -12,7 +12,7 @@ export function History() {
           <T bold>{t.plate} · {fmtDateTime(t.started_ms)}</T>
           <T>{t.origin ?? NO_DATA} → {t.destination ?? NO_DATA}</T>
           <Row label="GPS" value={t.last_seq ? fmtKm(t.distance_m) : NO_DATA} />
-          <Row label="Odómetro" value={t.odometer_end_km === null ? 'En curso' : fmtOdo(Math.round((t.odometer_end_km - t.odometer_start_km) * 10) / 10)} />
+          {t.odometer_end_km === null ? null : <Row label="Odómetro" value={fmtOdo(Math.round((t.odometer_end_km - t.odometer_start_km) * 10) / 10)} />}
           <Row label="Duración" value={t.finished_ms === null ? 'En curso' : fmtDuration(t.finished_ms - t.started_ms)} />
           <Row label="Envío" value={t.active ? 'En curso' : waiting.has(t.id) ? 'Sin enviar' : 'Enviado'} tone={!t.active && waiting.has(t.id) ? 'warn' : 'ok'} />
         </Card>)) : <T>Sin viajes todavía.</T>}

@@ -105,7 +105,7 @@ test('la oficina inicia y un teléfono del proveedor lo toma; con otro activo no
   await fails(as('b', 'POST', `/trips/${trip.id}/take`, { deviceId: B }), 409, 'OTRO_EQUIPO');
   e.advance(6 * 60);
   assert.equal((await ok('b', 'POST', `/trips/${trip.id}/take`, { deviceId: B })).lastSeq, pts.length);
-  await fails(as('a', 'POST', `/trips/${trip.id}/points`, { deviceId: A, points: [] }), 409, 'OTRO_EQUIPO');
+  assert.equal((await ok('a', 'POST', `/trips/${trip.id}/points`, { deviceId: A, points: [] })).following, false); // entrega lo que tenía y lo suelta
   // Desde la oficina se puede terminar, pero siempre queda para revisar.
   const closed = await e.ok('oper', 'POST', `/trips/${trip.id}/finish`, { finishedAt: new Date(e.clock.t).toISOString() });
   assert.equal(closed.status, 'EN_REVISION'); assert.ok(closed.reviewReasons.includes('CERRADO_DESDE_LA_OFICINA'));

@@ -41,7 +41,9 @@ export function checkUrl(url: string) {
 export async function openPg(url: string): Promise<Db> {
   checkUrl(url);
   const { default: pgmod } = await import('pg');
-  const pool = new pgmod.Pool({ connectionString: url, max: 10, options: '-c timezone=UTC' });
+  const pool = new pgmod.Pool({ connectionString: url, max: 10, options: '-c timezone=UTC',
+    // Si internet se corta con una consulta en camino, la respuesta no llega nunca: sin límite, esa conexión queda tomada para siempre.
+    connectionTimeoutMillis: 10_000, query_timeout: 60_000, keepAlive: true, keepAliveInitialDelayMillis: 10_000 });
   // Sin esto, un reinicio de PostgreSQL corta una conexión ociosa y termina el proceso entero.
   pool.on('error', (e) => console.error('[base] conexión perdida:', e.message));
   const attempt = async <T>(fn: (q: Q) => Promise<T>): Promise<T> => {
@@ -54,7 +56,7 @@ export async function openPg(url: string): Promise<Db> {
       const r = await fn({ query: async (s, p) => (await c.query(s, p as any[])).rows as any });
       await c.query('commit');
       return r;
-    } catch (e) { await c.query('rollback').catch((x) => { broken = x; }); throw e; } finally { c.off('error', lost); c.release(broken); }
+    } catch (e) { if (/timeout/i.test((e as Error).message)) broken = e as Error; else await c.query('rollback').catch((x) => { broken = x; }); throw e; } finally { c.off('error', lost); c.release(broken); }
   };
   return {
     query: async (s, p) => (await pool.query(s, p as any[])).rows as any,
@@ -62,7 +64,8 @@ export async function openPg(url: string): Promise<Db> {
       // Interbloqueo o conflicto de serialización: PostgreSQL deshizo todo, se repite desde cero.
       for (let n = 1; ; n++) try { return await attempt(fn); } catch (e: any) { if (n >= 4 || !['40P01', '40001'].includes(e?.code)) throw e; await new Promise((r) => setTimeout(r, 20 * n * n * (1 + Math.random()))); }
     },
-    exec: async (s) => { await pool.query(s); },
+    // Las migraciones pueden tardar más que una consulta.
+    exec: async (s) => { await pool.query({ text: s, query_timeout: 10 * 60_000 } as never); },
     close: () => pool.end(),
   };
 }

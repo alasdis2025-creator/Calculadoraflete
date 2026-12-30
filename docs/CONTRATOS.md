@@ -55,7 +55,7 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | Método y ruta | Roles | Notas |
 |---|---|---|
 | POST `/auth/login` `{username,password,deviceId?}` | — | `{ token, expiresAt, user:{id,username,fullName,role,driverId?,privacyAcceptedAt} }` |
-| POST `/auth/logout`, GET `/auth/me`, POST `/auth/privacy-accept` | todos | |
+| POST `/auth/logout`, GET `/auth/me`, POST `/auth/privacy-accept` | todos | `/auth/me` incluye `odometer`: se trabaja con odómetro |
 | GET `/driver/bootstrap` | CONDUCTOR | `{ driver, trucks[], places[], plannedTrips[], activeTrip|null, config }` solo lo asignado. `trucks`: id, plate, brand, model, vehicleType, odometerRefKm. `places`: id, name, kind, lat, lon, radiusM. `plannedTrips` y `activeTrip`: `Trip` |
 | POST `/sync` `SyncBatch` | CONDUCTOR | responde `SyncAck`; idempotente; máx. 500 puntos |
 | GET `/driver/trips` | CONDUCTOR | solo los propios |
@@ -70,7 +70,7 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | GET `/trips/upcoming` | A O Proveedor | próximas salidas, con chapa, proveedor y conductor. Las notificaciones salen al programar, 30 min antes y a la hora |
 | GET `/trips/start-options` `?deviceId` | A O Proveedor | camiones, conductores y viajes programados para salir; cada camión dice si está en viaje |
 | POST `/trips/start` | A O Proveedor | inicia desde el mapa. Un camión o conductor en viaje no se puede usar hasta que se libere |
-| POST `/trips/:id/points` · POST `/trips/:id/take` | Proveedor | puntos GPS del teléfono que sigue el viaje, y pasar el seguimiento a otro teléfono |
+| POST `/trips/:id/points` · POST `/trips/:id/take` | Proveedor | puntos GPS del teléfono que sigue el viaje, y pasar el seguimiento a otro teléfono. `/points` responde `{ ok, status, following }` y guarda también lo atrasado del teléfono anterior o de un viaje que cerró la oficina (menos los anulados). `following: false` = ese teléfono ya no sigue. Sin puntos sirve de señal de vida |
 | POST `/trips/:id/finish` | A O Proveedor | finaliza el viaje |
 | GET `/trips/:id` | A O F | `Trip` + `stops[]`, `events[]`, `adjustments[]`, `extras[]`, `validation`. FINANZAS los recibe sin coordenadas ni lugares |
 | GET `/trips/:id/track` | A O | `{ points:[{id,lat,lon,t,speedMps,accuracyM,verdict,cumM}], gaps[] }`. Más de 2.000 puntos: manda los que dan forma, las puntas de cada hueco y uno por minuto; `cumM` se calcula con todos |
@@ -81,6 +81,8 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | POST `/trips/:id/void` `{reason}` · POST `/trips/:id/notes` `{operatorNotes}` · POST `/stops/:id/notes` `{operatorNote}` | A O | |
 | POST `/trips/:id/extras` `{kind,amountMinor,currency,reason}` | A F | antes de liquidar; en la moneda de la tarifa |
 | GET/POST `/providers`, PATCH `/providers/:id` | leer A O F · escribir A | igual para `/trucks`, `/drivers`, `/places`, `/routes`, `/tariffs`, `/users` (solo A), `/devices` (solo A) |
+| POST `/providers/setup` | A | proveedor nuevo o existente con sus camiones y choferes ya unidos, todo o nada |
+| POST `/trucks/:id/price` `{pricePerKm|null,currency,validFrom}` | A | precio por km de ese camión, de hoy en adelante. Cierra el anterior el día antes; `null` vuelve al precio general |
 | POST `/users/:id/preview` | A | sesión para mirar como esa cuenta (o la propia): `{ token, expiresAt, user }`, 30 min, solo GET. Lo demás responde 403 `SOLO_LECTURA`. No figura en `/access`; queda en auditoría como `VER_COMO`. No admite otro ADMIN ni CONDUCTOR. El panel la abre en un marco: si el servidor web manda `X-Frame-Options`, tiene que ser `SAMEORIGIN` |
 | GET/PATCH `/account` · PATCH `/account/trucks/:id` · PATCH `/account/drivers/:id` | P | Ajustes del proveedor, solo lo suyo. Contacto; del camión `size`, marca, modelo, año, carga, conductor y `ACTIVO`/`MANTENIMIENTO`; del conductor, el teléfono. Chapa, tipo, odómetro y tarifas dan 400: definen el pago y son de la oficina. En viaje no cambia de conductor ni pasa a mantenimiento. Todo queda en auditoría |
 | GET `/app/android` · GET `/app/android/download` | sin ingresar | última versión activa de la app Android (`{ release: null }` si no hay) y su archivo. El enlace no cambia; admite `Range` para retomar. 120 pedidos por minuto |
@@ -134,7 +136,7 @@ La pantalla decide datos y paneles; el mapa solo dibuja. Sin estado global compa
 
 ## Motivos de revisión (`reviewReasons`)
 
-Del motor de distancia: los códigos de `DistanceIssue`. De la API: `CAMION_NO_ASIGNADO_AL_SALIR`, `RELOJ_DEL_TELEFONO_ADELANTADO`, `HORA_DE_SALIDA_NO_COINCIDE_CON_GPS`, `FECHA_DE_FIN_FUTURA`, `ODOMETRO_MENOR_AL_DE_REFERENCIA`, `VIAJE_SIMULTANEO`, `SE_SUPERPONE_CON_OTRO_VIAJE`, `FALTAN_PUNTOS_POR_SINCRONIZAR`, `CERRADO_DESDE_LA_OFICINA`.
+Del motor de distancia: los códigos de `DistanceIssue`. De la API: `CAMION_NO_ASIGNADO_AL_SALIR`, `RELOJ_DEL_TELEFONO_ADELANTADO`, `HORA_DE_SALIDA_NO_COINCIDE_CON_GPS`, `FECHA_DE_FIN_FUTURA`, `ODOMETRO_MENOR_AL_DE_REFERENCIA`, `VIAJE_SIMULTANEO`, `SE_SUPERPONE_CON_OTRO_VIAJE`, `DOS_TELEFONOS`, `FALTAN_PUNTOS_POR_SINCRONIZAR`, `CERRADO_DESDE_LA_OFICINA`.
 
 ## Comunicación
 

@@ -1,4 +1,27 @@
-// Recibe las notificaciones aunque el sistema esté cerrado. No guarda páginas ni datos.
+// Recibe las notificaciones aunque el sistema esté cerrado, y abre el panel aunque el servidor no conteste. No guarda datos: solo la pantalla.
+const SHELL = 'alas-panel', PAGE = '/index.html', FILES = ['/logo-alas.png', '/marca-alas.png', '/favicon.png', '/icono-192.png', '/manifest.webmanifest'];
+async function keep() {
+  const box = await caches.open(SHELL), get = (u) => fetch(u, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(u); return r; });
+  const list = await get('/guardar.json').then((r) => r.json()), page = await get('/');
+  // La página va al final: nunca queda una que pida partes que faltan.
+  for (const u of list) if (!(await box.match(u))) await box.put(u, await get(u));
+  await Promise.all(FILES.map((u) => get(u).then((r) => box.put(u, r)).catch(() => {})));
+  await box.put(PAGE, page);
+  for (const r of await box.keys()) { const p = new URL(r.url).pathname; if (p.startsWith('/assets/') && !list.includes(p)) await box.delete(r); }
+}
+let keeping = null;
+self.addEventListener('message', (e) => { if (e.data?.keep) e.waitUntil((keeping ??= keep().catch(() => {}).finally(() => { keeping = null; }))); });
+self.addEventListener('fetch', (e) => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== self.location.origin || u.pathname.startsWith('/v1')) return;
+  const saved = (k) => caches.open(SHELL).then((c) => c.match(k));
+  // Primero el servidor, para no quedar en una versión vieja. Si no contesta en 6 segundos, o contesta otro en su lugar, lo guardado.
+  if (e.request.mode === 'navigate' && !/\.\w+$/.test(u.pathname)) e.respondWith((async () => {
+    try { const r = await fetch(e.request, { signal: AbortSignal.timeout(6_000) }); if (r.ok || r.type === 'opaqueredirect') return r; return (await saved(PAGE)) || r; } catch (x) { const s = await saved(PAGE); if (s) return s; throw x; }
+  })());
+  else if (u.pathname.startsWith('/assets/')) e.respondWith(saved(u.pathname).then((s) => s || fetch(e.request)));
+  else if (FILES.includes(u.pathname)) e.respondWith(fetch(e.request).then((r) => (r.ok ? r : saved(u.pathname).then((s) => s || r)), (x) => saved(u.pathname).then((s) => { if (s) return s; throw x; })));
+});
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 

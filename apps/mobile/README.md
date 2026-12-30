@@ -40,7 +40,7 @@ Los tests necesitan `npm install` hecho también en la raíz del repositorio, po
 ### Antes de empezar
 
 1. **Poné el proyecto en su propio repositorio Git.** EAS sube el repositorio que contiene al proyecto. En la PC donde se desarrolló hay un `.git` en la carpeta del usuario, así que EAS podría subir Documentos, Escritorio y claves. En la raíz de `alas-fleet`: `git init`, `git add .`, `git commit`.
-2. En `eas.json`, perfil `interno`, reemplazá `EXPO_PUBLIC_API_URL` por la dirección real del servidor, con `https` y sin `/v1`.
+2. En `eas.json`, perfil `interno`, confirmá `EXPO_PUBLIC_API_URL`: la dirección real del servidor, con `https` y sin `/v1`.
 3. Confirmá el identificador `com.alas.fleet.conductor` en `app.json`. Después de instalar la primera versión no se puede cambiar sin perder los datos del teléfono.
 4. Hace falta una cuenta de Expo de la empresa.
 
@@ -79,7 +79,7 @@ npx expo run:android --variant release
 ### Publicar una versión
 
 1. En `app.json`, subí `version` (la que se ve) y sumá uno a `android.versionCode`.
-2. Compilá con la **misma clave de firma** de siempre.
+2. Compilá y firmá con la **misma clave** de siempre: `powershell -ExecutionPolicy Bypass -File apps\mobile\firmar.ps1`. La primera vez la crea en `clave-app`, fuera del repositorio. Guardá una copia de esa carpeta y la contraseña aparte de esta PC.
 3. En el panel: Ajustes → App → Subir versión.
 
 El servidor comprueba que sea esta app, que esté firmada con la misma clave que la anterior y que el número sea mayor. El enlace para instalar no cambia: `https://el-servidor/app`.
@@ -104,7 +104,7 @@ Esto sale de leer el código nativo de `expo-location` 58.0 y `expo-task-manager
 
 Qué hace la app ante un corte:
 
-- Cada punto posterga un aviso de 10 minutos. Si nadie lo posterga aparece "Viaje sin registrar. Abrí la app.", y se repite. Sobrevive al reinicio, pero no a "Forzar detención".
+- Cada punto posterga un aviso de 5 minutos. Si nadie lo posterga aparece "Viaje sin registrar. Abrí la app.", y se repite. Sobrevive al reinicio, pero no a "Forzar detención".
 - Al abrirla retoma el viaje y registra `APP_REINICIADA` con la hora del último punto. El tramo queda como hueco: no se inventa el recorrido ni se suma la línea recta.
 
 **Alternativa nativa** si el protocolo muestra que no alcanza: un módulo Expo propio en Kotlin con un `BroadcastReceiver` de `BOOT_COMPLETED` que levante un servicio de tipo `location`. Exige "Permitir todo el tiempo" y revisar las restricciones de cada versión de Android a iniciar servicios desde ese evento. Para no depender del teléfono, la opción firme es el rastreador dedicado con SIM M2M.

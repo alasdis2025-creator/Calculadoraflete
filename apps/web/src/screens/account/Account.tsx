@@ -17,6 +17,7 @@ import { FormDialog } from '../../ui/dialog.tsx';
 import { Badge, Button, cx, Empty, ErrorState, Fact, Field, IconButton, Input, Loading, Page, Select, Switch } from '../../ui/kit.tsx';
 import { MapOptions } from '../../ui/MapOptions.tsx';
 import { SizePicker } from '../../ui/SizePicker.tsx';
+import { keep, KEPT } from '../../lib/pending.ts';
 import { toast } from '../../ui/toast.tsx';
 
 interface OwnTruck { id: string; plate: string; brand: string | null; model: string | null; year: number | null; vehicleType: VehicleType; size: TruckSize; capacityKg: number | null; odometerRefKm: number | null; status: 'ACTIVO' | 'MANTENIMIENTO'; driverId: string | null; driverName: string | null; inTrip: boolean }
@@ -27,7 +28,7 @@ interface AccountData { provider: OwnProvider; trucks: OwnTruck[]; drivers: OwnD
 /** Guarda y refresca lo que se ve en otras pantallas. */
 function useSave() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: ({ path, body }: { path: string; body: object }) => api.patch(path, body), onSuccess: async () => { toast('Guardado'); await refresh(qc, 'account', 'live', 'start-options'); } });
+  return useMutation({ mutationFn: ({ path, body }: { path: string; body: object }) => keep({ method: 'patch', path, body: body as Record<string, unknown>, label: path === '/account' ? 'Contacto' : path.includes('trucks') ? 'Camión' : 'Conductor' }), onSuccess: async (r) => { toast(r === 'ENVIADO' ? 'Guardado' : KEPT); if (r === 'ENVIADO') await refresh(qc, 'account', 'live', 'start-options'); } });
 }
 
 const TRUCK_FIELDS: FieldDef[] = [
@@ -44,7 +45,7 @@ function useValues(fields: FieldDef[], row: object) {
 }
 
 function TruckForm({ t, drivers, onClose }: { t: OwnTruck; drivers: OwnDriver[]; onClose: () => void }) {
-  const save = useSave(), form = useValues(TRUCK_FIELDS, t), [size, setSize] = useState(t.size), [driver, setDriver] = useState(t.driverId ?? ''), [rest, setRest] = useState(t.status === 'MANTENIMIENTO');
+  const me = useMe(), save = useSave(), form = useValues(TRUCK_FIELDS, t), [size, setSize] = useState(t.size), [driver, setDriver] = useState(t.driverId ?? ''), [rest, setRest] = useState(t.status === 'MANTENIMIENTO');
   const submit = async () => {
     if (!form.ok()) return false;
     const body = { ...form.body(), ...(size !== t.size && { size }), ...(driver !== (t.driverId ?? '') && { driverId: driver || null }), ...(rest !== (t.status === 'MANTENIMIENTO') && { status: rest ? 'MANTENIMIENTO' : 'ACTIVO' }) };
@@ -56,7 +57,7 @@ function TruckForm({ t, drivers, onClose }: { t: OwnTruck; drivers: OwnDriver[];
       <Field label="Conductor" hint={t.inTrip ? 'En viaje: se cambia al terminar.' : null}><Select value={driver} disabled={t.inTrip} placeholder="Sin conductor" onChange={(e) => setDriver(e.target.value)} options={drivers.map((d) => ({ value: d.id, label: d.fullName }))} /></Field>
       <div className="grid grid-cols-2 gap-x-3 gap-y-4">{form.inputs}</div>
       <div data-field><Switch label="En mantenimiento" on={rest} busy={t.inTrip} onChange={setRest} className="rounded-xl bg-tint px-3.5" /></div>
-      <div data-field className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 ring-1 ring-inset ring-ink-200"><Lock size={15} aria-hidden className="shrink-0 text-ink-500" /><dl className="grid min-w-0 flex-1 grid-cols-2 gap-3"><Fact label="Tipo">{VEHICLE[t.vehicleType]}</Fact><Fact label="Odómetro">{t.odometerRefKm === null ? null : `${dec(t.odometerRefKm)} km`}</Fact></dl>
+      <div data-field className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 ring-1 ring-inset ring-ink-200"><Lock size={15} aria-hidden className="shrink-0 text-ink-500" /><dl className="grid min-w-0 flex-1 grid-cols-2 gap-3"><Fact label="Tipo">{VEHICLE[t.vehicleType]}</Fact>{me.odometer && <Fact label="Odómetro">{t.odometerRefKm === null ? null : `${dec(t.odometerRefKm)} km`}</Fact>}</dl>
         <IconButton label="Pedir un cambio a la oficina" onClick={() => { onClose(); openChat(); }} className="-mr-2 text-brand-700"><MessageCircle size={18} aria-hidden /></IconButton></div>
     </FormDialog>
   );

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, FileText, MapPin, Pencil, Plus, TriangleAlert } from 'lucide-react';
+import { ChevronLeft, FileText, Map as MapIcon, MapPin, Pencil, Plus, TriangleAlert } from 'lucide-react';
 import type { Currency, ExtraKind } from '@alas/core/types';
 import { estimateTrip, type Estimate } from '../lib/estimate.ts';
 import { priceText } from '../lib/tariffs.ts';
@@ -22,6 +22,8 @@ import { Playback } from './Playback.tsx';
 
 type Action = 'approve' | 'void' | 'close' | 'adjust' | 'extra' | 'note' | null;
 const odometerM = (t: TripDetail) => t.validation?.odometerM ?? (t.odometerStartKm !== null && t.odometerEndKm !== null && Number(t.odometerEndKm) >= Number(t.odometerStartKm) ? Math.round((Number(t.odometerEndKm) - Number(t.odometerStartKm)) * 1000) : null);
+/** Con la forma de trabajo de solo GPS el odómetro no se muestra, salvo donde ya definió los km. */
+const showsOdometer = (t: TripDetail, me: { odometer?: boolean }) => !!me.odometer || (t.recognizedM !== null && t.recognizedSource === 'SUGERIDO' && t.validation?.odometerM != null);
 /** gps_m vale 0 en la base cuando nunca llegó un punto: eso es falta de dato, no un recorrido de 0 km. */
 const gpsM = (t: TripDetail) => (t.gpsSource === null ? null : t.gpsM);
 
@@ -34,7 +36,7 @@ export function TripPage() {
   const tariffs = useCatalog('tariffs'), trucks = useCatalog('trucks').data;
   const [action, setAction] = useState<Action>(null), [stop, setStop] = useState<TripStop | null>(null), [at, setAt] = useState<number | null>(null), [jump, setJump] = useState<{ iso: string; n: number } | null>(null), [tab, setTab] = useState<'stops' | 'events'>('stops');
   const t = q.data, estimate = useMemo(() => (t && tariffs.data ? estimateTrip(t, tariffs.data) : null), [t, tariffs.data]);
-  const back = <Link to="/viajes" aria-label="Volver a viajes" className="-ml-2 grid h-9 w-9 place-items-center rounded-xl text-ink-600 hover:bg-white"><ChevronLeft size={19} aria-hidden /></Link>;
+  const map = me.can('live.view'), back = <Link to={!map ? '/viajes' : t?.status === 'EN_CURSO' ? `/?camion=${t.truckId}` : '/'} className={cx(buttonClass(), 'mr-2.5')}>{map ? <MapIcon size={16} aria-hidden /> : <ChevronLeft size={16} aria-hidden />}{map ? 'Volver al mapa' : 'Volver a viajes'}</Link>;
   if (!t) return <Page title="Viaje" back={back}><Card>{q.error ? <ErrorState error={q.error} retry={q.refetch} /> : <Loading />}</Card></Page>;
   const done = async (r: unknown, text: string) => {
     if (r && typeof r === 'object' && 'stops' in r) qc.setQueryData(['trip', id], r); else await refresh(qc, 'trip');
@@ -44,7 +46,7 @@ export function TripPage() {
   const post = async (path: string, body: unknown, text: string) => done(await api.post(path, body), text);
   const fixed = !!estimate?.ok && estimate.line.fixedMinor !== null, finished = t.finishedAt !== null, canAdjust = me.can('trips.adjust') && tripAllows.adjust(t);
   return (
-    <Page scroll back={back} title={<>{t.code}<StateBadge chip meta={TRIP_STATUS[t.status]} live={t.status === 'EN_CURSO'} />{t.linkState && <StateBadge meta={LINK_STATE[t.linkState]} />}</>} right={<>
+    <Page scroll back={back} title={<><span className="flex min-w-0 flex-wrap items-baseline gap-x-3">{t.plate}<span className="text-lg font-normal text-ink-500">{t.providerName}</span></span><StateBadge chip meta={TRIP_STATUS[t.status]} live={t.status === 'EN_CURSO'} />{t.linkState && <StateBadge meta={LINK_STATE[t.linkState]} />}</>} right={<>
       {me.can('trips.void') && tripAllows.void(t) && <Button kind="ghost" onClick={() => setAction('void')}>Anular</Button>}
       {me.can('trips.close') && tripAllows.close(t) && <Button onClick={() => setAction('close')}>Cerrar viaje</Button>}
       {canAdjust && <Button icon={<Pencil size={15} aria-hidden />} onClick={() => setAction('adjust')}>{t.recognizedM === null ? 'Reconocer km' : 'Ajustar km'}</Button>}
@@ -85,14 +87,14 @@ export function TripPage() {
         </div>
       </div>
 
-      {action === 'approve' && <Confirm title={`Aprobar ${t.code}`} submit="Aprobar viaje" disabled={!estimate?.ok} onClose={() => setAction(null)} onConfirm={() => post(`/trips/${id}/approve`, {}, 'Viaje aprobado')}
+      {action === 'approve' && <Confirm title={`Aprobar viaje de ${t.plate}`} submit="Aprobar viaje" disabled={!estimate?.ok} onClose={() => setAction(null)} onConfirm={() => post(`/trips/${id}/approve`, {}, 'Viaje aprobado')}
         changes={[{ label: 'Estado', from: TRIP_STATUS[t.status].label, to: 'Aprobado' }, { label: 'Km reconocidos', to: km(t.recognizedM) }, ...(estimate?.ok ? [
           { label: 'Tarifa', to: priceText(estimate.line, estimate.currency) }, { label: 'Importe estimado', to: money(estimate.line.totalMinor, estimate.currency), strong: true }] : [])]}>
         {estimate && !estimate.ok && <Notice tone="red">{estimate.message}</Notice>}{tariffs.error && <ErrorState compact error={tariffs.error} retry={tariffs.refetch} />}
         {t.reviewReasons.length > 0 && <Notice><p className="font-semibold">Para revisar</p><ul className="list-disc pl-5">{t.reviewReasons.map((r) => <li key={r}>{reviewText(r)}</li>)}</ul></Notice>}
         <p className="text-body text-ink-600">{fixed ? 'El viaje queda fijo.' : 'Los km quedan fijos.'}</p>
       </Confirm>}
-      {action === 'void' && <Confirm danger title={`Anular ${t.code}`} submit="Anular viaje" reason={{ label: 'Motivo', min: 10 }} onClose={() => setAction(null)} onConfirm={(reason) => post(`/trips/${id}/void`, { reason }, 'Viaje anulado')}
+      {action === 'void' && <Confirm danger title={`Anular viaje de ${t.plate}`} submit="Anular viaje" reason={{ label: 'Motivo', min: 10 }} onClose={() => setAction(null)} onConfirm={(reason) => post(`/trips/${id}/void`, { reason }, 'Viaje anulado')}
         changes={[{ label: 'Estado', from: TRIP_STATUS[t.status].label, to: 'Anulado' }, ...(estimate?.ok ? [{ label: 'Se deja de pagar', to: money(estimate.line.totalMinor, estimate.currency), strong: true }] : [])]}><p className="text-body text-ink-600">No se puede deshacer.</p></Confirm>}
       {action === 'close' && <CloseTrip t={t} last={track.data?.points.at(-1)?.t ?? null} onClose={() => setAction(null)} save={(b) => post(`/trips/${id}/close`, b, 'Viaje cerrado')} />}
       {action === 'adjust' && <AdjustKm t={t} onClose={() => setAction(null)} save={(b) => post(`/trips/${id}/adjust-km`, b, 'Km actualizados')} />}
@@ -104,13 +106,13 @@ export function TripPage() {
 }
 
 function Distances({ t, finished }: { t: TripDetail; finished: boolean }) {
-  const odo = odometerM(t), gps = gpsM(t), route = t.routeM ?? t.validation?.routeM ?? null;
+  const me = useMe(), odo = odometerM(t), gps = gpsM(t), route = t.routeM ?? t.validation?.routeM ?? null;
   const rows: { label: string; m: number | null; note?: string }[] = [
-    { label: 'Odómetro', m: odo, ...(t.odometerStartKm !== null || t.odometerEndKm !== null ? { note: `${kmFromKm(t.odometerStartKm)} a ${kmFromKm(t.odometerEndKm)}` } : {}) },
+    ...(showsOdometer(t, me) ? [{ label: 'Odómetro', m: odo, ...(t.odometerStartKm !== null || t.odometerEndKm !== null ? { note: `${kmFromKm(t.odometerStartKm)} a ${kmFromKm(t.odometerEndKm)}` } : {}) }] : []),
     { label: 'GPS', m: gps, ...(gps !== null ? { note: `Señal ${pct(t.coverage === null ? null : Number(t.coverage))}${t.gpsSource === 'DISPOSITIVO' ? ' · rastreador' : ''}` } : {}) },
     { label: 'Ruta prevista', m: route },
   ];
-  const source = t.recognizedM === null ? (finished ? 'Sin definir' : null) : t.recognizedSource === 'AJUSTE' ? 'Definidos a mano' : 'Según odómetro';
+  const source = t.recognizedM === null ? (finished ? 'Sin definir' : null) : t.recognizedSource === 'AJUSTE' ? 'Definidos a mano' : t.validation?.odometerM != null ? 'Según odómetro' : 'Según GPS';
   const bars = useRef<HTMLDListElement>(null);
   useCascade(bars, t.id, { y: 10 });
   const max = Math.max(1, t.recognizedM ?? 0, ...rows.map((r) => r.m ?? 0));
@@ -145,7 +147,7 @@ const Row = ({ label, value, hint }: { label: string; value: string; hint?: stri
 
 /** El teléfono no puede cerrar: perdido, roto u olvidado. Sin conexión, propone la hora del último dato. */
 function CloseTrip({ t, last, onClose, save }: { t: TripDetail; last: string | null; onClose: () => void; save: (b: { finishedAt: string; odometerEndKm: number | null; reason: string }) => Promise<void> }) {
-  const [at, setAt] = useState(() => {
+  const me = useMe(), [at, setAt] = useState(() => {
     const now = api.now(), end = t.linkState === 'SIN_CONEXION' && last ? Date.parse(last) : now;
     // El campo no lleva segundos: se redondea para arriba, así no deja afuera los últimos puntos.
     const up = Math.ceil(end / 60_000) * 60_000, x = up <= now ? up : end;
@@ -154,10 +156,10 @@ function CloseTrip({ t, last, onClose, save }: { t: TripDetail; last: string | n
   const iso = localToIso(at), v = odo.trim() ? parseDecimal(odo) : null, start = Number(t.odometerStartKm ?? 0), short = reason.trim().length < 10;
   const badAt = !iso || Date.parse(iso) > api.now() || (!!t.startedAt && iso < t.startedAt), badOdo = odo.trim() !== '' && (v === null || Number(v) < start || Number(v) > 9_999_999);
   return (
-    <FormDialog title={`Cerrar ${t.code}`} submit="Cerrar viaje" onClose={onClose} onSubmit={async () => { setTried(true); if (badAt || badOdo || short) return false; await save({ finishedAt: iso, odometerEndKm: v === null ? null : Number(v), reason: reason.trim() }); }}>
-      <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
+    <FormDialog title={`Cerrar viaje de ${t.plate}`} submit="Cerrar viaje" onClose={onClose} onSubmit={async () => { setTried(true); if (badAt || badOdo || short) return false; await save({ finishedAt: iso, odometerEndKm: v === null ? null : Number(v), reason: reason.trim() }); }}>
+      <div className={cx('grid gap-3', me.odometer && 'grid-cols-2 max-md:grid-cols-1')}>
         <Field label="Llegada" required error={badAt ? 'Entre la salida y ahora.' : null}><Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></Field>
-        <Field label="Odómetro final" hint={`Salida: ${kmFromKm(t.odometerStartKm)}`} error={badOdo ? 'No puede ser menor al de salida.' : null}><Input inputMode="decimal" value={odo} onChange={(e) => setOdo(e.target.value)} /></Field>
+        {me.odometer && <Field label="Odómetro final" hint={`Salida: ${kmFromKm(t.odometerStartKm)}`} error={badOdo ? 'No puede ser menor al de salida.' : null}><Input inputMode="decimal" value={odo} onChange={(e) => setOdo(e.target.value)} /></Field>}
       </div>
       <Field label="Motivo" required error={tried && short ? 'Mínimo 10 letras.' : null}><Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} /></Field>
       <Changes items={[{ label: 'Estado', from: TRIP_STATUS.EN_CURSO.label, to: TRIP_STATUS.EN_REVISION.label }, { label: 'Último dato', to: dateTime(last) }]} />
@@ -168,7 +170,7 @@ function CloseTrip({ t, last, onClose, save }: { t: TripDetail; last: string | n
 function AdjustKm({ t, onClose, save }: { t: TripDetail; onClose: () => void; save: (b: { correctedM: number; reason: string }) => Promise<void> }) {
   const [text, setText] = useState(t.recognizedM === null ? '' : toInput(t.recognizedM / 1000)), [reason, setReason] = useState(''), [tried, setTried] = useState(false);
   const v = parseDecimal(text), m = v === null ? null : Math.round(Number(v) * 1000), bad = m === null || m < 0 || m > 10_000_000, short = reason.trim().length < 10;
-  const sources = [['odómetro', odometerM(t)], ['GPS', gpsM(t)], ['ruta', t.routeM]] as const;
+  const me = useMe(), sources = [['odómetro', showsOdometer(t, me) ? odometerM(t) : null], ['GPS', gpsM(t)], ['ruta', t.routeM]] as const;
   return (
     <FormDialog title={t.recognizedM === null ? 'Reconocer km' : 'Ajustar km'} submit="Guardar km" onClose={onClose} onSubmit={async () => { setTried(true); if (bad || short) return false; await save({ correctedM: m, reason: reason.trim() }); }}>
       <Field label="Km a reconocer" required error={bad && (tried || text) ? 'Número no válido. Ejemplo: 128,5' : null}><Input inputMode="decimal" autoFocus value={text} onChange={(e) => setText(e.target.value)} /></Field>
@@ -182,7 +184,7 @@ function Extra({ t, currency: initial, onClose, save }: { t: TripDetail; currenc
   const [kind, setKind] = useState<ExtraKind>('PEAJE'), [currency, setCurrency] = useState(initial), [amount, setAmount] = useState(''), [reason, setReason] = useState(''), [tried, setTried] = useState(false);
   const minor = parseMinor(amount, currency), zero = minor === null || BigInt(minor) === 0n, negative = !zero && BigInt(minor) < 0n, bad = zero || (negative && kind !== 'AJUSTE'), short = reason.trim().length < 5;
   return (
-    <FormDialog title={`Adicional de ${t.code}`} submit="Agregar" onClose={onClose} onSubmit={async () => { setTried(true); if (bad || short) return false; await save({ kind, amountMinor: minor, currency, reason: reason.trim() }); }}>
+    <FormDialog title={`Adicional de ${t.plate}`} submit="Agregar" onClose={onClose} onSubmit={async () => { setTried(true); if (bad || short) return false; await save({ kind, amountMinor: minor, currency, reason: reason.trim() }); }}>
       <div className="grid grid-cols-2 gap-3"><Field label="Tipo" required><Select value={kind} onChange={(e) => setKind(e.target.value as ExtraKind)} options={options(EXTRA_KIND)} /></Field><Field label="Moneda" required><Select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)} options={options(CURRENCY)} /></Field></div>
       <Field label="Importe" required tip={kind === 'AJUSTE' ? 'Con signo menos, descuenta' : undefined} error={bad && (tried || amount) && amount !== '-' ? (negative ? 'Solo un ajuste descuenta.' : 'Importe no válido.') : null}><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
       <Field label="Motivo" required error={tried && short ? 'Mínimo 5 letras.' : null}><Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} /></Field>

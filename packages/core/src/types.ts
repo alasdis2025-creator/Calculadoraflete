@@ -95,11 +95,11 @@ export type Role = 'ADMIN' | 'OPERADOR' | 'FINANZAS' | 'CONDUCTOR' | 'PROVEEDOR'
 
 // ───────── Sincronización ─────────
 export interface TripStart {
-  id: Uuid; truckId: Uuid; driverId: Uuid; plannedTripId: Uuid | null; startedAt: IsoTime; odometerStartKm: number;
+  id: Uuid; truckId: Uuid; driverId: Uuid; plannedTripId: Uuid | null; startedAt: IsoTime; odometerStartKm: number | null;
   originPlaceId: Uuid | null; destinationPlaceId: Uuid | null; originText: string | null; destinationText: string | null;
   startLat: number | null; startLon: number | null;
 }
-export interface TripFinish { tripId: Uuid; finishedAt: IsoTime; odometerEndKm: number; notes: string | null; lastSeq: number; }
+export interface TripFinish { tripId: Uuid; finishedAt: IsoTime; odometerEndKm: number | null; notes: string | null; lastSeq: number; }
 export type DriverEventKind = 'INCIDENCIA' | 'OBSERVACION' | 'GPS_PERDIDO' | 'GPS_RECUPERADO' | 'RED_PERDIDA' | 'RED_RECUPERADA' | 'APP_REINICIADA' | 'PERMISO_REVOCADO';
 export interface DriverEvent { id: Uuid; tripId: Uuid; kind: DriverEventKind; occurredAt: IsoTime; lat: number | null; lon: number | null; note: string | null; }
 /** Un lote. Todo lleva id generado en el dispositivo: reenviarlo no duplica. */
@@ -120,10 +120,10 @@ export interface Tariff {
 }
 export interface TariffQuery { truckId: Uuid; providerId: Uuid; vehicleType: VehicleType; routeId: Uuid | null; date: string; }
 export type TariffLevel = 'CAMION' | 'PROVEEDOR_RUTA' | 'PROVEEDOR_TIPO' | 'PROVEEDOR' | 'RUTA' | 'TIPO' | 'GENERAL';
-export interface ValidationConfig { maxDiffPct: number; maxDiffKm: number; minCoverage: number; maxRouteDeviationPct: number; maxTripKm: number; }
-export const DEFAULT_VALIDATION: ValidationConfig = { maxDiffPct: 5, maxDiffKm: 10, minCoverage: 0.9, maxRouteDeviationPct: 15, maxTripKm: 2500 };
-export type DistanceIssue = 'ODOMETRO_FALTANTE' | 'ODOMETRO_RETROCEDE' | 'ODOMETRO_EXCESIVO' | 'GPS_INSUFICIENTE' | 'COBERTURA_BAJA' | 'DIFERENCIA_GPS_ODOMETRO' | 'DESVIO_DE_RUTA' | 'RUTA_NO_DISPONIBLE' | 'UBICACION_SIMULADA';
-export interface DistanceInput { odometerStartKm: number | null; odometerEndKm: number | null; gpsM: number; coverage: number; validPoints: number; mockedPoints: number; routeM: number | null; }
+export interface ValidationConfig { maxDiffPct: number; maxDiffKm: number; minCoverage: number; maxRouteDeviationPct: number; maxTripKm: number; /** false: los km salen solo del GPS y el odómetro ni se pide ni se mira. */ useOdometer: boolean; }
+export const DEFAULT_VALIDATION: ValidationConfig = { maxDiffPct: 5, maxDiffKm: 10, minCoverage: 0.9, maxRouteDeviationPct: 15, maxTripKm: 2500, useOdometer: false };
+export type DistanceIssue = 'ODOMETRO_FALTANTE' | 'ODOMETRO_RETROCEDE' | 'ODOMETRO_EXCESIVO' | 'GPS_INSUFICIENTE' | 'GPS_EXCESIVO' | 'COBERTURA_BAJA' | 'DIFERENCIA_GPS_ODOMETRO' | 'DESVIO_DE_RUTA' | 'RUTA_NO_DISPONIBLE' | 'UBICACION_SIMULADA' | 'SALTO_GPS';
+export interface DistanceInput { odometerStartKm: number | null; odometerEndKm: number | null; gpsM: number; coverage: number; validPoints: number; mockedPoints: number; routeM: number | null; /** Línea recta de los tramos sin señal. No se suma: solo dice cuánto falta, como mínimo. */ unmeasuredM?: number; }
 export interface DistanceValidation {
   odometerM: number | null; gpsM: number; routeM: number | null; diffPct: number | null;
   issues: { code: DistanceIssue; severity: 'INFO' | 'REVISION'; detail: string }[];

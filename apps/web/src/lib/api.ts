@@ -20,6 +20,9 @@ export const TIMEOUT = 'El servidor no respondió a tiempo.';
 /** Mensaje para mostrar de cualquier error. Nunca deja pasar textos internos en inglés. */
 export const errorText = (e: unknown): string => (e instanceof ApiError ? e.message : 'Algo salió mal.');
 
+/** No contestó el servidor: sin red, a destiempo, o una página del camino (el túnel, Vercel) en su lugar. El servidor siempre dice por qué. */
+export const noAnswer = (e: unknown): boolean => e instanceof ApiError && (['SIN_RED', 'TIEMPO', 'SIN_SERVIDOR'].includes(e.code) || e.code.startsWith('HTTP_'));
+
 export async function toApiError(res: Response): Promise<ApiError> {
   const body = await res.json().catch(() => null) as { error?: { code?: unknown; message?: unknown } } | null;
   // El servidor siempre explica sus errores. Un 404 mudo es de la página: no hay servidor detrás.
@@ -42,6 +45,7 @@ export function buildUrl(path: string, params?: Params): string {
   return `${SERVER}/v1${path}${s ? `?${s}` : ''}`;
 }
 
+interface Once { key?: string; timeoutMs?: number }
 export interface ApiDeps {
   getToken: () => string | null;
   onUnauthorized: () => void;
@@ -55,7 +59,7 @@ export function createApi(deps: ApiDeps) {
   /** Diferencia entre el reloj del servidor y el de esta computadora, para que "hace 5 min" sea cierto aunque la PC esté mal de hora. */
   let clockOffset = 0;
 
-  async function raw(method: string, path: string, o: { params?: Params | undefined; body?: unknown; signal?: AbortSignal | undefined; timeoutMs?: number | null } = {}): Promise<Response> {
+  async function raw(method: string, path: string, o: { params?: Params | undefined; body?: unknown; signal?: AbortSignal | undefined; timeoutMs?: number | null | undefined; /** Con clave, el servidor lo aplica una sola vez aunque llegue repetido. */ key?: string | undefined } = {}): Promise<Response> {
     if (deps.readOnly && method !== 'GET') throw new ApiError(403, 'SOLO_LECTURA', deps.readOnly);
     const token = deps.getToken();
     const limit = o.timeoutMs === null ? null : AbortSignal.timeout(o.timeoutMs ?? deps.timeoutMs ?? 30_000);
@@ -64,7 +68,7 @@ export function createApi(deps: ApiDeps) {
     try {
       res = await doFetch(buildUrl(path, o.params), {
         method, cache: 'no-store',
-        headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(o.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+        headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(o.body !== undefined ? { 'content-type': 'application/json' } : {}), ...(o.key ? { 'idempotency-key': o.key } : {}) },
         ...(o.body !== undefined ? { body: JSON.stringify(o.body) } : {}),
         ...(signals.length ? { signal: AbortSignal.any(signals) } : {}),
       });
@@ -91,8 +95,8 @@ export function createApi(deps: ApiDeps) {
   return {
     now: () => Date.now() + clockOffset,
     get: <T>(path: string, params?: Params, signal?: AbortSignal) => json<T>('GET', path, { params, signal }),
-    post: <T>(path: string, body: unknown = {}) => json<T>('POST', path, { body }),
-    patch: <T>(path: string, body: unknown) => json<T>('PATCH', path, { body }),
+    post: <T>(path: string, body: unknown = {}, o: Once = {}) => json<T>('POST', path, { body, ...o }),
+    patch: <T>(path: string, body: unknown, o: Once = {}) => json<T>('PATCH', path, { body, ...o }),
     put: <T>(path: string, body: unknown) => json<T>('PUT', path, { body }),
     stream: (path: string, signal: AbortSignal) => raw('GET', path, { signal, timeoutMs: null }),
     /** Recorre todas las páginas. Para listas cortas (proveedores, camiones): corta en 25 páginas de 200. */

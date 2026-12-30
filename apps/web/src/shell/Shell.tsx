@@ -9,6 +9,7 @@ import { usePushSync } from '../lib/push.ts';
 import { useFresh } from './useFresh.tsx';
 import { useServer } from './useServer.tsx';
 import { MENU, signOut } from './menu.ts';
+import { PendingButton } from './PendingButton.tsx';
 import { TabBar } from './TabBar.tsx';
 import { initials } from '../lib/format.ts';
 import { ROLE } from '../lib/labels.ts';
@@ -16,6 +17,7 @@ import { useMapPref } from '../lib/mapview.ts';
 import { useDashboard } from '../lib/queries.ts';
 import { previewing } from '../lib/preview.ts';
 import { useMe } from '../lib/session.tsx';
+import { tracker } from '../lib/tracker.ts';
 import { usePhone } from '../ui/phone.ts';
 import { Button, buttonClass, cx, Popover } from '../ui/kit.tsx';
 import { gsap, reduced, useGSAP, useIntro } from '../ui/motion.tsx';
@@ -58,15 +60,18 @@ function UserMenu() {
   );
 }
 
+/** Sigue el viaje en todas las pantallas: ir a Reportes o a Ajustes no apaga el GPS. */
+function useDriving() { const me = useMe(), drives = me.can('trips.drive'); useEffect(() => { if (!drives) return; tracker.resume(me.id); return () => tracker.pause(); }, [drives, me.id]); }
+
 export function Shell({ children }: { children: ReactNode }) {
   const onMap = useLocation().pathname === '/', { dark, styleId } = useMapPref(), overDark = onMap && (dark || styleId === 'satelital'), phone = usePhone(), head = useRef<HTMLElement>(null);
-  useIntro(head); useOutboxRunner(); useNotices(); useFresh(); useServer();
+  useIntro(head); useOutboxRunner(); useNotices(); useFresh(); useServer(); useDriving();
   const navigate = useNavigate(), [params, setParams] = useSearchParams(), chat = params.get('chat');
   usePushSync(useCallback((url: string) => { void navigate(url); }, [navigate]));
   // Enlace de una notificación: abre la conversación una sola vez.
   useEffect(() => { if (!chat) return; openChat(chat); /* La dirección de ahora: el mapa pudo sacar lo suyo recién. */ const now = new URLSearchParams(location.search); now.delete('chat'); setParams(now, { replace: true }); }, [chat, setParams]);
   return (
-    <div className={cx('relative h-dvh overflow-hidden', onMap && dark && 'noche')}>
+    <div className={cx('relative h-dvh overflow-hidden supports-[overflow:clip]:overflow-clip', onMap && dark && 'noche')}>
       <a href="#contenido" className="sr-only z-50 rounded-xl bg-white px-3 py-2 font-semibold focus:not-sr-only focus:absolute focus:left-3 focus:top-3">Ir al contenido</a>
       {/* Lo que se desplaza se desvanece antes de llegar al encabezado. */}
       {!onMap && !phone && <div aria-hidden className="pointer-events-none absolute left-0 right-2.5 top-0 z-10 h-[92px] bg-linear-to-b from-page from-80% to-transparent" />}
@@ -76,9 +81,10 @@ export function Shell({ children }: { children: ReactNode }) {
           <i aria-hidden className="h-6 w-px bg-current opacity-25 max-md:hidden ancho:max-[1300px]:hidden" /><span className="text-[26px] font-light leading-none tracking-[-.01em] max-md:hidden ancho:max-[1300px]:hidden">Fleet</span>
         </Link>
         <div data-in="down"><Nav /></div>
-        <div data-in="down" className="flex items-center gap-2 justify-self-end max-[480px]:gap-1.5"><ChatButton /><UserMenu /></div>
+        <div data-in="down" className="flex items-center gap-2 justify-self-end max-[480px]:gap-1.5"><PendingButton short className="!h-12 angosto:!h-10" /><ChatButton /><UserMenu /></div>
       </header>}
       <main id="contenido" tabIndex={-1} className={cx('absolute inset-0 isolate outline-none', !onMap && 'overflow-y-auto pt-[92px] max-md:bottom-[var(--barra)] max-md:pt-[max(16px,env(safe-area-inset-top))]')}>{children}</main>
+      {phone && <PendingButton className="!fixed right-4 bottom-[calc(var(--barra)+44px)] z-20" />}
       {phone && <TabBar />}
       <Chat /><DepartureNotices />
     </div>

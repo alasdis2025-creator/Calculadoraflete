@@ -6,7 +6,7 @@ export interface Param {
   key: string; label: string; unit?: string; /** Aclaración de una línea, detrás de un ícono. */ tip?: string;
   /** Valor guardado = valor escrito × factor. */ factor?: number;
   integer?: boolean; min?: number; max?: number; /** Texto libre en vez de número. */ text?: boolean;
-  /** Clave: guardada no se vuelve a mostrar. */ secret?: boolean;
+  /** Clave: guardada no se vuelve a mostrar. */ secret?: boolean; /** Sí o no. */ toggle?: boolean;
   /** Se puede dejar vacío (null) y esto dice qué significa. */ empty?: string;
 }
 export interface Group { key: string; title: string; /** Al confirmar: lo que no se puede deshacer. */ warn?: string; fields: Param[] }
@@ -20,6 +20,7 @@ const GROUPS: Group[] = [
     { key: 'lowBatteryPct', label: 'Batería baja', unit: '%', max: 100 }, { key: 'lowBatteryFactor', label: 'Ahorro de batería', unit: 'veces', tip: 'Con batería baja, el intervalo se multiplica por este número' }, { key: 'syncRetryBaseS', label: 'Primer reintento', unit: 'segundos' }, { key: 'syncRetryMaxS', label: 'Reintento máximo', unit: 'segundos' },
   ] },
   { key: 'validation', title: 'Validación de km', fields: [
+    { key: 'useOdometer', label: 'Usar odómetro', toggle: true, tip: 'Apagado, los km salen solo del GPS' },
     { key: 'maxDiffPct', label: 'Diferencia GPS–odómetro', unit: '%' }, { key: 'maxDiffKm', label: 'Diferencia máxima', unit: 'km' }, { key: 'minCoverage', label: 'Señal GPS mínima', unit: '%', factor: 0.01, min: 0, max: 100 },
     { key: 'maxRouteDeviationPct', label: 'Diferencia con ruta', unit: '%' }, { key: 'maxTripKm', label: 'Viaje máximo', unit: 'km' },
   ] },
@@ -30,11 +31,13 @@ const GROUPS: Group[] = [
   { key: 'map', title: 'Mapa', fields: [{ key: 'satelliteToken', label: 'Clave del satélite', text: true, secret: true, empty: 'Sin satélite', tip: 'De ArcGIS Location Platform' }] },
   { key: 'retention', title: 'Conservación', warn: 'Los puntos GPS más viejos se borran para siempre.', fields: [{ key: 'gpsDays', label: 'Conservar puntos GPS', unit: 'días', integer: true, min: 30, max: 36_500, empty: 'Siempre' }] },
 ];
+/** Comparan contra el odómetro: sin él no hacen nada. */
+const ONLY_ODOMETER = new Set(['maxDiffPct', 'maxDiffKm']);
 /** Los grupos conocidos, en orden, más cualquier parámetro numérico que el servidor agregue y acá todavía no tenga nombre. */
 export function groups(s: Settings): Group[] {
   return GROUPS.filter((g) => s[g.key]).map((g) => {
     const known = new Set(g.fields.map((f) => f.key));
-    return { ...g, fields: [...g.fields.filter((f) => f.key in s[g.key]!), ...Object.entries(s[g.key]!).filter(([k, v]) => !known.has(k) && typeof v === 'number').map(([key]) => ({ key, label: fieldLabel(key) }))] };
+    return { ...g, fields: [...g.fields.filter((f) => f.key in s[g.key]! && !(s[g.key]!.useOdometer === false && ONLY_ODOMETER.has(f.key))), ...Object.entries(s[g.key]!).filter(([k, v]) => !known.has(k) && typeof v === 'number').map(([key]) => ({ key, label: fieldLabel(key) }))] };
   });
 }
 /** Nombre y valor de un parámetro para el historial. */
@@ -43,10 +46,12 @@ export function paramShow(group: string | null, key: string, v: unknown): { labe
   return { label: f?.label ?? fieldLabel(key), value: text ? `${text}${f?.unit ? ` ${f.unit}` : ''}` : f?.empty ?? NO_DATA };
 }
 const round = (n: number) => Number(n.toFixed(6));
+export const YES = 'Sí';
 const HIDDEN = '••••••••';
-export const paramText = (f: Param, v: unknown): string => (typeof v === 'number' ? toInput(round(v / (f.factor ?? 1))) : typeof v === 'string' ? (f.secret && v ? HIDDEN : v) : '');
-export function parseParam(f: Param, text: string): { value: number | string | null } | { error: string } {
+export const paramText = (f: Param, v: unknown): string => (f.toggle ? (v ? YES : 'No') : typeof v === 'number' ? toInput(round(v / (f.factor ?? 1))) : typeof v === 'string' ? (f.secret && v ? HIDDEN : v) : '');
+export function parseParam(f: Param, text: string): { value: number | string | boolean | null } | { error: string } {
   const s = text.trim();
+  if (f.toggle) return { value: s === YES };
   if (!s) return f.empty !== undefined ? { value: null } : { error: 'Completá este dato.' };
   if (f.secret) return /^[\w.~-]{20,2000}$/.test(s) ? { value: s } : { error: 'Pegá la clave completa.' };
   if (f.text) return /^https?:\/\/\S+$/.test(s) ? { value: s } : { error: 'Empieza con https://' };

@@ -1,18 +1,16 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
 import { Bell, Building2, Check, MessageCircle } from 'lucide-react';
 import { openChat } from '../lib/chat.ts';
 import { ago, dateTime, NO_DATA } from '../lib/format.ts';
 import { ACTIVITY_KIND, ALERT_KIND, options } from '../lib/labels.ts';
-import { refresh, useCatalog, useDashboard, useOptions, usePaged } from '../lib/queries.ts';
-import { api } from '../lib/session.tsx';
+import { useCatalog, useDashboard, useOptions, usePaged } from '../lib/queries.ts';
+import { useKeep } from '../lib/pending.ts';
 import type { AlertRow } from '../lib/types.ts';
 import { Button, cx, Empty, Fact, Field, Page, Segmented, StateBadge, Textarea, useNow, Val } from '../ui/kit.tsx';
 import { Dialog, DialogBody, FormDialog } from '../ui/dialog.tsx';
 import { FilterBar, Pick, PickPeriod, useFilters, type Filters } from '../ui/FilterBar.tsx';
 import { DataTable, type Column } from '../ui/table.tsx';
-import { toast } from '../ui/toast.tsx';
 import { action, Activity } from './Activity.tsx';
 
 export function Alerts() {
@@ -50,7 +48,7 @@ function Pending({ f, open }: { f: Filters; open: boolean }) {
 }
 
 function Detail({ a, onClose }: { a: AlertRow; onClose: () => void }) {
-  const qc = useQueryClient(), [text, setText] = useState(''), [tried, setTried] = useState(false), short = text.trim().length < 3, title = ALERT_KIND[a.kind]?.label ?? 'Alerta';
+  const save = useKeep(), [text, setText] = useState(''), [tried, setTried] = useState(false), short = text.trim().length < 3, title = ALERT_KIND[a.kind]?.label ?? 'Alerta';
   const info = <>
     <p className="text-sm text-ink-900">{a.detail}</p>
     <dl className="grid grid-cols-2 gap-3"><Fact label="Camión">{a.plate}</Fact><Fact label="Fecha">{dateTime(a.createdAt)}</Fact><Fact label="Proveedor">{a.providerName}</Fact>
@@ -63,9 +61,7 @@ function Detail({ a, onClose }: { a: AlertRow; onClose: () => void }) {
     <FormDialog title={title} submit="Resolver alerta" onClose={onClose} onSubmit={async () => {
       setTried(true);
       if (short) return false;
-      await api.post(`/alerts/${a.id}/resolve`, { resolution: text.trim() });
-      await refresh(qc, '/alerts', '/activity', 'chat', 'dashboard');
-      toast('Alerta resuelta');
+      await save({ method: 'post', path: `/alerts/${a.id}/resolve`, body: { resolution: text.trim() }, label: `Resolver ${title.toLowerCase()}${a.plate ? ` ${a.plate}` : ''}` }, 'Alerta resuelta', '/alerts', '/activity', 'chat', 'dashboard');
     }}>{info}<Field label="Resolución" required error={tried && short ? 'Falta la resolución.' : null}><Textarea autoFocus value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} /></Field></FormDialog>
   );
 }

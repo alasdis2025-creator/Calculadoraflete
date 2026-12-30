@@ -1,9 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { checkStart, parseOdometer } from '../../domain/odometer.ts';
 import { fmtOdo, NO_DATA } from '../../domain/format.ts';
+import { goodFix, phoneGate } from '../../domain/start-gate.ts';
+import type { Gate } from '../../domain/start-gate.ts';
+import { AppError } from '../../data/error.ts';
 import type { Place, ServerTrip, Truck } from '../../platform/api.ts';
-import { currentFix, ensureTracking, requireCanTrack, SOURCE } from '../../platform/tracking.ts';
+import { resolveNeed } from '../../platform/setup.ts';
+import { currentFix, ensureTracking, lastKnownMs, requireCanTrack, SOURCE } from '../../platform/tracking.ts';
+import { GpsGate } from '../gps-gate.tsx';
 import { Button, Card, confirm, Field, Notice, Page, T, useAction, useApp } from '../kit.tsx';
+import { Ready } from '../ready.tsx';
 
 export function NewTrip() {
   const { rt, go, home } = useApp();
@@ -12,24 +19,34 @@ export function NewTrip() {
   const [truckId, setTruckId] = useState<string | null>(boot?.trucks.length === 1 ? boot.trucks[0]!.id : null);
   const [from, setFrom] = useState<Place | null>(null), [to, setTo] = useState<Place | null>(null);
   const [fromText, setFromText] = useState(''), [toText, setToText] = useState(''), [odo, setOdo] = useState('');
-  const [busy, run] = useAction();
-  const truck: Truck | undefined = boot?.trucks.find((k) => k.id === truckId), km = parseOdometer(odo);
+  const [busy, run] = useAction(), [gate, setGate] = useState<Gate | null>(null), here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const truck: Truck | undefined = boot?.trucks.find((k) => k.id === truckId), asks = rt.usesOdometer(), km = asks ? parseOdometer(odo) : null;
   // El último odómetro conocido puede estar en este teléfono y todavía no en el servidor.
   const local = truck ? rt.store.trips(rt.session!.user.driverId!).find((t) => t.truck_id === truck.id && t.odometer_end_km !== null)?.odometer_end_km ?? null : null;
   const ref = truck ? Math.max(truck.odometerRefKm ?? -1, local ?? -1) : -1, refKm = ref < 0 ? null : ref;
   const used = rt.store.usedPlannedIds();
   const plannedHere = boot?.plannedTrips.filter((p) => boot.trucks.some((k) => k.id === p.truckId) && !used.has(p.id)) ?? [];
 
-  const start = () => run(async () => {
-    if (!truck || km === null) return;
+  /** Sin GPS no sale: muestra qué falta y, resuelto, sigue con lo que ya estaba elegido. `run` evita dos inicios a la vez. */
+  const start = (o: { again?: boolean; anyway?: boolean; fixing?: Gate } = {}) => run(async () => {
+    if (!truck || (asks && km === null)) return;
+    const check = km === null || o.again ? null : checkStart(km, refKm);
+    if (check && km !== null && !check.ok && !(await confirm('Revisá el odómetro', `${fmtOdo(km)}. ${check.warnings.join(' ')}`, 'Es correcto'))) return;
+    if (o.fixing && o.fixing !== 'SENAL') await resolveNeed(o.fixing);
+    await rt.refreshPhone(true);
+    const missing = phoneGate(rt.recorder.phone);
+    if (missing) { setGate(missing); return; }
     await requireCanTrack();
-    const check = checkStart(km, refKm);
-    if (!check.ok && !(await confirm('Revisá el odómetro', `${fmtOdo(km)}. ${check.warnings.join(' ')}`, 'Es correcto'))) return;
-    const fix = await currentFix();
+    const got = await currentFix(), fix = got && goodFix(got.accuracyM) ? got : null;
+    if (!fix && !o.anyway) { setGate('SENAL'); return; }
+    const known = fix ? null : got?.t ?? await lastKnownMs();
+    if (!here.current) return; // volvió atrás mientras se buscaba el GPS
+    if (AppState.currentState !== 'active') throw new AppError('APP_OCULTA', 'Dejá la app abierta hasta que empiece el viaje.');
     rt.store.startTrip({
       driverId: rt.session!.user.driverId!, truckId: truck.id, plate: truck.plate, plannedTripId: planned?.id ?? null, odometerStartKm: km,
       originPlaceId: from?.id ?? null, destinationPlaceId: to?.id ?? null, originText: from ? null : fromText, destinationText: to ? null : toText,
-      originLabel: planned?.originName ?? from?.name ?? (fromText.trim() || null), destinationLabel: planned?.destinationName ?? to?.name ?? (toText.trim() || null), startFix: fix,
+      originLabel: planned?.originName ?? from?.name ?? (fromText.trim() || null), destinationLabel: planned?.destinationName ?? to?.name ?? (toText.trim() || null), startFix: fix, afterMs: known === null ? null : known + 1,
     });
     if (fix) rt.recorder.record([fix], { source: SOURCE });
     home(); go({ name: 'viaje' });
@@ -39,8 +56,10 @@ export function NewTrip() {
   });
 
   if (!boot) return <Page title="Iniciar viaje"><Notice tone="warn">Conectate para ver tus camiones.</Notice></Page>;
+  if (gate) return <GpsGate gate={gate} busy={busy} onFix={() => start({ again: true, fixing: gate })} onCheck={() => start({ again: true })} onAnyway={() => start({ again: true, anyway: true })} onCancel={() => setGate(null)} />;
   return (
-    <Page title="Iniciar viaje" footer={<Button label="Iniciar viaje" busy={busy} disabled={!truck || km === null || (!planned && !to && !toText.trim())} onPress={start} />}>
+    <Page title="Iniciar viaje" back={!busy} footer={<Button label="Iniciar viaje" busy={busy} disabled={!truck || (asks && km === null) || (!planned && !to && !toText.trim())} onPress={() => start()} />}>
+      <Ready quiet />
       {plannedHere.length ? <><T bold>Programados</T>{plannedHere.map((p) => (
         <Card key={p.id} selected={planned?.id === p.id} onPress={() => { const on = planned?.id !== p.id; setPlanned(on ? p : null); if (on) setTruckId(p.truckId); }}>
           <T bold>{p.code} · {p.plate}</T><T>{p.originName ?? NO_DATA} → {p.destinationName ?? NO_DATA}</T>
@@ -54,8 +73,8 @@ export function NewTrip() {
         <PlacePicker label="Origen" places={boot.places} value={from} onPick={setFrom} text={fromText} onText={setFromText} />
         <PlacePicker label="Destino" places={boot.places} value={to} onPick={setTo} text={toText} onText={setToText} />
       </>}
-      <Field label="Odómetro (km)" value={odo} onChangeText={setOdo} keyboardType="decimal-pad"
-        hint={odo && km === null ? 'Número no válido. Ej.: 123456' : km !== null ? `= ${fmtOdo(km)}` : truck ? `Último: ${fmtOdo(refKm)}` : undefined} />
+      {asks ? <Field label="Odómetro (km)" value={odo} onChangeText={setOdo} keyboardType="decimal-pad"
+        hint={odo && km === null ? 'Número no válido. Ej.: 123456' : km !== null ? `= ${fmtOdo(km)}` : truck ? `Último: ${fmtOdo(refKm)}` : undefined} /> : null}
     </Page>
   );
 }

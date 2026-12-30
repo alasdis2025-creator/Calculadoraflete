@@ -3,7 +3,7 @@ import { Pause, Play, RotateCcw } from 'lucide-react';
 import { dateTime, km, speed, timeS } from '../lib/format.ts';
 import { buildTimeline, positionAt, timeAt } from '../lib/playback.ts';
 import type { Track, TripStop } from '../lib/types.ts';
-import { IconButton } from '../ui/kit.tsx';
+import { IconButton, Select } from '../ui/kit.tsx';
 
 const SPEEDS = [30, 60, 120, 300];
 /** Reproductor del recorrido. `jump` lleva a la hora de una parada; `onAt` avisa qué punto se está mostrando. */
@@ -39,7 +39,7 @@ export function Playback({ track, stops, jump, onAt }: { track: Track; stops: Tr
         {stops.map((s) => <i key={s.id} aria-hidden className="pointer-events-none absolute top-[17px] h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-amber-500" style={{ left: pct(timeAt(tl, track.points, s.startedAt)) }} />)}
       </div>
       <p className="w-60 text-meta tabular-nums text-ink-700">{point ? <><b>{dateTime(point.t)}</b> · {speed(point.speedMps)} · {km(point.cumM)}</> : 'Recorrido completo'}</p>
-      <select aria-label="Velocidad de reproducción" value={rate} onChange={(e) => setRate(Number(e.target.value))} className="h-8 rounded-lg bg-white px-1.5 text-meta font-semibold ring-1 ring-ink-300">{SPEEDS.map((s) => <option key={s} value={s}>{s}×</option>)}</select>
+      <Select aria-label="Velocidad de reproducción" value={String(rate)} onChange={(e) => setRate(Number(e.target.value))} className="!w-auto shrink-0 font-semibold tabular-nums" options={SPEEDS.map((s) => ({ value: String(s), label: `${s}×` }))} />
       <IconButton label="Ver el recorrido completo" disabled={t === null} onClick={() => { setPlaying(false); clock.current = 0; setT(null); }}><RotateCcw size={16} aria-hidden /></IconButton>
     </div>
   );

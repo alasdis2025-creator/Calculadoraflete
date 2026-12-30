@@ -72,6 +72,11 @@ describe('parámetros y auditoría', () => {
     const stop = g!.fields[0]!; expect(paramText(stop, 180)).toBe('3'); expect(parseParam(stop, '2,5')).toEqual({ value: 150 });
     const cov = groups({ validation: { minCoverage: 0.9 } })[0]!.fields[0]!; expect(paramText(cov, 0.9)).toBe('90'); expect(parseParam(cov, '85')).toEqual({ value: 0.85 }); expect('error' in parseParam(cov, '101')).toBe(true);
   });
+  it('solo GPS: las tolerancias del odómetro no se muestran, y el interruptor dice sí o no', () => {
+    const of = (useOdometer: boolean) => groups({ validation: { maxDiffPct: 5, maxDiffKm: 10, minCoverage: 0.9, useOdometer } })[0]!.fields;
+    expect([of(false).map((f) => f.key), of(true).length]).toEqual([['useOdometer', 'minCoverage'], 4]);
+    expect([paramText(of(false)[0]!, false), parseParam(of(false)[0]!, 'Sí'), parseParam(of(false)[0]!, 'No')]).toEqual(['No', { value: true }, { value: false }]);
+  });
   it('no esconde un parámetro que todavía no conoce', () => { expect(g!.fields.map((f) => f.key)).toEqual(['minStopS', 'nuevoValorM']); });
   it('vacío solo donde se permite', () => { const days = groups({ retention: { gpsDays: null } })[0]!.fields[0]!; expect(parseParam(days, '')).toEqual({ value: null }); expect('error' in parseParam(days, '10')).toBe(true); expect('error' in parseParam(g!.fields[0]!, '')).toBe(true); });
   it('la auditoría se lee en español y sin datos internos', () => {

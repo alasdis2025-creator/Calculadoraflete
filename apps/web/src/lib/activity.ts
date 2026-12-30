@@ -31,8 +31,8 @@ export function byDay<T>(rows: readonly T[], at: (r: T) => string, now: number):
   for (const r of rows) { const day = dayLabel(at(r), now), last = out.at(-1); if (last?.day === day) last.rows.push(r); else out.push({ day, rows: [r] }); }
   return out;
 }
-/** De lo nuevo, lo que merece interrumpir: salidas, llegadas, cierres, avisos y paradas largas. */
-export const worthTelling = (a: ActivityRow): boolean => (a.kind === 'PARADA' ? a.sub !== 'NORMAL' && !a.endedAt : a.kind !== 'ALERTA');
+/** De lo nuevo, lo que merece interrumpir: salidas, llegadas, cierres, avisos, paradas largas y camiones que dejaron de transmitir. */
+export const worthTelling = (a: ActivityRow): boolean => (a.kind === 'PARADA' ? a.sub !== 'NORMAL' && !a.endedAt : a.kind !== 'ALERTA' || (!a.resolvedAt && (a.sub === 'PERDIDA_GPS' || a.sub === 'SIN_SINCRONIZAR')));
 /** Una parada común puede volverse larga: ahí cuenta como otra novedad. */
 export const noticeKey = (a: ActivityRow) => (a.kind === 'PARADA' ? `${a.id}:${a.sub}` : a.id);
 /** Enlace al mapa: el punto del aviso, o el camión si sigue en viaje. */

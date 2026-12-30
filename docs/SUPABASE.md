@@ -44,4 +44,4 @@ Según [supabase.com/pricing](https://supabase.com/pricing), leído el 29/12/202
 | Copia de seguridad | No | Diaria, 7 días |
 | Sin uso una semana | Se pausa | No se pausa |
 
-Un punto GPS ocupa unos 340 bytes con sus índices (medido en PGlite con 100.000 puntos). En 500 MB entran alrededor de 1,5 millones: unos 530 viajes de 8 horas con un punto cada 10 segundos. Sin copias de seguridad no sirve para liquidar pagos: para datos reales, plan Pro.
+Un punto GPS ocupa entre 340 y 430 bytes con sus índices (medido en PGlite, antes de sacar un índice sin uso). En 500 MB entran más de un millón: unos 400 viajes de 8 horas con un punto cada 10 segundos. El control "Espacio de la base" avisa al 70 %. Ajustes → Parámetros → Conservación borra los puntos viejos de viajes ya pagados o anulados; los km y las paradas quedan. Sin copias de seguridad no sirve para liquidar pagos: para datos reales, plan Pro.

@@ -6,10 +6,12 @@ import { createWriteStream } from 'node:fs';
 import type { WriteStream } from 'node:fs';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
+import { createTunnel, hasInternet } from './tunnel.ts';
 import { RESTART_CODE } from './upkeep.ts';
+import { look, type Versions } from './versions.ts';
 
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const { KEEP_ENV = '.env', KEEP_DIR = '.data/servidor' } = process.env, LOG_DAYS = 14, STATE = join(KEEP_DIR, 'estado.json');
@@ -30,9 +32,32 @@ const log = (text: string) => write(`[vigilante] ${new Date().toISOString()} ${t
 
 // Dos vigilantes se pelearían por el mismo puerto.
 if (process.platform === 'win32') {
-  const lock = createServer();
+  // Por acá habla el panel del Escritorio: solo quien usa esta PC con la misma cuenta puede escribirle.
+  const lock = createServer((s) => { s.setEncoding('utf8'); s.on('error', () => undefined); s.once('data', (d) => { void order(String(d).trim()).then((r) => s.end(`${JSON.stringify(r)}\n`)); }); });
   await new Promise<void>((ok) => lock.once('error', () => { console.error('El servidor ya está en marcha.'); process.exit(3); }).listen(`\\\\.\\pipe\\alas-fleet-${KEEP_DIR.replace(/[^\w]/g, '-')}`, ok));
   lock.unref();
+}
+
+/** Lo que se elige en el panel del Escritorio. */
+const CHOICES = join(KEEP_DIR, 'ajustes.json');
+let choices: { afuera: boolean } = { afuera: true };
+try { choices = { ...choices, ...JSON.parse(await readFile(CHOICES, 'utf8')) as object }; } catch { /* lo de siempre */ }
+/** Lo último que pasó, contado simple. */
+let events: { at: string; text: string }[] = [], internet = true, database: boolean | null = null, again = false;
+const tell = (text: string) => { events = [{ at: new Date().toISOString(), text }, ...events].slice(0, 20); log(text); };
+const { TUNNEL_CONFIG, GIT_REPO } = parseEnv(await readFile(KEEP_ENV, 'utf8').catch(() => ''));
+const tunnel = TUNNEL_CONFIG ? createTunnel({ config: resolve(TUNNEL_CONFIG), pidFile: join(KEEP_DIR, 'afuera.pid'), log, tell }) : null;
+let versions: Versions = { app: null, repo: null }, release: number | null | undefined, comparing = false;
+async function compare() { if (comparing) return; comparing = true; versions = await look(resolve('../..'), GIT_REPO || null, release).catch(() => versions); comparing = false; }
+async function order(what: string) {
+  if (what === 'reiniciar') { tell('Reinicio pedido desde el panel'); again = true; tries = 0; if (child?.connected) child.send({ stop: true }); else if (!child) { if (waiting) clearTimeout(waiting); void start(); } }
+  if (what === 'apagar') setTimeout(() => void stop(), 200);
+  if (tunnel && (what === 'afuera si' || what === 'afuera no')) {
+    choices.afuera = what === 'afuera si'; await writeFile(CHOICES, JSON.stringify(choices)).catch(() => undefined);
+    tell(choices.afuera ? 'Acceso desde afuera prendido' : 'Acceso desde afuera apagado');
+    if (choices.afuera) { await tunnel.start().catch((e: Error) => log(e.message)); setTimeout(() => void tunnel.look(internet), 6_000); } else tunnel.stop();
+  }
+  return { server: ready && !missed ? 'OK' : child ? 'ARRANCANDO' : 'CAIDO', port, upAt: ready ? new Date(upAt).toISOString() : null, database, internet, tunnel: tunnel?.state() ?? null, versions, events };
 }
 
 let child: ChildProcess | null = null, ready = false, looking = false, upAt = 0, tries = 0, missed = 0, stopping = false, downFrom: Date | null = null, port = 4100, waiting: NodeJS.Timeout | null = null;
@@ -47,15 +72,16 @@ async function start() {
   const c = (child = fork('src/server.ts', [], { env: { NODE_ENV: 'production', ...process.env, ...file, ALAS_KEEP: '1', ALAS_DOWN_FROM: downFrom?.toISOString() ?? '' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true }));
   log(`servidor iniciado (proceso ${c.pid}, puerto ${port})`);
   c.stdout?.on('data', write); c.stderr?.on('data', write);
-  c.on('message', (m: { ready?: boolean }) => { if (m.ready) { ready = true; downFrom = null; void mark(); void windowsRestart(); } });
+  c.on('message', (m: { ready?: boolean; release?: number | null }) => { if (m.release !== undefined && m.release !== release) { release = m.release; void compare(); } if (m.ready) { ready = true; database = true; if (downFrom) tell('El servidor volvió'); downFrom = null; void mark(); void windowsRestart(); } });
   c.on('exit', (code, signal) => {
-    if (child === c) child = null;
+    if (child === c) { child = null; ready = false; }
     if (stopping) return;
+    if (again) { again = false; waiting = setTimeout(() => void start(), 300); return; }
     if (code === RESTART_CODE) { log('reinicio pedido'); tries = 0; waiting = setTimeout(() => void start(), 500); return; }
     if (Date.now() - upAt > STEADY_MS) tries = 0;
     downFrom ??= new Date();
     const s = WAIT[Math.min(tries++, WAIT.length - 1)]!;
-    log(`el servidor se cerró (${signal ?? code}); nuevo intento en ${s} s`); waiting = setTimeout(() => void start(), s * 1000);
+    tell('El servidor se cerró. Lo vuelvo a prender'); log(`(${signal ?? code}); nuevo intento en ${s} s`); waiting = setTimeout(() => void start(), s * 1000);
   });
 }
 /** Vivo es que conteste. Que falte internet o la base no se arregla reiniciando. */
@@ -65,9 +91,18 @@ setInterval(async () => {
   looking = true;
   const ok = await fetch(`http://127.0.0.1:${port}/alive`, { signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
   looking = false;
-  if (ok) { missed = 0; void mark(); return; }
-  if (child === c && ++missed >= MISSES) { log('el servidor no responde: se cierra'); missed = 0; c.kill('SIGKILL'); }
+  if (ok) {
+    missed = 0; void mark();
+    const db = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(15_000) }).then((r) => r.ok, () => false);
+    if (database !== null && db !== database) tell(db ? 'Volvió la base de datos' : 'La base de datos no responde'); database = db; return;
+  }
+  if (child === c && ++missed >= MISSES) { tell('El servidor no respondía. Lo reinicio'); missed = 0; c.kill('SIGKILL'); }
 }, CHECK_MS);
+const around = async () => {
+  const net = await hasInternet(); if (net !== internet) tell(net ? 'Volvió internet' : 'Se cortó internet'); internet = net;
+  await tunnel?.look(net);
+};
+setInterval(() => void around(), 15_000);
 /** Windows Update deja esta marca cuando espera un reinicio. */
 async function windowsRestart() {
   if (process.platform !== 'win32') return;
@@ -75,10 +110,12 @@ async function windowsRestart() {
   if (child?.connected) child.send({ windowsRestart: on });
 }
 setInterval(() => void windowsRestart(), 15 * 60_000);
+void compare(); setInterval(() => void compare(), 2 * 60_000);
 
 const stop = async () => {
   if (stopping) return;
   stopping = true; if (waiting) clearTimeout(waiting); log('cierre pedido');
+  tunnel?.stop();
   const c = child;
   if (c) await new Promise<void>((done) => { c.once('exit', () => done()); if (c.connected) c.send({ stop: true }); setTimeout(() => c.kill('SIGKILL'), 12_000).unref(); });
   await mark(true); out?.end(() => process.exit(0));
@@ -86,3 +123,4 @@ const stop = async () => {
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) process.on(s, () => void stop());
 process.on('message', (m: { stop?: boolean }) => { if (m.stop) void stop(); });
 await start();
+if (tunnel && choices.afuera) { await tunnel.start().catch((e: Error) => log(`acceso desde afuera: ${e.message}`)); setTimeout(() => void around(), 6_000); }

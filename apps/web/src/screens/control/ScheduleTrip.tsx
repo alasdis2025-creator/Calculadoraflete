@@ -1,15 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Check } from 'lucide-react';
 import { sizeOf } from '../../lib/fleet.ts';
 import { countdown, dayPy, duration, localToIso, time } from '../../lib/format.ts';
-import { refresh, useCatalog } from '../../lib/queries.ts';
+import { useCatalog } from '../../lib/queries.ts';
+import { useKeep } from '../../lib/pending.ts';
 import { api } from '../../lib/session.tsx';
-import type { TripDetail } from '../../lib/types.ts';
 import { cx, ErrorState, Field, Input, Loading, Notice, Select, useNow } from '../../ui/kit.tsx';
 import { FormDialog } from '../../ui/dialog.tsx';
-import { toast } from '../../ui/toast.tsx';
 import { TruckGlyph } from '../../ui/TruckGlyph.tsx';
 
 const MIN = 60_000, stamp = (ms: number) => ({ day: dayPy(ms), hour: time(ms) });
@@ -19,7 +17,7 @@ const QUICK: { label: string; at: (now: number) => { day: string; hour: string }
 ];
 /** Deja un viaje listo para más adelante: quién, con qué camión y cuándo sale. */
 export function ScheduleTrip({ onClose }: { onClose: () => void }) {
-  const qc = useQueryClient(), now = useNow(5_000), all = useCatalog('trucks');
+  const save = useKeep(), now = useNow(5_000), all = useCatalog('trucks');
   const [f, setF] = useState(() => ({ providerId: '', truckId: '', ...stamp(Math.ceil((api.now() + 30 * MIN) / (30 * MIN)) * 30 * MIN) })), [tried, setTried] = useState(false);
   const ready = useMemo(() => all.data?.filter((t) => t.status === 'ACTIVO' && t.driverId), [all.data]);
   const providers = useMemo(() => [...new Map(ready?.map((t) => [t.providerId, t.providerName ?? ''])).entries()].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label)), [ready]);
@@ -30,9 +28,7 @@ export function ScheduleTrip({ onClose }: { onClose: () => void }) {
     <FormDialog title="Programar viaje" icon={<CalendarClock size={19} />} submit="Programar" onClose={onClose} onSubmit={async () => {
       setTried(true);
       if (!truck?.driverId || !iso || past) return false;
-      await api.post<TripDetail>('/trips', { truckId: truck.id, driverId: truck.driverId, scheduledFor: iso });
-      await refresh(qc, '/trips', 'dashboard', 'start-options');
-      toast(`${truck.plate} programado`);
+      await save({ method: 'post', path: '/trips', body: { truckId: truck.id, driverId: truck.driverId, scheduledFor: iso }, label: `Programar ${truck.plate}` }, `${truck.plate} programado`, '/trips', 'dashboard', 'start-options');
     }}>
       {!ready ? (all.error ? <ErrorState compact error={all.error} retry={all.refetch} /> : <Loading rows={3} flush />) : !ready.length ? <Notice>Ningún camión tiene conductor. <Link to="/ajustes/camiones" className="font-semibold underline">Asignar</Link></Notice> : <>
         <Field label="Proveedor" required error={tried && !providerId ? 'Elegí un proveedor.' : null}><Select placeholder="Elegí un proveedor" value={providerId} onChange={(e) => setF({ ...f, providerId: e.target.value, truckId: '' })} options={providers} /></Field>

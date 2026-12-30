@@ -25,3 +25,11 @@ test('el canal en vivo también lleva el permiso', async () => {
 test('sin la lista, ninguna otra dirección entra', async () => {
   const x = await setup(); try { const r = await x.app.inject({ method: 'GET', url: '/v1/app/android', headers: { origin: VERCEL } }); assert.equal(r.headers['access-control-allow-origin'], undefined); } finally { await x.close(); }
 });
+
+test('un pedido vacío que llega en trozos, como los manda el túnel, vale igual', async () => {
+  const { request } = await import('node:http'), { token } = (await e.call(null, 'POST', '/auth/login', { username: 'admin', password: PASS })).body;
+  const post = (body: string) => new Promise<number>((ok, no) => { const q = request(`${base}/v1/auth/logout`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'transfer-encoding': 'chunked' } }, (r) => { r.resume(); ok(r.statusCode!); }); q.on('error', no); q.end(body); });
+  assert.equal(await post('algo'), 415);
+  assert.equal(await post(''), 200);
+  assert.equal((await e.call(token, 'GET', '/live')).status, 401);
+});

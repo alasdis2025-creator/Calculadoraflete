@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { Me } from './auth.ts';
 import { audit } from './context.ts';
 import type { Ctx } from './context.ts';
-import { reassign } from './crud.ts';
+import { reassign, releaseDriver } from './crud.ts';
 import { snake, toApi } from './db.ts';
 import type { Q, Row } from './db.ts';
 import { conflict, notFound } from './errors.ts';
@@ -68,6 +68,7 @@ export function accountRoutes(app: FastifyInstance, ctx: Ctx) {
       if (stops && (await q.query(`select 1 from trips where truck_id = $1 and status = 'PROGRAMADO' and scheduled_for > $2 limit 1`, [k, ctx.now()]))[0]) throw conflict('CON_SALIDA', 'Tiene una salida programada. Avisá a la oficina.');
       if (swaps && driverId && !(await q.query('select 1 from drivers where id = $1 and provider_id = $2 and active', [driverId, p]))[0]) throw notFound('el conductor');
       const done = await save(q, rq.me, 'trucks', k, b, read);
+      if (swaps && driverId) await releaseDriver(q, ctx, rq.me, driverId, k, rq.ip);
       if (swaps) await reassign(q, ctx, rq.me, k, p, driverId ?? null);
       return done();
     });

@@ -10,7 +10,7 @@ export { AppError };
 export interface TripRow {
   id: string; driver_id: string; truck_id: string; plate: string; started_ms: number; finished_ms: number | null;
   payload: string;
-  odometer_start_km: number; odometer_end_km: number | null; origin: string | null; destination: string | null; start_fix_ms: number | null;
+  /** 0 si el viaje va solo con GPS. */ odometer_start_km: number; odometer_end_km: number | null; origin: string | null; destination: string | null; start_fix_ms: number | null;
   active: 1 | null; last_seq: number; distance_m: number; adopted: number; sync: number; reject_code: string | null; reject_msg: string | null;
 }
 export interface PointRow { seq: number; t_ms: number; lat: number; lon: number; speed_mps: number | null; accuracy_m: number | null }
@@ -18,9 +18,10 @@ export interface PointRow { seq: number; t_ms: number; lat: number; lon: number;
 export interface RawFix { t: number; lat: number; lon: number; accuracyM: number | null; speedMps: number | null; headingDeg: number | null; altitudeM: number | null; mocked: boolean | null }
 export interface FixContext { source: LocationSource; batteryPct: number | null; online: boolean | null }
 export interface NewTrip {
-  driverId: string; truckId: string; plate: string; plannedTripId: string | null; odometerStartKm: number;
+  driverId: string; truckId: string; plate: string; plannedTripId: string | null; odometerStartKm: number | null;
   originPlaceId: string | null; destinationPlaceId: string | null; originText: string | null; destinationText: string | null;
   originLabel: string | null; destinationLabel: string | null; startFix: RawFix | null;
+  /** Salida sin señal: lo anterior a esta hora GPS es de antes del viaje. */ afterMs?: number | null;
 }
 export interface Rejected { table: 'trips' | 'points' | 'events' | 'finishes'; id: string; trip_id: string; plate: string; code: string; message: string }
 export interface Deps { now(): number; uuid(): string }
@@ -62,7 +63,7 @@ export class Store {
         startLat: n.startFix?.lat ?? null, startLon: n.startFix?.lon ?? null,
       };
       this.db.run(`INSERT INTO trips(id, driver_id, truck_id, plate, started_ms, odometer_start_km, origin, destination, start_fix_ms, active, payload)
-        VALUES (?,?,?,?,?,?,?,?,?,1,?)`, id, n.driverId, n.truckId, n.plate, startedMs, n.odometerStartKm, n.originLabel, n.destinationLabel, n.startFix?.t ?? null, JSON.stringify(s));
+        VALUES (?,?,?,?,?,?,?,?,?,1,?)`, id, n.driverId, n.truckId, n.plate, startedMs, n.odometerStartKm ?? 0, n.originLabel, n.destinationLabel, n.startFix?.t ?? n.afterMs ?? null, JSON.stringify(s));
       return this.trip(id)!;
     });
   }
@@ -83,7 +84,7 @@ export class Store {
     });
   }
 
-  finishTrip(tripId: string, odometerEndKm: number, notes: string | null): TripRow {
+  finishTrip(tripId: string, odometerEndKm: number | null, notes: string | null): TripRow {
     return tx(this.db, () => {
       const t = this.trip(tripId);
       if (!t || t.active !== 1) throw new AppError('SIN_VIAJE', 'El viaje ya está finalizado.');

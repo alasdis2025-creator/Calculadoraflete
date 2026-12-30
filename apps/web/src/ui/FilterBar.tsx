@@ -21,7 +21,7 @@ export type Filters = ReturnType<typeof useFilters>;
 
 export const FilterBar = ({ f, placeholder, children }: { f: Filters; placeholder: string; children: ReactNode }) => (
   <div role="search" className="panel relative z-20 flex shrink-0 flex-wrap items-center gap-1 p-1.5">
-    <label className="flex h-10 min-w-52 flex-1 items-center gap-2.5 rounded-xl px-3 text-ink-500 transition-colors focus-within:bg-tint"><Search size={17} aria-hidden /><input type="search" aria-label="Buscar" placeholder={placeholder} value={f.text} onChange={(e) => f.setText(e.target.value)} className="h-full min-w-0 flex-1 bg-transparent text-body text-ink-900 outline-none placeholder:text-ink-500" /></label>
+    <label className="flex h-10 min-w-52 flex-1 items-center gap-2.5 rounded-xl px-3 text-ink-500 transition-colors focus-within:bg-tint"><Search size={17} aria-hidden /><input type="search" aria-label="Buscar" placeholder={placeholder} value={f.text} onChange={(e) => f.setText(e.target.value)} className="h-full min-w-0 flex-1 bg-transparent text-body max-md:text-base text-ink-900 outline-none placeholder:text-ink-500" /></label>
     {children}
     {f.count > 0 && <IconButton label="Limpiar filtros" onClick={f.clear}><X size={17} aria-hidden /></IconButton>}
   </div>
@@ -37,9 +37,9 @@ const Choice = ({ on, onClick, children }: { on: boolean; onClick: () => void; c
 export function Pick({ label, all, icon, value, options, onChange }: { label: string; all: string; icon: LucideIcon; value: string; options: Option[]; onChange: (v: string) => void }) {
   const [find, setFind] = useState(''), current = options.find((o) => o.value === value), word = find.trim().toLowerCase();
   return (
-    <Popover label={label} align="right" className="w-64 p-1.5" button={({ props }) => <PillButton {...props} icon={icon} text={current?.label ?? label} on={!!value} />}>
+    <Popover sheet label={label} align="right" className="w-64 p-1.5" button={({ props }) => <PillButton {...props} icon={icon} text={current?.label ?? label} on={!!value} />}>
       {(close) => { const choose = (v: string) => { onChange(v); setFind(''); close(); }; return <>
-        {options.length > 8 && <input type="search" autoFocus aria-label={`Buscar en ${label}`} placeholder="Buscar" className="control mb-1.5" value={find} onChange={(e) => setFind(e.target.value)} />}
+        {options.length > 8 && <input type="search" autoFocus aria-label={`Buscar en ${label}`} placeholder="Buscar" className="control mb-1.5 max-md:!text-base" value={find} onChange={(e) => setFind(e.target.value)} />}
         <ul className="max-h-72 overflow-y-auto">{!word && <Choice on={!value} onClick={() => choose('')}>{all}</Choice>}{options.filter((o) => o.label.toLowerCase().includes(word)).map((o) => <Choice key={o.value} on={o.value === value} onClick={() => choose(o.value)}>{o.label}</Choice>)}</ul>
       </>; }}
     </Popover>
@@ -50,7 +50,7 @@ export function PickPeriod({ f, initial }: { f: Filters; initial: Period }) {
   const { from, to } = f.values, custom = f.kind === 'fechas', first = useRef<HTMLInputElement>(null);
   const text = custom ? [from && date(from), to && date(to)].filter(Boolean).join(' al ') : PERIODS.find((p) => p.value === f.kind)!.label;
   return (
-    <Popover label="Fechas" align="right" className="w-72 p-1.5" button={({ props }) => <PillButton {...props} icon={CalendarDays} text={text} on={f.kind !== initial} />}>
+    <Popover sheet label="Fechas" align="right" className="w-72 p-1.5" button={({ props }) => <PillButton {...props} icon={CalendarDays} text={text} on={f.kind !== initial} />}>
       {(close) => <>
         <ul>{PERIODS.map((p) => <Choice key={p.value} on={p.value === f.kind} onClick={() => { f.set({ from: '', to: '', periodo: p.value === initial ? '' : p.value }); close(); }}>{p.label}</Choice>)}</ul>
         <div className="mt-1.5 grid grid-cols-2 gap-2 border-t border-ink-100 px-1.5 pb-1.5 pt-3">

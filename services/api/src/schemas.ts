@@ -16,11 +16,11 @@ export const SPoint = z.object({
   batteryPct: num, online: z.boolean().nullable(), mocked: z.boolean().nullable(),
 });
 export const SStart = z.object({
-  id: uid, truckId: uid, driverId: uid, plannedTripId: uid.nullable(), startedAt: time, odometerStartKm: odo,
+  id: uid, truckId: uid, driverId: uid, plannedTripId: uid.nullable(), startedAt: time, odometerStartKm: odo.nullable(),
   originPlaceId: uid.nullable(), destinationPlaceId: uid.nullable(), originText: note(200), destinationText: note(200),
   startLat: lat.nullable(), startLon: lon.nullable(),
 });
-export const SFinish = z.object({ tripId: uid, finishedAt: time, odometerEndKm: odo, notes: note(2000), lastSeq: z.int().min(0).max(INT) });
+export const SFinish = z.object({ tripId: uid, finishedAt: time, odometerEndKm: odo.nullable(), notes: note(2000), lastSeq: z.int().min(0).max(INT) });
 export const SEvent = z.object({
   id: uid, tripId: uid, kind: z.enum(['INCIDENCIA', 'OBSERVACION', 'GPS_PERDIDO', 'GPS_RECUPERADO', 'RED_PERDIDA', 'RED_RECUPERADA', 'APP_REINICIADA', 'PERMISO_REVOCADO']),
   occurredAt: time, lat: lat.nullable(), lon: lon.nullable(), note: note(2000),

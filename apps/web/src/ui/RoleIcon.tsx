@@ -1,10 +1,11 @@
-import { Headset, ShieldCheck, UserRound, Wallet, type LucideIcon } from 'lucide-react';
+import { Building2, Headset, IdCard, ShieldCheck, UserRound, Wallet, type LucideIcon } from 'lucide-react';
 import { ChatAvatar } from '../chat/ChatAvatar.tsx';
 import type { UserRow } from '../lib/types.ts';
 import { cx } from './kit.tsx';
 
 type Role = UserRow['role'];
-const ICON: Partial<Record<Role, LucideIcon>> = { ADMIN: ShieldCheck, OPERADOR: Headset, FINANZAS: Wallet };
+const ICON: Record<Role, LucideIcon> = { ADMIN: ShieldCheck, OPERADOR: Headset, FINANZAS: Wallet, PROVEEDOR: Building2, CONDUCTOR: IdCard };
+export const RoleGlyph = ({ role }: { role: Role }) => { const Icon = ICON[role]; return <Icon size={16} />; };
 /** Una persona por lo que hace. Proveedores y conductores llevan el camión. */
 export function RoleIcon({ role, live }: { role: Role | null | undefined; live?: boolean }) {
   if (role === 'PROVEEDOR' || role === 'CONDUCTOR') return <ChatAvatar small {...(live ? { live } : {})} />;

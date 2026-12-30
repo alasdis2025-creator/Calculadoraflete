@@ -8,9 +8,9 @@ import type { Db } from './db.ts';
 
 export type Level = 'OK' | 'AVISO' | 'FALLA';
 export interface Entry { at: string; level: Level; text: string; /** Qué hizo al respecto. */ did?: string | undefined }
-export interface Check { id: 'base' | 'internet' | 'km' | 'disco' | 'memoria'; label: string; level: Level; value: string }
+export interface Check { id: 'base' | 'internet' | 'km' | 'espacio' | 'disco' | 'memoria'; label: string; level: Level; value: string }
 /** Lo que se mide. `null` = no se pudo medir. */
-export interface Sample { dbMs: number | null; online: boolean; diskFree: number | null; rss: number; memFree: number; memTotal: number; /** Minutos desde el último cálculo de km sin error. */ workAge: number }
+export interface Sample { dbMs: number | null; /** Lo que ocupa la base y lo que admite el plan. Sin límite conocido no se controla. */ dbSize?: { used: number; max: number } | null; online: boolean; diskFree: number | null; rss: number; memFree: number; memTotal: number; /** Minutos desde el último cálculo de km sin error. */ workAge: number }
 export interface Probe { sample(): Promise<Sample> }
 
 const GB = 1024 ** 3, MB = 1024 ** 2, gb = (n: number) => `${(n / GB).toLocaleString('es-PY', { maximumFractionDigits: n < 10 * GB ? 1 : 0 })} GB`;
@@ -21,12 +21,13 @@ export function judge(s: Sample): Check[] {
     { id: 'base', label: 'Base de datos', level: s.dbMs === null ? 'FALLA' : s.dbMs > 1500 ? 'AVISO' : 'OK', value: s.dbMs === null ? 'Sin conexión' : `${Math.round(s.dbMs)} ms` },
     { id: 'internet', label: 'Internet', level: s.online ? 'OK' : 'FALLA', value: s.online ? 'Conectado' : 'Sin conexión' },
     { id: 'km', label: 'Cálculo de km', level: s.workAge > 5 ? 'FALLA' : 'OK', value: s.workAge > 5 ? `Frenado hace ${Math.round(s.workAge)} min` : 'Al día' },
+    ...(s.dbSize ? [{ id: 'espacio' as const, label: 'Espacio de la base', level: (s.dbSize.used > s.dbSize.max * 0.9 ? 'FALLA' : s.dbSize.used > s.dbSize.max * 0.7 ? 'AVISO' : 'OK') as Level, value: `${Math.round(s.dbSize.used / MB)} de ${Math.round(s.dbSize.max / MB)} MB` }] : []),
     { id: 'disco', label: 'Disco', level: s.diskFree === null ? 'OK' : s.diskFree < GB ? 'FALLA' : s.diskFree < 5 * GB ? 'AVISO' : 'OK', value: s.diskFree === null ? 'Sin dato' : `${gb(s.diskFree)} libres` },
     { id: 'memoria', label: 'Memoria', level: s.rss > RSS_MAX ? 'FALLA' : s.memFree < s.memTotal * 0.05 ? 'AVISO' : 'OK', value: `${gb(s.memFree)} libres` },
   ];
 }
-const PROBLEM: Record<Check['id'], string> = { base: 'No hay conexión con la base de datos', internet: 'Se cortó internet', km: 'El cálculo de km se frenó', disco: 'Queda poco espacio en el disco', memoria: 'Queda poca memoria' };
-const SOLVED: Record<Check['id'], string> = { base: 'Volvió la base de datos', internet: 'Volvió internet', km: 'El cálculo de km volvió a andar', disco: 'El disco tiene espacio de nuevo', memoria: 'La memoria volvió a la normalidad' };
+const PROBLEM: Record<Check['id'], string> = { base: 'No hay conexión con la base de datos', internet: 'Se cortó internet', km: 'El cálculo de km se frenó', espacio: 'La base de datos se está llenando', disco: 'Queda poco espacio en el disco', memoria: 'Queda poca memoria' };
+const SOLVED: Record<Check['id'], string> = { base: 'Volvió la base de datos', internet: 'Volvió internet', km: 'El cálculo de km volvió a andar', espacio: 'La base de datos tiene lugar de nuevo', disco: 'El disco tiene espacio de nuevo', memoria: 'La memoria volvió a la normalidad' };
 const WAITING: Partial<Record<Check['id'], string>> = { base: 'Sigue intentando. Los teléfonos guardan sus puntos', internet: 'Sigue intentando. Los teléfonos guardan sus puntos' };
 
 export interface AgentOptions {
@@ -67,8 +68,8 @@ export function createAgent(o: AgentOptions) {
       const did = await act(c); await note(c.level, PROBLEM[c.id], did); o.tell(PROBLEM[c.id], did ?? c.value);
     }
     for (const [id, b] of [...bad]) {
-      const c = checks.find((x) => x.id === id)!;
-      if (c.level !== 'OK') continue;
+      const c = checks.find((x) => x.id === id);
+      if (!c || c.level !== 'OK') continue; // sin medirlo no se da por resuelto
       bad.delete(id);
       if (b.told) { const text = `${SOLVED[id]}`, did = `Duró ${lasted(b.since)}`; await note('OK', text, did); o.tell(text, did); }
     }
@@ -86,12 +87,13 @@ export function createAgent(o: AgentOptions) {
 export type Agent = ReturnType<typeof createAgent>;
 
 const reach = (host: string, port: number) => new Promise<boolean>((done) => { const s = connect({ host, port, timeout: 4_000 }), end = (ok: boolean) => { s.destroy(); done(ok); }; s.once('connect', () => end(true)); s.once('error', () => end(false)); s.once('timeout', () => end(false)); });
-export function systemProbe(db: Db, workAt: () => number): Probe {
+export function systemProbe(db: Db, workAt: () => number, /** Bytes que admite el plan de la base. */ dbMax: number | null = null): Probe {
   return { async sample() {
-    const t0 = performance.now(), [dbMs, a, disk] = await Promise.all([
+    const t0 = performance.now(), [dbMs, a, disk, used] = await Promise.all([
       Promise.race([db.query('select 1').then(() => performance.now() - t0), new Promise<null>((r) => setTimeout(() => r(null), 8_000).unref())]).catch(() => null),
-      reach('1.1.1.1', 443), statfs('.').then((d) => d.bavail * d.bsize, () => null)]);
-    return { dbMs, online: a || (await reach('8.8.8.8', 443)), diskFree: disk, rss: process.memoryUsage().rss, memFree: freemem(), memTotal: totalmem(), workAge: (Date.now() - workAt()) / MIN };
+      reach('1.1.1.1', 443), statfs('.').then((d) => d.bavail * d.bsize, () => null),
+      dbMax ? db.query('select pg_database_size(current_database())::float8 as n').then((r) => r[0]!.n as number, () => null) : null]);
+    return { dbMs, dbSize: used && dbMax ? { used, max: dbMax } : null, online: a || (await reach('8.8.8.8', 443)), diskFree: disk, rss: process.memoryUsage().rss, memFree: freemem(), memTotal: totalmem(), workAge: (Date.now() - workAt()) / MIN };
   } };
 }
 /** Borra solo los registros diarios del propio servidor, menos los dos últimos. */

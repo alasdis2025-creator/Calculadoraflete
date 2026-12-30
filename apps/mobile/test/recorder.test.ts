@@ -73,6 +73,20 @@ test('posición vieja guardada por el sistema: no entra al viaje nuevo', () => {
   assert.deepEqual(store.points(t.id).map((p) => p.t_ms), [fix(0).t, fix(1).t]);
 });
 
+test('salida sin señal: la posición que el teléfono ya tenía no entra, la nueva sí', () => {
+  const { store, rec, at } = setup(), old = { ...fix(0), t: T0 - 3600_000, lat: -27 }, t = store.startTrip(newTrip({ startFix: null, afterMs: old.t + 1 }));
+  at(1);
+  rec.record([old, fix(0), fix(1)], CTX);
+  assert.deepEqual(store.points(t.id).map((p) => p.t_ms), [fix(0).t, fix(1).t]);
+});
+
+test('GPS apagado no se informa como permiso negado', () => {
+  const s = setup(), t = s.store.startTrip(newTrip());
+  s.go(0, 2);
+  s.rec.check({ ...OK, servicesOn: false, permission: 'NEGADO' });
+  assert.deepEqual(s.kinds(t.id), ['GPS_PERDIDO']);
+});
+
 test('reloj del teléfono dos horas adelantado: no se descarta ningún punto', () => {
   const { store, rec, clock } = setup();
   clock.ms = T0 + 7200_000;

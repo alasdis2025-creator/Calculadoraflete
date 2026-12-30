@@ -27,6 +27,24 @@ Si la ventana se abre con otra cuenta, agregar `-Cuenta DOMINIO\usuario`: la que
 
 Revisa la base antes de instalar; si algo falta, avisa y no instala nada. Para sacarlo, `servidor\quitar.ps1`: no borra datos.
 
+## Sin administrador
+
+Arranca al **iniciar sesión** en Windows, no antes. Reemplaza el paso 4:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File servidor\inicio.ps1
+```
+
+La pantalla se puede bloquear (Windows + L); cerrar sesión lo detiene. Para sacarlo, el mismo comando con `-Quitar`.
+
+## Panel del Escritorio
+
+```powershell
+powershell -ExecutionPolicy Bypass -File servidor\panel.ps1 -Instalar
+```
+
+Deja el ícono **ALAS Fleet** en el Escritorio y lo abre al iniciar sesión. Muestra servidor, base, internet y acceso desde afuera; si el servidor está apagado, lo prende. Al cerrarlo queda al lado del reloj: ahí, con el botón derecho, se apaga el servidor. Se saca con `-Quitar`.
+
 ## Qué hace solo
 
 | Pasa esto | Hace esto |
@@ -39,6 +57,8 @@ Revisa la base antes de instalar; si algo falta, avisa y no instala nada. Para s
 | Windows pide reiniciarse | Avisa a los administradores |
 
 Son reglas fijas, sin servicios de IA. Todo queda en **Ajustes → Servidor**, donde también se programa un reinicio con aviso. Un reinicio desde ahí no reinicia Windows.
+
+**Sin conexión**, el panel abre igual en los equipos donde ya se usó. Proveedores, conductores, camiones, lugares, rutas, asignaciones, alertas, viajes programados y mensajes quedan en el equipo y salen solos al volver, una sola vez. Pagos, tarifas, usuarios y parámetros piden conexión.
 
 Los registros quedan en `services/api/.data/servidor`, 14 días.
 

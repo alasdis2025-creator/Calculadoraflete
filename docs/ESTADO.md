@@ -23,6 +23,9 @@ Al 29/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado
 | Modo noche automático | Hecho | Salida y puesta del sol en Asunción, con tests |
 | App del conductor (`apps/mobile`) | Código completo | Typecheck y tests en PC. APK de prueba compilado y revisado (firma, permisos, base cifrada). **Sin probar en teléfono** |
 | Publicar y actualizar la app Android | Hecho en el panel y el servidor | Tests con APK armados a mano y navegador: subir, descargar, enviar, retirar. **Sin un APK real todavía**: el aviso "Actualizar" de la app no se probó en un teléfono |
+| Freno de GPS al iniciar viaje | Hecho | Web: navegador en tamaño teléfono con GPS simulado (apagado, sin señal, al prenderlo sigue solo). App: tests de la decisión. **Sin probar en teléfono** |
+| Tablero de proveedores y precio por km de cada camión | Hecho | Tests de permisos, fechas y todo o nada; navegador en computadora y teléfono |
+| App en iPhone | Configurada | El código se empaqueta en esta PC. **Sin compilar**: hace falta cuenta de Apple y una Mac o la nube |
 | Ajuste a rutas (`packages/routing`) | Hecho | Tests con respuestas simuladas. **Sin motor real instalado** |
 | Rastreadores con SIM (Traccar) | Entrada de datos hecha | **Sin equipo ni servidor Traccar real** |
 
@@ -31,14 +34,16 @@ Errores posibles del GPS en simulación: ±0,2 % en ruta y hasta −3 % en ciuda
 ## Qué falta antes de pagar con estos kilómetros
 
 1. **Compilar el APK definitivo (con la clave de ALAS y la dirección https) y hacer el protocolo de 16 pruebas** de [apps/mobile/README.md](../apps/mobile/README.md) en teléfonos y camiones reales. Hasta entonces el seguimiento no se puede llamar continuo.
-2. **PostgreSQL real.** La demo usa una base embebida.
-3. **Servidor con HTTPS**, copias de seguridad diarias y una restauración probada.
-4. **Valhalla con el mapa de Paraguay**, si quieren comparar contra la ruta teórica. Sin eso el sistema mide igual, por GPS y odómetro.
+2. **Borrar la demostración** y apagar `DEMO_TOOLS` antes de cargar datos reales.
+3. **Copias de seguridad diarias** y una restauración probada.
+4. **Valhalla con el mapa de Paraguay**, si quieren comparar contra la ruta teórica. Sin eso el sistema mide igual, solo por GPS ("Usar odómetro" apagado en Ajustes).
 5. **Validación del aviso de privacidad** que ve el conductor. El texto actual es un borrador.
 
 ## Límites conocidos
 
 - **Reinicio del teléfono:** la app no retoma sola. Avisa al conductor y sigue cuando la abre. El tramo queda como hueco y el viaje va a revisión.
+- **Seguir el viaje desde el navegador:** graba solo con la pantalla prendida y la página a la vista. Cambiar de sección no lo corta; cerrar la pestaña o bloquear el teléfono sí. Para viajes largos, la app.
+- **Un viaje con dos teléfonos a la vez:** se guardan los dos recorridos, se mide uno solo y queda en revisión.
 - **Teléfono perdido o roto en viaje:** la oficina lo cierra con "Cerrar viaje" (hora, odómetro si lo tiene y motivo). Queda para revisar. Si después el teléfono vuelve a comunicarse, su cierre reemplaza al de la oficina, salvo que ya se hayan ajustado los km o aprobado el viaje. Lo que no se había enviado se pierde solo si el equipo no vuelve.
 - **Conductor dado de baja con datos sin enviar:** no puede sincronizar hasta que se lo reactive.
 - **Actualizar la app Android:** el teléfono avisa y la persona confirma la instalación. Fuera de Google Play o de un administrador de equipos, Android no deja instalar sola.
@@ -65,7 +70,7 @@ Lo que está puesto hoy es una propuesta. Los valores se cambian en Ajustes, sal
 | Tema | Hoy | Por qué importa |
 |---|---|---|
 | Camiones a precio fijo | Se paga por viaje, sin importar los km. Confirmado por ALAS el 28/12/2026 | Antes de cargar tarifas, revisar los precios raros de la planilla: varios fijos con valor 1 y uno por km de 5.500.000 |
-| Kilómetros que se pagan | Los del odómetro, si el GPS los confirma. Si no, decide una persona | Define cuánto se paga |
+| Kilómetros que se pagan | Los del GPS, si la señal cubrió al menos el 90 % del viaje. Si no, decide una persona. Con "Usar odómetro" prendido, los del odómetro confirmados por el GPS | Define cuánto se paga |
 | Tolerancia entre GPS y odómetro | 5 % o 10 km | Más baja, más viajes a revisión |
 | Redondeo | Por viaje, en la unidad mínima de la moneda | Puede variar unos guaraníes frente a redondear el total |
 | Aprobación | Aprueba una persona distinta de la que creó la liquidación | Hacen falta dos usuarios. Está en el código |
