@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Building2, ChevronDown, ChevronUp, House, Minus, Plus, RotateCcw, RotateCw, Route as RouteIcon, Satellite, SatelliteDish, Truck as TruckIcon, Wallet, Wifi, WifiOff, X } from 'lucide-react';
-import { byProvider, matches, sizeOf, type Filter } from '../lib/fleet.ts';
+import { byName, byProvider, fullName, matches, nameOf, sizeOf, under, type Filter } from '../lib/fleet.ts';
 import { providerRows } from '../lib/providers.ts';
 import { usePois, zoomFor } from '../lib/geo.ts';
 import { useMapPref } from '../lib/mapview.ts';
@@ -98,8 +98,8 @@ function TruckList({ trucks: list, selected, onSelect, now, oneProvider }: { one
               <li key={it.key} className="absolute inset-x-0 top-0 px-2" style={{ height: it.size, transform: `translateY(${it.start}px)` }}>
                 <button type="button" aria-pressed={on} onClick={() => onSelect(t.truckId)} className={cx('flex h-[56px] w-full items-center gap-3 rounded-xl px-2.5 text-left -outline-offset-2 transition-colors', on ? 'bg-brand-50' : 'hover:bg-tint')}>
                   <Mark t={t} />
-                  <span className="min-w-0 flex-1"><span className="flex items-baseline justify-between gap-2"><b className="truncate text-body font-semibold text-ink-900">{t.plate}</b><span className="shrink-0 text-caption tabular-nums text-ink-500">{!t.tripId ? 'Sin viaje' : truckStatus(t) === 'DETENIDO' ? <b className="font-semibold text-amber-700">{statusText(t, now)}</b> : t.lastContact ? ago(t.lastContact, now) : <NoData />}</span></span>
-                    <span className="flex items-center justify-between gap-2"><span className="truncate text-meta text-ink-500">{t.tripId ? `${t.driverName ?? 'Sin conductor'}${oneProvider ? '' : ` · ${t.providerName}`}` : t.gpsTime ? `Posición: ${dateTime(t.gpsTime)}` : 'Sin posición'}</span>{t.tripId && <Signals t={t} />}</span></span>
+                  <span className="min-w-0 flex-1"><span className="flex items-baseline justify-between gap-2"><b className="truncate text-body font-semibold text-ink-900" title={nameOf(t)}>{nameOf(t)}</b><span className="shrink-0 text-caption tabular-nums text-ink-500">{!t.tripId ? 'Sin viaje' : truckStatus(t) === 'DETENIDO' ? <b className="font-semibold text-amber-700">{statusText(t, now)}</b> : t.lastContact ? ago(t.lastContact, now) : <NoData />}</span></span>
+                    <span className="flex items-center justify-between gap-2"><span className="truncate text-meta text-ink-500">{t.tripId ? under(t, t.driverName ?? 'Sin conductor', !oneProvider && t.providerName) : under(t, t.gpsTime ? `Posición: ${dateTime(t.gpsTime)}` : 'Sin posición')}</span>{t.tripId && <Signals t={t} />}</span></span>
                 </button>
               </li>); })}
           </ul>
@@ -136,7 +136,7 @@ export function Control() {
   const greeted = useRef(false);
   useEffect(() => { if (greeted.current || !wide || !admin) return; greeted.current = true; setPanel('proveedores'); }, [wide, admin]);
   const scoped = useMemo(() => (provider ? trucks.filter((t) => t.providerId === provider.id) : trucks), [trucks, provider]);
-  const listed = useMemo(() => scoped.filter((t) => matches(t, filter)).sort((a, b) => Number(!!b.tripId) - Number(!!a.tripId) || a.plate.localeCompare(b.plate)), [scoped, filter]);
+  const listed = useMemo(() => scoped.filter((t) => matches(t, filter)).sort((a, b) => Number(!!b.tripId) - Number(!!a.tripId) || byName(a, b)), [scoped, filter]);
   // El elegido queda siempre a la vista, aunque el filtro lo deje afuera.
   const shown = useMemo(() => (listed.length === trucks.length ? trucks : trucks.filter((t) => t.truckId === selected || listed.includes(t))), [trucks, listed, selected]);
   const shownIds = shown.map((t) => t.truckId).join();
@@ -213,7 +213,7 @@ export function Control() {
       <MapView bare ref={attach} className="absolute inset-0" trucks={shown} selectedTruckId={selected} onSelectTruck={select} places={active} trails={lines} pois={pois} onPickPoi={setFound} pin={pin} guide={guide} onPickLocation={picking ? (lat, lon) => { const { done } = picking; setPicking(null); done({ lat, lon }); } : undefined} follow={follow} onFollowEnd={() => setFollow(false)} padding={padding} onView={onView} track={tripId ? track.data ?? null : null} stops={tripId ? trip.data?.stops ?? NONE : NONE} />
 
       {phone ? <>
-        <Sheet label={truck ? `Camión ${truck.plate}` : 'Flota'} open={unfolded && !away} away={away} onOpen={setUnfolded} peek={<Peek trucks={live.trucks} truck={truck} open={unfolded} onToggle={() => setUnfolded((x) => !x)} onBack={() => { setSelected(null); setFollow(false); }} />}>
+        <Sheet label={truck ? `Camión ${fullName(truck)}` : 'Flota'} open={unfolded && !away} away={away} onOpen={setUnfolded} peek={<Peek trucks={live.trucks} truck={truck} open={unfolded} onToggle={() => setUnfolded((x) => !x)} onBack={() => { setSelected(null); setFollow(false); }} />}>
           <div ref={card} className="flex min-h-0 flex-1 flex-col">{truck ? <TruckCard bare t={truck} trip={trip.data} now={now} open fold={null} onBack={() => setSelected(null)} /> : <>
             {tabs.length > 1 && <div className="mb-2 shrink-0 tira"><Segmented label="Qué ver" value={tab} options={tabs} onChange={(v) => { setTab(v); setProvider(null); }} /></div>}
             <div className={cx('flex min-h-0 flex-col [&>header]:hidden', tab === 'resumen' ? 'overflow-y-auto pb-2' : '-mx-2')} style={tab === 'camiones' ? { height: Math.max(3, listed.length) * 60 } : undefined}>
@@ -223,7 +223,7 @@ export function Control() {
             </div></>}</div>
         </Sheet>
         <MapButtons hidden={unfolded || away} follow={truck?.tripId ? follow : null} onFollow={() => setFollow(!follow)} onHome={home} />
-      </> : <section data-in="right" data-tarjeta aria-label={truck ? `Camión ${truck.plate}` : 'Resumen de camiones'} className={cx('panel absolute z-10 overflow-y-auto overflow-x-hidden p-5 ancho:right-4 ancho:top-1/2 ancho:max-h-[calc(100%-184px)] ancho:w-[340px] ancho:-translate-y-1/2 angosto:inset-x-4 angosto:bottom-[194px] angosto:max-h-[calc(100%-412px)]', panel && !found && 'angosto:hidden')}>
+      </> : <section data-in="right" data-tarjeta aria-label={truck ? `Camión ${fullName(truck)}` : 'Resumen de camiones'} className={cx('panel absolute z-10 overflow-y-auto overflow-x-hidden p-5 ancho:right-4 ancho:top-1/2 ancho:max-h-[calc(100%-184px)] ancho:w-[340px] ancho:-translate-y-1/2 angosto:inset-x-4 angosto:bottom-[194px] angosto:max-h-[calc(100%-412px)]', panel && !found && 'angosto:hidden')}>
         <div ref={card}>{truck ? <TruckCard t={truck} trip={trip.data} now={now} open={fold.open} fold={<Fold {...fold} />} onBack={() => setSelected(null)} />
           : <Summary trucks={live.trucks} error={live.error} retry={live.refetch} onFilter={(f, p) => { setFilter(f); setProvider(p ?? null); setFound(null); setPanel('camiones'); }} {...fold} />}</div>
       </section>}

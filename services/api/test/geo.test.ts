@@ -62,3 +62,10 @@ test('nombra lo más cerca de un punto marcado, y lejos de todo no inventa', () 
   assert.equal(g.nearest(-25.391, -57.531)?.name, 'Petropar Ñemby');
   assert.equal(g.nearest(-22, -60), null);
 });
+
+test('la ciudad donde está un camión: adentro, cerca o ninguna', () => {
+  const t = new GeoIndex([['Distrito de Uno', 'CIUDAD', '', -25.3, -57.5, 0], ['Dos', 'CIUDAD', '', -25.5, -57.4, 0], ['Barrio', 'BARRIO', 'Uno', -25.32, -57.5, 0]]);
+  assert.equal(t.cityAt(-25.31, -57.5), 'Uno');
+  assert.equal(t.cityAt(-25.37, -57.48), 'Cerca de Uno');
+  assert.equal(t.cityAt(-22, -60), null, 'lejos de todo no se inventa');
+});

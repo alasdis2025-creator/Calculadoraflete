@@ -3,7 +3,7 @@ import { STEM_PX } from './tag-layout.ts';
 import type { TagPlacement } from './tag-layout.ts';
 import { truckChips } from './truck-status.ts';
 import type { LiveTruck } from './types.ts';
-import { sizeOf } from '../lib/fleet.ts';
+import { fullName, plateOf, sizeOf } from '../lib/fleet.ts';
 import { time } from '../lib/format.ts';
 import type { TruckSize } from '../lib/types.ts';
 import { truckGlyph } from '../ui/truck-glyph-paths.ts';
@@ -24,10 +24,10 @@ export function destinationText(t: Pick<LiveTruck, 'tripId' | 'destinationName'>
 /** Lo que anuncia un lector de pantalla: la ficha entera en una frase. */
 export function tagLabel(t: LiveTruck): string {
   const km = t.tripId === null ? '' : `, ${formatKm(t.distanceM)} km recorridos`;
-  return `Camión ${t.plate}, ${truckChips(t).map((c) => c.label.toLowerCase()).join(' y ')}${km}. ${destinationText(t)}.`;
+  return `Camión ${fullName(t)}, ${truckChips(t).map((c) => c.label.toLowerCase()).join(' y ')}${km}. ${t.city ? `${t.city}. ` : ''}${destinationText(t)}.`;
 }
 
-interface Tag { root: HTMLElement; button: HTMLButtonElement; icon: HTMLElement; plate: HTMLElement; provider: HTMLElement; chips: HTMLElement; km: HTMLElement; since: HTMLElement; signature: string; }
+interface Tag { root: HTMLElement; button: HTMLButtonElement; icon: HTMLElement; city: HTMLElement; name: HTMLElement; plate: HTMLElement; provider: HTMLElement; chips: HTMLElement; km: HTMLElement; since: HTMLElement; signature: string; }
 
 function el(tag: string, className: string, ...children: Node[]): HTMLElement {
   const node = document.createElement(tag);
@@ -100,7 +100,7 @@ export class TruckTags {
       if (!truck) continue;
       const tag = this.#tags.get(p.id) ?? this.#create(p.id);
       const chips = truck.tripId === null ? [{ status: 'SIN_CONEXION' as const, label: 'Sin viaje' }] : truckChips(truck);
-      const signature = JSON.stringify([p, truck.plate, truck.distanceM, truck.tripId, truck.destinationName, truck.providerName, truck.startedAt, sizeOf(truck), chips, p.id === selectedId]);
+      const signature = JSON.stringify([p, truck.plate, truck.truckName, truck.city, truck.distanceM, truck.tripId, truck.destinationName, truck.providerName, truck.startedAt, sizeOf(truck), chips, p.id === selectedId]);
       if (tag.signature === signature) continue;
       tag.signature = signature;
       tag.root.className = `alas-tag${p.below ? ' alas-tag-below' : ''}${p.id === selectedId ? ' alas-tag-selected' : ''}`;
@@ -109,6 +109,8 @@ export class TruckTags {
       tag.button.setAttribute('aria-label', tagLabel(truck));
       tag.button.setAttribute('aria-pressed', String(p.id === selectedId));
       tag.plate.textContent = truck.plate;
+      tag.city.textContent = truck.city ?? '';
+      tag.name.textContent = plateOf(truck) && truck.truckName !== truck.providerName ? truck.truckName! : '';
       tag.provider.textContent = truck.providerName;
       tag.km.textContent = truck.tripId === null ? '' : `${formatKm(truck.distanceM)} km`;
       tag.since.textContent = truck.tripId === null ? '' : `Salió ${time(truck.startedAt)}`;
@@ -148,6 +150,8 @@ export class TruckTags {
   }
 
   #create(id: string): Tag {
+    const city = el('span', 'alas-tag-city');
+    const name = el('span', 'alas-tag-name');
     const plate = el('span', 'alas-tag-plate');
     const chips = el('span', 'alas-tag-chips');
     const provider = el('span', 'alas-tag-provider');
@@ -155,7 +159,7 @@ export class TruckTags {
     const km = el('span', 'alas-tag-km');
     const since = el('span', 'alas-tag-since');
     const button = el('button', 'alas-tag-card',
-      el('span', 'alas-tag-head', icon, el('span', 'alas-tag-who', provider, el('span', 'alas-tag-row', plate, km))), el('span', 'alas-tag-foot', chips, since),
+      el('span', 'alas-tag-head', icon, el('span', 'alas-tag-who', provider, name, el('span', 'alas-tag-row', plate, km))), city, el('span', 'alas-tag-foot', chips, since),
     ) as HTMLButtonElement;
     button.type = 'button';
     const root = el('div', 'alas-tag', el('span', 'alas-tag-stem'), el('span', 'alas-tag-dot'), button);
@@ -174,7 +178,7 @@ export class TruckTags {
 
     this.#layer.append(root);
     if (!still()) gsap.from(button, { opacity: 0, scale: 0.86, y: 14, transformOrigin: '50% 100%', duration: 0.42, ease: 'back.out(1.6)', clearProps: 'opacity,transform' });
-    const tag: Tag = { root, button, icon, plate, provider, chips, km, since, signature: '' };
+    const tag: Tag = { root, button, icon, city, name, plate, provider, chips, km, since, signature: '' };
     this.#tags.set(id, tag);
     return tag;
   }

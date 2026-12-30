@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Search, X, type LucideIcon } from 'lucide-react';
 import { buildBody, fieldsFor, parsePoint, pointText, toValues, validate, type FieldDef } from '../../lib/form.ts';
 import { sizeFor } from '../../lib/fleet.ts';
+import { finds } from '../../lib/search.ts';
 import type { TruckSize } from '../../lib/types.ts';
 import { refresh, useCatalog, type CatalogName } from '../../lib/queries.ts';
 import { useKeep } from '../../lib/pending.ts';
@@ -25,8 +26,8 @@ interface Props<T> {
 /** Pantalla de un maestro: buscar, listar, agregar y editar. */
 export function CatalogScreen<T extends { id: string }>({ name, icon: Icon, title, one, feminine, columns, fields, search, nameOf, actions, actionsWidth = 0, dim, empty, find }: Props<T>) {
   const me = useMe(), q = useCatalog(name), rows = q.data as unknown as T[] | undefined, canEdit = me.can('catalog.edit');
-  const [text, setText] = useState(''), needle = useDeferredValue((find ?? text).trim().toLowerCase()), [editing, setEditing] = useState<T | 'new' | null>(null);
-  const shown = useMemo(() => (needle ? rows?.filter((r) => search(r).some((s) => s?.toLowerCase().includes(needle))) : rows), [rows, needle, search]);
+  const [text, setText] = useState(''), needle = useDeferredValue((find ?? text).trim()), [editing, setEditing] = useState<T | 'new' | null>(null);
+  const shown = useMemo(() => (needle ? rows?.filter((r) => finds(needle, ...search(r))) : rows), [rows, needle, search]);
   const add = <Button kind="primary" icon={<Plus size={16} aria-hidden />} onClick={() => setEditing('new')}>{feminine ? 'Nueva' : 'Nuevo'} {one}</Button>;
   const all: Column<T>[] = canEdit ? [...columns, { key: 'edit', head: '', w: `${44 + actionsWidth}px`, right: true, cell: (r) => <span className="flex items-center justify-end gap-1">{actions?.(r)}<IconButton label={`Editar ${nameOf(r)}`} onClick={() => setEditing(r)} className="group-hover/row:text-brand-700"><Pencil size={15} aria-hidden className="transition-transform duration-200 group-hover/row:-rotate-12 group-hover/row:scale-110" /></IconButton></span> }] : columns;
   return (

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, Text } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, Text, View } from 'react-native';
 import { GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
 import { guideColor } from '@alas/core/guide';
 import type { RoutePath } from '@alas/core/guide';
@@ -110,10 +110,10 @@ export function GuidePill({ guide, still, onPress }: { guide: GuideView; still: 
   useEffect(() => { if (still) v.setValue(1); else Animated.timing(v, { toValue: 1, duration: 420, easing: Easing.out(Easing.back(1.4)), useNativeDriver: true }).start(); }, [v, still]);
   return (
     <Animated.View style={{ alignSelf: 'center', opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [22, 0] }) }, { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) }] }}>
-      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Faltan ${fmtKm(guide.leftM)}, unos ${fmtDuration(guide.leftS * 1000)}. Ver el trayecto entero`}
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 56, paddingHorizontal: 24, borderRadius: 28, backgroundColor: c.card, elevation: 6, shadowColor: '#0B3A55', shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
-        <Text style={{ color: c.link, fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{fmtKm(Math.max(0, m))}</Text>
-        <Text style={{ color: c.text, fontSize: 18, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{fmtDuration(Math.max(60_000, Math.round(s / 60) * 60_000))}</Text>
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Falta recorrer ${fmtKm(guide.leftM)}, tiempo estimado ${fmtDuration(guide.leftS * 1000)}. Ver el trayecto entero`}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 18, minHeight: 64, paddingHorizontal: 24, paddingVertical: 8, borderRadius: 32, backgroundColor: c.card, elevation: 6, shadowColor: '#0B3A55', shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+        {([['Falta recorrer', fmtKm(Math.max(0, m)), c.link], ['Tiempo estimado', fmtDuration(Math.max(60_000, Math.round(s / 60) * 60_000)), c.text]] as const).map(([label, value, color]) => (
+          <View key={label} style={{ flexShrink: 1 }}><Text numberOfLines={1} style={{ color: c.soft, fontSize: 14 }}>{label}</Text><Text numberOfLines={1} adjustsFontSizeToFit style={{ color, fontSize: 21, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{value}</Text></View>))}
       </Pressable>
     </Animated.View>
   );

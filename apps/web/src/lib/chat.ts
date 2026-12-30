@@ -1,6 +1,7 @@
 // Conversaciones con la oficina. Lo que se escribe sin señal queda guardado y sale al volver.
 import { useEffect, useSyncExternalStore } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query';
+import { nameOf } from './fleet.ts';
 import { api, useMe } from './session.tsx';
 import { createOutbox, runOutbox } from './outbox.ts';
 import type { Fix } from './tracker.ts';
@@ -50,13 +51,13 @@ export function weave<M extends { sentAt: string }>(messages: readonly M[], auto
 }
 const SOLVED: Record<ReportKind, string> = { ACCIDENTE: 'Accidente resuelto', AVERIA: 'Avería resuelta', DEMORA: 'Demora resuelta', OTRO: 'Aviso resuelto' };
 export function tellAuto(a: AutoMessage): { text: string; detail: string } {
-  const it = (text: string, detail = '') => ({ text: [a.plate, text].filter(Boolean).join(' '), detail });
+  const it = (text: string, detail = '') => ({ text: [nameOf(a), text].filter(Boolean).join(' '), detail });
   switch (a.kind) {
     case 'INICIO': return it('inició viaje', a.destination ? `Hacia ${a.destination}` : '');
     case 'PARADA': return it('hizo una parada larga');
     case 'LLEGADA': return it('llegó a destino', a.destination ?? '');
     case 'FIN': return it('finalizó viaje', a.distanceM === null ? '' : km(a.distanceM));
-    case 'RESUELTO': return { text: SOLVED[a.sub ?? 'OTRO'], detail: a.plate ?? '' };
+    case 'RESUELTO': return { text: SOLVED[a.sub ?? 'OTRO'], detail: nameOf(a) };
     case 'RECIBIDO': return { text: a.sub === 'ACCIDENTE' ? 'Recibimos tu aviso. Si hay heridos, llamá al 911.' : 'Recibimos tu aviso. Ya le llegó a la oficina.', detail: '' };
   }
 }

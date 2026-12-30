@@ -55,10 +55,12 @@ export async function buildApp(o: AppOptions) {
   const roads = roadService(o.roadsFile), geo = geoLoader(o.geoFile ?? GEO_FILE), detail = detailTiles(o.detailDir ?? DETAIL_DIR, o.detailSource, undefined, (e) => app.log.error(e, 'detalle del mapa'));
   /** Paneles mirando el mapa. Los avisos de un cuarto de segundo se juntan: una consulta para todos. Con proveedor, el panel recibe solo sus camiones. */
   const panels = new Map<ServerResponse, string | undefined>(), moved = new Set<string>(); let timer: NodeJS.Timeout | null = null;
+  /** Los camiones con la ciudad de su última posición. */
+  const live = async (ids?: string[], providerId?: string) => { const index = await geo(); return (await T.liveTrucks(ctx, ids, providerId)).map((t: any) => ({ ...t, city: t.lat === null || t.lon === null ? null : index?.cityAt(t.lat, t.lon) ?? null })); };
   const publish = async () => {
     const ids = [...moved]; moved.clear();
     try {
-      const rows = (await T.liveTrucks(ctx, ids)).map((t: any) => ({ providerId: t.demo ? null : (t.providerId as string), text: `event: truck\ndata: ${JSON.stringify(t)}\n\n` })), all = rows.map((t) => t.text).join('');
+      const rows = (await live(ids)).map((t: any) => ({ providerId: t.demo ? null : (t.providerId as string), text: `event: truck\ndata: ${JSON.stringify(t)}\n\n` })), all = rows.map((t) => t.text).join('');
       for (const [p, scope] of panels) { const text = scope ? rows.filter((t) => t.providerId === scope).map((t) => t.text).join('') : all; if (text) p.write(text); }
     } catch (e) { app.log.error(e); }
     timer = moved.size && panels.size ? setTimeout(publish, 250) : null;
@@ -150,7 +152,7 @@ export async function buildApp(o: AppOptions) {
 
     // ── Operación
     r.get('/dashboard', roles(AOF), async () => dashboard(ctx));
-    r.get('/live', roles(AOP), async (rq) => ({ items: await T.liveTrucks(ctx, undefined, F.scopeOf(rq.me)) }));
+    r.get('/live', roles(AOP), async (rq) => ({ items: await live(undefined, F.scopeOf(rq.me)) }));
     r.get('/live/tracks', roles(AOP), async (rq) => ({ items: await liveTrails(ctx, F.scopeOf(rq.me)) }));
     // Sin la base de lugares el mapa sigue andando: `ready` avisa que solo se buscan camiones y lugares propios.
     r.get('/geo/search', roles([...AOP, 'CONDUCTOR']), async (rq) => {
@@ -164,7 +166,7 @@ export async function buildApp(o: AppOptions) {
       const f = z.object({ from: at, to: at, heading: z.coerce.number().min(0).max(360).optional() }).parse(rq.query), found = await roads.route(f.from, f.to, f.heading ?? null);
       return found.ready ? found : { ready: false, path: null };
     });
-    r.get('/geo/near', roles([...AOP, 'CONDUCTOR']), async (rq) => { const p = z.object({ lat: z.coerce.number().min(-90).max(90), lon: z.coerce.number().min(-180).max(180) }).parse(rq.query); return { item: (await geo())?.nearest(p.lat, p.lon) ?? null }; });
+    r.get('/geo/near', roles([...AOP, 'CONDUCTOR']), async (rq) => { const p = z.object({ lat: z.coerce.number().min(-90).max(90), lon: z.coerce.number().min(-180).max(180) }).parse(rq.query); const index = await geo(); return { item: index?.nearest(p.lat, p.lon) ?? null, city: index?.cityAt(p.lat, p.lon) ?? null }; });
     r.get('/geo/pois', roles(AOP), async () => { const index = await geo(); return { ready: index !== null, items: index?.pois ?? {} }; });
     r.get('/live/stream', roles(AOP), (rq, rp) => {
       const scope = F.scopeOf(rq.me);
@@ -262,10 +264,10 @@ export async function buildApp(o: AppOptions) {
     // ── Alertas, ajustes, auditoría
     r.get('/alerts', roles(AO), async (rq) => {
       const f = page.extend({ open: z.enum(['true', 'false']).optional(), q: z.string().trim().max(100).optional(), kind: z.string().max(40).optional(), providerId: uuid.optional(), truckId: uuid.optional(), from: date.optional(), to: date.optional() }).parse(rq.query);
-      const rows = await ctx.db.query(`select a.*, t.code as trip_code, k.plate, p.legal_name as provider_name, u.full_name as resolved_by_name from alerts a left join trips t on t.id = a.trip_id left join trucks k on k.id = a.truck_id left join providers p on p.id = a.provider_id left join users u on u.id = a.resolved_by
+      const rows = await ctx.db.query(`select a.*, t.code as trip_code, k.plate, k.model as truck_name, p.legal_name as provider_name, u.full_name as resolved_by_name from alerts a left join trips t on t.id = a.trip_id left join trucks k on k.id = a.truck_id left join providers p on p.id = a.provider_id left join users u on u.id = a.resolved_by
         where ($1::text is null or (a.resolved_at is null) = ($1 = 'true')) and ($2::text is null or a.kind = $2) and ($3::uuid is null or a.provider_id = $3) and ($4::uuid is null or a.truck_id = $4)
           and ($5::date is null or (a.created_at at time zone 'America/Asuncion')::date >= $5) and ($6::date is null or (a.created_at at time zone 'America/Asuncion')::date <= $6)
-          and ($9::text is null or concat_ws(' ', k.plate, p.legal_name, t.code, a.detail) ilike '%' || $9 || '%') order by a.created_at desc, a.id limit $7 offset $8`,
+          and ($9::text is null or concat_ws(' ', k.plate, k.model, p.legal_name, t.code, a.detail) ilike '%' || $9 || '%') order by a.created_at desc, a.id limit $7 offset $8`,
         [f.open ?? null, f.kind ?? null, f.providerId ?? null, f.truckId ?? null, f.from ?? null, f.to ?? null, f.limit + 1, f.cursor, f.q ? f.q.replace(/[\\%_]/g, '\\$&') : null]);
       return { items: rows.slice(0, f.limit).map(({ dedupe_key, ...x }) => toApi(x)), nextCursor: rows.length > f.limit ? String(f.cursor + f.limit) : null };
     });

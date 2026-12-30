@@ -1,7 +1,7 @@
 import type { MapPadding } from './types.ts';
 
 /** Medidas fijas (las mismas que map.css): así el reparto no necesita leer el DOM. */
-export const TAG_SIZE = { normal: { width: 220, height: 90 }, compact: { width: 132, height: 44 } } as const;
+export const TAG_SIZE = { normal: { width: 220, height: 128 }, compact: { width: 132, height: 44 } } as const;
 export const STEM_PX = 24;
 export const MAX_TAGS = 6;
 /** Con más camiones en viaje a la vista que esto, solo quedan las fichas del elegido y del señalado. */

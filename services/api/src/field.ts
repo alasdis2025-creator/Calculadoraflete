@@ -25,7 +25,7 @@ export async function assertVisible(ctx: Ctx, me: Me, tripId: string) {
   const scope = scopeOf(me);
   if (scope && !(await ctx.db.query('select 1 from trips where id = $1 and provider_id = $2', [tripId, scope]))[0]) throw notFound('el viaje');
 }
-const SEEN = ['id', 'code', 'status', 'linkState', 'providerId', 'providerName', 'truckId', 'plate', 'driverId', 'driverName', 'routeId', 'originPlaceId', 'destinationPlaceId', 'originName', 'destinationName', 'destinationLat', 'destinationLon',
+const SEEN = ['id', 'code', 'status', 'linkState', 'providerId', 'providerName', 'truckId', 'plate', 'truckName', 'driverId', 'driverName', 'routeId', 'originPlaceId', 'destinationPlaceId', 'originName', 'destinationName', 'destinationLat', 'destinationLon',
   'scheduledFor', 'startedAt', 'finishedAt', 'durationS', 'odometerStartKm', 'odometerEndKm', 'gpsM', 'recognizedM', 'stopCount'];
 /** Lo que ve el proveedor: su recorrido y sus km. Importes, notas internas y motivos de revisión quedan en la oficina. */
 export function forProvider(t: any) {
@@ -39,14 +39,14 @@ const view = (me: Me, t: any) => (me.role === 'PROVEEDOR' ? forProvider(t) : t);
 
 /** Próximas salidas, de la más cercana a la más lejana. Una atrasada sigue dos horas y después deja de contar. */
 export async function upcoming(ctx: Ctx, me: Me) {
-  const rows = await ctx.db.query(`select t.id, t.code, t.truck_id, t.scheduled_for, k.plate, p.legal_name as provider_name, d.full_name as driver_name from trips t join trucks k on k.id = t.truck_id join providers p on p.id = t.provider_id join drivers d on d.id = t.driver_id
+  const rows = await ctx.db.query(`select t.id, t.code, t.truck_id, t.scheduled_for, k.plate, k.model as truck_name, p.legal_name as provider_name, d.full_name as driver_name from trips t join trucks k on k.id = t.truck_id join providers p on p.id = t.provider_id join drivers d on d.id = t.driver_id
     where t.status = 'PROGRAMADO' and t.scheduled_for > $1 and ($2::uuid is null or t.provider_id = $2) order by t.scheduled_for, t.id limit 50`, [new Date(+ctx.now() - 2 * 3600_000), scopeOf(me) ?? null]);
   return { items: rows.map((r) => toApi(r)) };
 }
 /** Todo lo que hace falta para elegir con qué salir, con lo más probable ya sugerido. */
 export async function startOptions(ctx: Ctx, me: Me, deviceId: string | null) {
   const scope = scopeOf(me) ?? null;
-  const trucks = await ctx.db.query(`select k.id, k.plate, coalesce(k.size, case when k.vehicle_type in ('CAMIONETA','FURGON','CAMION_LIVIANO') then 'CHICO' else 'GRANDE' end) as size, k.provider_id, p.legal_name as provider_name, a.driver_id,
+  const trucks = await ctx.db.query(`select k.id, k.plate, k.model as truck_name, coalesce(k.size, case when k.vehicle_type in ('CAMIONETA','FURGON','CAMION_LIVIANO') then 'CHICO' else 'GRANDE' end) as size, k.provider_id, p.legal_name as provider_name, a.driver_id,
       b.id as trip_id, b.code as trip_code, b.driver_name as trip_driver, b.started_at as trip_started_at, (b.device_id is not null and b.device_id = $2) as mine, (b.started_by is not null) as from_map,
       greatest(k.odometer_ref_km, (select max(t.odometer_end_km) from trips t where t.truck_id = k.id and t.status not in ('ANULADO','PROGRAMADO')))::float8 as odometer_km,
       (select t.destination_place_id from trips t where t.truck_id = k.id and t.started_at is not null and t.status <> 'ANULADO' and t.destination_place_id is not null order by t.started_at desc limit 1) as last_destination_id

@@ -60,8 +60,8 @@ export const ENTITIES: Record<string, Entity> = {
     create: z.object({ name: req(), originPlaceId: uuid, destinationPlaceId: uuid, active: z.boolean().optional() }),
   },
   tariffs: {
-    name: 'la tarifa', table: 'tariffs', read: ['ADMIN', 'OPERADOR', 'FINANZAS'], order: 'x.active desc, x.valid_from desc', search: ['p.legal_name', 'k.plate'], noPatch: true,
-    select: `select x.id, x.truck_id, x.provider_id, x.vehicle_type, x.route_id, x.price_per_km::text, x.fixed_minor::text, x.currency, x.valid_from::text, x.valid_to::text, x.active, x.notes, x.created_at, p.legal_name as provider_name, k.plate, r.name as route_name
+    name: 'la tarifa', table: 'tariffs', read: ['ADMIN', 'OPERADOR', 'FINANZAS'], order: 'x.active desc, x.valid_from desc', search: ['p.legal_name', 'k.plate', 'k.model'], noPatch: true,
+    select: `select x.id, x.truck_id, x.provider_id, x.vehicle_type, x.route_id, x.price_per_km::text, x.fixed_minor::text, x.currency, x.valid_from::text, x.valid_to::text, x.active, x.notes, x.created_at, p.legal_name as provider_name, k.plate, k.model as truck_name, r.name as route_name
       from tariffs x left join providers p on p.id = x.provider_id left join trucks k on k.id = x.truck_id left join routes r on r.id = x.route_id`,
     create: z.object({ truckId: uuid.nullish(), providerId: uuid.nullish(), vehicleType: vehicleType.nullish(), routeId: uuid.nullish(), pricePerKm: price.nullish(), fixedMinor: fixed.nullish(), currency, validFrom: date, validTo: date.nullish(), notes: txt(1000) }).refine((b) => (b.pricePerKm == null) !== (b.fixedMinor == null), 'Cargá precio por km o precio fijo, uno de los dos.'),
     async after(q, _c, _m, id) {

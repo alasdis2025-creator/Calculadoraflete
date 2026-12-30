@@ -36,7 +36,7 @@ const part = (p: 'RECORRIDO' | 'HUECO'): FilterSpecification => ['==', ['get', '
 function truckLayers(source: SourceId, bodyId: string, scale: number, filter?: FilterSpecification): LayerSpecification[] {
   const f = filter ? { filter } : {};
   const label: SymbolLayerSpecification['layout'] = {
-    'text-field': ['get', 'plate'], 'text-font': FONT, 'text-size': 11 * scale, 'text-anchor': 'top', 'text-offset': [0, 1.1],
+    'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 11 * scale, 'text-anchor': 'top', 'text-offset': [0, 1.1],
     'text-optional': true, 'icon-allow-overlap': true, 'icon-ignore-placement': true,
   };
   return [
@@ -67,12 +67,12 @@ type LabelPaint = { 'text-color': string; 'text-halo-color': string; 'text-halo-
 export const ONLY_ICONS: string[] = [LAYER.truck, `${LAYER.truck}-icono`, LAYER.selected, `${LAYER.selected}-icono`, 'alas-elegido-aro', LAYER.playback];
 export const ONLY_MODELS: string[] = [`${LAYER.truck}-chapa`, `${LAYER.selected}-chapa`];
 
-/** Chapa debajo del modelo y marca de estado, para que no dependa solo del color de la base. */
+/** Nombre debajo del modelo y marca de estado, para que no dependa solo del color de la base. */
 function modelLabel(source: SourceId, id: string, text: LabelPaint, filter?: FilterSpecification): LayerSpecification {
   return {
     id: `${id}-chapa`, type: 'symbol', source, ...(filter ? { filter } : {}),
     layout: {
-      visibility: 'none', 'text-field': ['get', 'plate'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-optional': true,
+      visibility: 'none', 'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-optional': true,
       'text-offset': ['interpolate', ['linear'], ['zoom'], 16.5, ['literal', [0, 2.7]], 18, ['literal', [0, 3.6]], 20, ['literal', [0, 11]]],
       'icon-image': ['get', 'badge'], 'icon-offset': [24, -24], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
     },

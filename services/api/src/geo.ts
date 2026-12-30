@@ -32,7 +32,7 @@ export function kindOf(key: string, value: string, numbered: boolean): GeoKind |
 const WEIGHT: Record<GeoKind, number> = { CIUDAD: 60, PUEBLO: 40, BARRIO: 24, CALLE: 18, COMBUSTIBLE: 14, SALUD: 14, TALLER: 12, POLICIA: 10, COMIDA: 10, OTRO: 8, DIRECCION: 6 };
 
 /** A esta distancia del centro se considera que pasó por la ciudad: las rutas suelen bordearlas. */
-const CITY_NEAR_M = 3_500, SAME_PASS_M = 2_000;
+const CITY_NEAR_M = 3_500, SAME_PASS_M = 2_000, CITY_FAR_M = 25_000;
 
 export class GeoIndex {
   readonly #rows: { row: GeoRow; name: string; all: string }[];
@@ -71,6 +71,12 @@ export class GeoIndex {
       if (!last || last.name === c.name || c.atM - last.atM >= SAME_PASS_M) kept.push(c); else if (c.rank > last.rank) kept[kept.length - 1] = c;
     }
     return kept.map(({ rank: _, ...c }) => c);
+  }
+  /** En qué ciudad está. Se mide contra el centro y no contra el límite del distrito: lejos del centro solo se dice cerca de cuál. */
+  cityAt(lat: number, lon: number): string | null {
+    let best: { name: string; meters: number } | null = null;
+    for (const [name, , , a, o] of this.#cities) { if (Math.abs(a - lat) > 0.25 || Math.abs(o - lon) > 0.3) continue; const meters = metersApart(lat, lon, a, o); if (meters <= CITY_FAR_M && (!best || meters < best.meters)) best = { name: name.replace(/^Distrito de /, ''), meters }; }
+    return best && (best.meters <= CITY_NEAR_M ? best.name : `Cerca de ${best.name}`);
   }
   /** Lo más cerca de un punto marcado en el mapa, para poder nombrarlo. */
   nearest(lat: number, lon: number, maxM = 3_000): { name: string; meters: number } | null {

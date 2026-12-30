@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, ChevronRight, IdCard, Lock, LogOut, Map as MapIcon, MessageCircle, Pencil, Phone, Truck as TruckIcon, type LucideIcon } from 'lucide-react';
+import { nameOf, fullName, under, named } from '../../lib/fleet.ts';
 import { openChat } from '../../lib/chat.ts';
 import { buildBody, toValues, validate, type FieldDef } from '../../lib/form.ts';
 import { dec } from '../../lib/format.ts';
@@ -32,7 +33,7 @@ function useSave() {
 }
 
 const TRUCK_FIELDS: FieldDef[] = [
-  { key: 'brand', label: 'Marca', type: 'text', max: 60 }, { key: 'model', label: 'Modelo', type: 'text', max: 60 },
+  { key: 'model', label: 'Descripción', type: 'text', max: 60 }, { key: 'brand', label: 'Marca', type: 'text', max: 60 },
   { key: 'year', label: 'Año', type: 'integer', max: 4, check: (v) => (/^\d{4}$/.test(v) && Number(v) >= 1950 && Number(v) <= 2100 ? null : 'Ejemplo: 2019') }, { key: 'capacityKg', label: 'Carga (kg)', type: 'number', max: 10, check: (v) => (Number(v.replace(/\./g, '').replace(',', '.')) > 0 ? null : 'Mayor que cero.') },
 ];
 const CONTACT_FIELDS: FieldDef[] = [{ key: 'contact', label: 'Contacto', type: 'text', max: 200 }, { key: 'phone', label: 'Teléfono', type: 'tel', max: 40 }, { key: 'email', label: 'Correo', type: 'email', max: 200 }];
@@ -52,7 +53,7 @@ function TruckForm({ t, drivers, onClose }: { t: OwnTruck; drivers: OwnDriver[];
     if (Object.keys(body).length) await save.mutateAsync({ path: `/account/trucks/${t.id}`, body });
   };
   return (
-    <FormDialog title={t.plate} submit="Guardar" icon={<TruckIcon size={19} />} onClose={onClose} onSubmit={submit}>
+    <FormDialog title={fullName(named(t))} submit="Guardar" icon={<TruckIcon size={19} />} onClose={onClose} onSubmit={submit}>
       <div data-field><SizePicker value={size} onChange={setSize} /></div>
       <Field label="Conductor" hint={t.inTrip ? 'En viaje: se cambia al terminar.' : null}><Select value={driver} disabled={t.inTrip} placeholder="Sin conductor" onChange={(e) => setDriver(e.target.value)} options={drivers.map((d) => ({ value: d.id, label: d.fullName }))} /></Field>
       <div className="grid grid-cols-2 gap-x-3 gap-y-4">{form.inputs}</div>
@@ -95,7 +96,7 @@ export function Account() {
             {!d ? (q.error ? <ErrorState error={q.error} retry={q.refetch} /> : <Loading rows={4} />) : !d.trucks.length ? <Empty title="Sin camiones" icon={<TruckIcon size={20} />} /> : <ul>{d.trucks.map((t) => (
               <li key={t.id}><button type="button" onClick={() => setEdit({ truck: t })} className={cx(ROW, 'h-[76px]')}>
                 <TruckPreview size={t.size} className={cx('h-14 w-[72px] shrink-0 object-contain transition-transform duration-300 group-hover:scale-105 group-active:scale-95', t.status === 'MANTENIMIENTO' && 'opacity-45 grayscale')} />
-                <span className="min-w-0 flex-1"><b className="block text-[15px] font-semibold leading-5 text-ink-900">{t.plate}</b><span className="block truncate text-meta text-ink-500">{[t.brand, t.model, t.year].filter(Boolean).join(' ') || VEHICLE[t.vehicleType]}</span><span className="block truncate text-meta text-ink-500">{t.driverName ?? 'Sin conductor'}</span></span>
+                <span className="min-w-0 flex-1"><b className="block truncate text-[15px] font-semibold leading-5 text-ink-900">{nameOf(named(t))}</b><span className="block truncate text-meta text-ink-500">{under(named(t), [t.brand, t.year].filter(Boolean).join(' ') || VEHICLE[t.vehicleType])}</span><span className="block truncate text-meta text-ink-500">{t.driverName ?? 'Sin conductor'}</span></span>
                 {t.inTrip ? <Badge tone="green" live>En viaje</Badge> : t.status !== 'ACTIVO' && <Badge tone={TRUCK_STATE[t.status].tone}>Mantenimiento</Badge>}<Go />
               </button></li>))}</ul>}
           </Section>

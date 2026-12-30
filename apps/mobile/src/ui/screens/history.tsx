@@ -1,17 +1,18 @@
 import { fmtDateTime, fmtDuration, fmtKm, fmtOdo, NO_DATA } from '../../domain/format.ts';
+import { nameById } from '../../domain/truck.ts';
 import { Button, Card, Notice, Page, Row, T, useAction, useApp } from '../kit.tsx';
 
 export function History() {
   const { rt, go } = useApp();
-  const trips = rt.store.trips(rt.session?.user.driverId ?? '');
+  const trucks = rt.bootstrap()?.trucks, trips = rt.store.trips(rt.session?.user.driverId ?? '');
   const waiting = new Set(rt.store.db.all<{ id: string }>(`SELECT id FROM trips WHERE sync <> 1 UNION SELECT trip_id FROM points WHERE sync <> 1 UNION SELECT trip_id FROM events WHERE sync <> 1 UNION SELECT trip_id FROM finishes WHERE sync <> 1`).map((r) => r.id));
   return (
     <Page title="Historial">
       {trips.length ? trips.map((t) => (
         <Card key={t.id} onPress={() => go({ name: 'recorrido', tripId: t.id })}>
-          <T bold>{t.plate} · {fmtDateTime(t.started_ms)}</T>
+          <T bold>{nameById(trucks, t.truck_id, t.plate)} · {fmtDateTime(t.started_ms)}</T>
           <T>{t.origin ?? NO_DATA} → {t.destination ?? NO_DATA}</T>
-          <Row label="GPS" value={t.last_seq ? fmtKm(t.distance_m) : NO_DATA} />
+          <Row label="Recorrido" value={t.last_seq ? fmtKm(t.distance_m) : NO_DATA} />
           {t.odometer_end_km === null ? null : <Row label="Odómetro" value={fmtOdo(Math.round((t.odometer_end_km - t.odometer_start_km) * 10) / 10)} />}
           <Row label="Duración" value={t.finished_ms === null ? 'En curso' : fmtDuration(t.finished_ms - t.started_ms)} />
           <Row label="Envío" value={t.active ? 'En curso' : waiting.has(t.id) ? 'Sin enviar' : 'Enviado'} tone={!t.active && waiting.has(t.id) ? 'warn' : 'ok'} />

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { sizeOf } from '../lib/fleet.ts';
+import { sizeOf, nameOf, under } from '../lib/fleet.ts';
 import { duration, km, time } from '../lib/format.ts';
 import { api } from '../lib/session.tsx';
 import type { LiveTruck, Trip } from '../lib/types.ts';
@@ -109,9 +109,9 @@ export function TripCities({ trip: t, truck, onClose }: { trip: Trip; truck: Liv
   const live = truck?.tripId === t.id ? truck : null, total = going ? c.data?.distanceM ?? live?.distanceM ?? t.gpsM : t.recognizedM ?? t.gpsM;
   const stops = c.data && stopsOf(t, c.data), cities = stops?.filter((s) => s.kind === 'ciudad').length ?? 0, secs = t.startedAt ? ((t.finishedAt ? Date.parse(t.finishedAt) : now) - Date.parse(t.startedAt)) / 1000 : null;
   return (
-    <Dialog title={t.plate} size="xl" onClose={onClose} banner={
+    <Dialog title={nameOf(t)} size="xl" onClose={onClose} banner={
       <div className="mt-3 flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
-        <div className="min-w-0 text-body"><p className="flex flex-wrap items-center gap-x-2 font-semibold">{t.originName ?? 'Salida'}<ArrowRight size={14} aria-hidden className="opacity-70" />{t.destinationName ?? 'Destino'}</p><p className="mt-0.5 text-white/75">{t.driverName} · {t.providerName}</p></div>
+        <div className="min-w-0 text-body"><p className="flex flex-wrap items-center gap-x-2 font-semibold">{t.originName ?? 'Salida'}<ArrowRight size={14} aria-hidden className="opacity-70" />{t.destinationName ?? 'Destino'}</p><p className="mt-0.5 text-white/75">{under(t, t.driverName, t.providerName)}</p></div>
         <dl className="flex gap-8 [&_dd]:whitespace-nowrap [&_dd]:text-[22px] max-md:gap-6 max-md:[&_dd]:text-[19px] [&_dd]:font-light [&_dd]:leading-tight [&_dd]:tabular-nums [&_dt]:text-caption [&_dt]:text-white/70">
           {cities > 0 && <div><dt>Ciudades</dt><dd>{cities}</dd></div>}
           {secs !== null && <div><dt>Tiempo</dt><dd>{duration(secs)}</dd></div>}

@@ -12,6 +12,21 @@ export const sizeFor = (v: VehicleType | string): TruckSize => (['CAMIONETA', 'F
 /** Una API anterior no lo informa: se dibuja grande. */
 export const sizeOf = (t: { size?: TruckSize | undefined }): TruckSize => t.size ?? 'GRANDE';
 
+interface Named { plate?: string | null | undefined; /** Descripción que le puso la oficina. */ truckName?: string | null | undefined }
+/** Cómo se lo nombra: su descripción; sin ella, la chapa. */
+export const nameOf = (t: Named): string => t.truckName || t.plate || '';
+/** Los que todavía no la tienen se guardan como SINCHAPA más un número, porque la chapa no se puede repetir. */
+const plateText = (p: string) => (/^SINCHAPA\d+$/.test(p) ? 'Sin chapa' : p);
+/** La chapa, cuando no es ya el nombre. */
+export const plateOf = (t: Named): string | null => (t.truckName && t.plate ? plateText(t.plate) : null);
+/** "BG MOVIL 33 · AADK383": en listas para elegir y en títulos. */
+export const fullName = (t: Named): string => [nameOf(t), plateOf(t)].filter(Boolean).join(' · ');
+/** Segunda línea: la chapa y lo que se quiera sumar. */
+export const under = (t: Named, ...more: (string | null | undefined | false)[]): string => [plateOf(t), ...more].filter(Boolean).join(' · ');
+/** Un camión del catálogo guarda la descripción en model. */
+export const named = (t: { plate: string; model?: string | null }): Named => ({ plate: t.plate, truckName: t.model });
+export const byName = (a: Named, b: Named) => nameOf(a).localeCompare(nameOf(b), 'es', { numeric: true });
+
 /** Camiones en viaje y totales de cada proveedor, primero los que más tienen en viaje. */
 export function byProvider(trucks: LiveTruck[]) {
   const by = new Map<string, { id: string; name: string; active: number; total: number }>();

@@ -22,7 +22,7 @@ async function assertChat(q: Q, me: Me, providerId: string) {
   const scope = scopeOf(me);
   if ((scope && scope !== providerId) || !(await q.query('select 1 from providers where id = $1', [providerId]))[0]) throw notFound('la conversación');
 }
-const SELECT = `select m.id, m.seq::float8 as seq, m.provider_id, m.from_office, m.kind, m.body, m.trip_id, t.code as trip_code, m.truck_id, k.plate, m.lat, m.lon, m.sent_at, m.created_at,
+const SELECT = `select m.id, m.seq::float8 as seq, m.provider_id, m.from_office, m.kind, m.body, m.trip_id, t.code as trip_code, m.truck_id, k.plate, k.model as truck_name, m.lat, m.lon, m.sent_at, m.created_at,
     case when m.from_office then u.full_name else coalesce(d.full_name, u.full_name) end as sender_name, (a.resolved_at is not null) as resolved
   from messages m join users u on u.id = m.sender_id left join trips t on t.id = m.trip_id left join trucks k on k.id = m.truck_id left join drivers d on d.id = m.driver_id left join alerts a on m.kind <> 'TEXTO' and a.dedupe_key = 'reporte:' || m.id::text`;
 
@@ -37,7 +37,7 @@ async function autoMessages(q: Q, providerId: string, from: Date | null, to: Dat
       union all select case when s.kind = 'EN_DESTINO' then 'LLEGADA' else 'PARADA' end, s.id, s.started_at, t.id, null from stops s join trips t on t.id = s.trip_id where t.provider_id = $1 and t.status <> 'ANULADO' and s.kind in ('EN_DESTINO','PROLONGADA','POSIBLE_INCIDENCIA')
       union all select 'RECIBIDO', m.id, m.created_at, m.trip_id, m.kind from messages m where m.provider_id = $1 and m.kind <> 'TEXTO'
       union all select 'RESUELTO', m.id, a.resolved_at, m.trip_id, m.kind from messages m join alerts a on a.dedupe_key = 'reporte:' || m.id::text where m.provider_id = $1 and m.kind <> 'TEXTO' and a.resolved_at is not null
-    ) select e.kind || ':' || e.ref as id, e.kind, e.at, e.sub, k.plate, coalesce(pd.name, t.destination_text) as destination, case when e.kind = 'FIN' then coalesce(t.recognized_m, t.gps_m)::float8 end as distance_m
+    ) select e.kind || ':' || e.ref as id, e.kind, e.at, e.sub, k.plate, k.model as truck_name, coalesce(pd.name, t.destination_text) as destination, case when e.kind = 'FIN' then coalesce(t.recognized_m, t.gps_m)::float8 end as distance_m
       from e left join trips t on t.id = e.trip_id left join trucks k on k.id = t.truck_id left join places pd on pd.id = t.destination_place_id
       where ($2::timestamptz is null or e.at >= $2) and ($3::timestamptz is null or e.at < $3) order by e.at desc, e.kind limit 40`, [providerId, from, to]);
   return rows.reverse().map((r) => toApi(r));
@@ -105,9 +105,9 @@ export async function listActivity(ctx: Ctx, f: z.infer<typeof ActivityQuery>) {
       union all select 'ALERTA:' || a.id, 'ALERTA', a.created_at, null, a.trip_id, a.truck_id, a.provider_id, (select t.driver_id from trips t where t.id = a.trip_id), a.detail, a.kind, null, null, a.resolved_at
         from alerts a where ${want('ALERTA')} and a.kind not in ('REPORTE','PARADA_PROLONGADA') and ${own('a')} and ${day('a.created_at')}
     ) select e.id, e.kind, e.at, e.ended_at, e.trip_id, e.truck_id, e.provider_id, e.detail, e.sub, e.lat, e.lon, e.resolved_at, t.code as trip_code, t.status as trip_status, coalesce(po.name, t.origin_text) as origin_name, coalesce(pd.name, t.destination_text) as destination_name,
-        t.started_at, t.finished_at, coalesce(t.recognized_m, t.gps_m)::float8 as distance_m, k.plate, d.full_name as driver_name, p.legal_name as provider_name
+        t.started_at, t.finished_at, coalesce(t.recognized_m, t.gps_m)::float8 as distance_m, k.plate, k.model as truck_name, d.full_name as driver_name, p.legal_name as provider_name
       from e left join trips t on t.id = e.trip_id left join trucks k on k.id = e.truck_id left join drivers d on d.id = e.driver_id left join providers p on p.id = e.provider_id left join places po on po.id = t.origin_place_id left join places pd on pd.id = t.destination_place_id
-      where $4::text is null or concat_ws(' ', k.plate, d.full_name, p.legal_name, t.code, e.detail) ilike '%' || $4 || '%' order by e.at desc, e.id limit $7 offset $8`,
+      where $4::text is null or concat_ws(' ', k.plate, k.model, d.full_name, p.legal_name, t.code, e.detail) ilike '%' || $4 || '%' order by e.at desc, e.id limit $7 offset $8`,
     [f.kind ?? null, f.providerId ?? null, f.truckId ?? null, f.q ? f.q.replace(/[\\%_]/g, '\\$&') : null, f.from ?? null, f.to ?? null, f.limit + 1, f.cursor]);
   return { items: rows.slice(0, f.limit).map((r) => toApi(r)), nextCursor: rows.length > f.limit ? String(f.cursor + f.limit) : null };
 }

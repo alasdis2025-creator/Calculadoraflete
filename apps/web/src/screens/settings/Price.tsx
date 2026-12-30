@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CircleDollarSign } from 'lucide-react';
 import type { Currency } from '@alas/core/types';
+import { nameOf, named } from '../../lib/fleet.ts';
 import { date, dayPy, parseDecimal, price, toInput } from '../../lib/format.ts';
 import { CURRENCY, options, TARIFF_LEVEL } from '../../lib/labels.ts';
 import { refresh, useCatalog } from '../../lib/queries.ts';
@@ -19,7 +20,7 @@ export function PriceTag({ truck, onEdit, className }: { truck: Truck; onEdit?: 
   if (!tariffs) return <NoData />;
   const body = <><b className={cx('block truncate font-semibold tabular-nums', now ? 'text-ink-900' : 'text-amber-800')}>{now ? priceText(now.tariff, now.tariff.currency) : 'Sin precio'}</b>
     <span className="block truncate text-meta text-ink-500">{next ? `${priceText(next, next.currency)} desde el ${date(next.validFrom)}` : now ? (now.own ? 'Precio propio' : `Precio ${now.level === 'GENERAL' ? 'general' : `por ${TARIFF_LEVEL[now.level].toLowerCase()}`}`) : onEdit ? 'Definir' : ''}</span></>;
-  return onEdit ? <button type="button" aria-label={`Precio por km de ${truck.plate}`} onClick={() => onEdit(truck)} className={cx('max-w-full rounded-[10px] px-2.5 py-1 text-left leading-tight transition hover:bg-brand-50 active:scale-[.97]', className)}>{body}</button> : <span className={cx('block leading-tight', className)}>{body}</span>;
+  return onEdit ? <button type="button" aria-label={`Precio por km de ${nameOf(named(truck))}`} onClick={() => onEdit(truck)} className={cx('max-w-full rounded-[10px] px-2.5 py-1 text-left leading-tight transition hover:bg-brand-50 active:scale-[.97]', className)}>{body}</button> : <span className={cx('block leading-tight', className)}>{body}</span>;
 }
 
 export function PriceDialog({ truck, onClose }: { truck: Truck; onClose: () => void }) {
@@ -27,7 +28,7 @@ export function PriceDialog({ truck, onClose }: { truck: Truck; onClose: () => v
   const [mode, setMode] = useState<'propio' | 'otro'>('propio'), [tried, setTried] = useState(false), [f, setF] = useState({ price: now?.own ? toInput(now.tariff.pricePerKm) : '', currency: (now?.tariff.currency ?? 'PYG') as Currency, validFrom: today });
   const amount = parseDecimal(f.price), bad = amount === null || Number(amount) <= 0 || (amount.split('.')[1]?.length ?? 0) > 4, badDate = !f.validFrom || f.validFrom < today, own = mode === 'propio', rest = priceWithoutOwn(truck, tariffs, badDate ? today : f.validFrom);
   return (
-    <FormDialog title={`Precio de ${truck.plate}`} icon={<CircleDollarSign size={20} />} submit="Guardar precio" onClose={onClose} disabled={!own && !hasOwn} onSubmit={async () => {
+    <FormDialog title={`Precio de ${nameOf(named(truck))}`} icon={<CircleDollarSign size={20} />} submit="Guardar precio" onClose={onClose} disabled={!own && !hasOwn} onSubmit={async () => {
       setTried(true);
       if (badDate || (own && bad)) return false;
       await api.post(`/trucks/${truck.id}/price`, { pricePerKm: own ? amount : null, currency: f.currency, validFrom: f.validFrom });

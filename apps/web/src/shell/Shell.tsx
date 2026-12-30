@@ -39,10 +39,10 @@ function Nav() {
   const items = MENU.filter((m) => me.can(m.need));
   if (items.length < 2) return null;
   return (
-    <nav ref={box} aria-label="Secciones" className="panel glass relative flex items-center gap-0.5 !rounded-[22px] p-2 angosto:!rounded-[18px] angosto:p-1.5">
-      <span data-pill aria-hidden className="invisible absolute bottom-2 left-0 top-2 rounded-2xl bg-linear-to-b from-brand-500 to-brand-700 shadow-pill angosto:bottom-1.5 angosto:top-1.5 angosto:rounded-xl" />
+    <nav ref={box} aria-label="Secciones" className={cx('panel glass vidrio relative flex items-center gap-0.5 !rounded-[20px] p-1.5 angosto:!rounded-[18px]', section !== '/' && 'vidrio-suave')}>
+      <span data-pill aria-hidden className="invisible absolute bottom-1.5 left-0 top-1.5 rounded-[14px] bg-linear-to-b from-brand-500 to-brand-700 shadow-pill angosto:rounded-xl" />
       {items.map(({ to, label, icon: Icon, wide }) => (
-        <NavLink key={to} to={to} end={to === '/'} title={label} className={({ isActive }) => cx('group relative flex h-12 items-center gap-2.5 whitespace-nowrap rounded-2xl px-4 text-body font-semibold transition-colors duration-200 min-[1320px]:px-5 min-[1320px]:text-sm angosto:h-10 angosto:rounded-xl angosto:px-3 max-[480px]:!px-2', wide && 'angosto:hidden', isActive ? 'text-white' : 'text-ink-600 hover:bg-tint hover:text-brand-700')}>
+        <NavLink key={to} to={to} end={to === '/'} title={label} className={({ isActive }) => cx('group relative flex h-11 items-center gap-2.5 whitespace-nowrap rounded-[14px] px-4 text-body font-semibold transition-colors duration-200 min-[1320px]:px-5 min-[1320px]:text-sm angosto:h-10 angosto:rounded-xl angosto:px-3 max-[480px]:!px-2', wide && 'angosto:hidden', isActive ? 'text-white' : 'text-ink-700 hover:bg-white/55 hover:text-brand-700')}>
           <Icon size={19} strokeWidth={1.9} aria-hidden className="shrink-0 transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] group-hover:-translate-y-px group-hover:scale-110" /><span className={cx('angosto:sr-only', wide && 'max-[1500px]:sr-only')}>{label}</span>
           {to === '/alertas' && !!alerts && <span className="rounded-full bg-red-600 px-1.5 text-caption font-bold tabular-nums text-white ring-1 ring-white/60">{alerts > 99 ? '99+' : alerts}<span className="sr-only"> sin resolver</span></span>}
         </NavLink>
@@ -54,7 +54,7 @@ function Nav() {
 function UserMenu() {
   const me = useMe();
   return (
-    <Popover label="Tu cuenta" align="right" className="w-60 p-4" button={({ props }) => <button type="button" {...props} aria-label={`Tu cuenta: ${me.fullName}`} title={me.fullName} className="panel grid h-12 w-12 angosto:h-10 angosto:w-10 place-items-center rounded-full max-[480px]:h-9 max-[480px]:w-9 text-meta font-semibold text-brand-700 hover:bg-brand-50">{initials(me.fullName)}</button>}>
+    <Popover label="Tu cuenta" align="right" className="w-60 p-4" button={({ props }) => <button type="button" {...props} aria-label={`Tu cuenta: ${me.fullName}`} title={me.fullName} className="panel glass vidrio grid h-12 w-12 angosto:h-10 angosto:w-10 place-items-center rounded-full max-[480px]:h-9 max-[480px]:w-9 text-meta font-semibold text-brand-700 hover:bg-brand-50">{initials(me.fullName)}</button>}>
       {(close) => <><p className="break-words text-sm font-semibold text-ink-900">{me.fullName}</p><p className="mb-3 text-meta text-ink-500">{ROLE[me.role]}</p>{me.can('preview.open') && !previewing && <Link to="/vista-movil" onClick={close} className={cx(buttonClass(), 'mb-2 w-full ancho:hidden')}><Smartphone size={15} aria-hidden />Vista móvil</Link>}<Button className="w-full" icon={<LogOut size={15} aria-hidden />} onClick={signOut}>Salir</Button></>}
     </Popover>
   );

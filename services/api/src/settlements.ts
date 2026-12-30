@@ -28,7 +28,7 @@ export async function settlementSummary(q: Q, month: string) {
 export async function getSettlement(q: Q, id: string) {
   const [s] = await q.query(`${LIST} where s.id = $1`, [id]);
   if (!s) throw notFound('el pago');
-  const items = await q.query(`select i.id, i.trip_id, t.code as trip_code, k.plate, t.started_at, coalesce(po.name, t.origin_text) as origin_name, coalesce(pd.name, t.destination_text) as destination_name, i.gps_m, i.odometer_m, i.recognized_m, i.tariff_id, i.tariff_level,
+  const items = await q.query(`select i.id, i.trip_id, t.code as trip_code, k.plate, k.model as truck_name, t.started_at, coalesce(po.name, t.origin_text) as origin_name, coalesce(pd.name, t.destination_text) as destination_name, i.gps_m, i.odometer_m, i.recognized_m, i.tariff_id, i.tariff_level,
       i.price_per_km::text, i.fixed_minor::text, i.currency, i.base_minor::text, i.extras_minor::text, i.total_minor::text, i.extras, i.voided
     from settlement_items i join trips t on t.id = i.trip_id join trucks k on k.id = t.truck_id left join places po on po.id = t.origin_place_id left join places pd on pd.id = t.destination_place_id where i.settlement_id = $1 order by t.started_at`, [id]);
   const [pay] = await q.query('select y.paid_on::text, y.method, y.reference, y.amount_minor::text, y.currency, y.registered_at, u.full_name as registered_by_name from payments y join users u on u.id = y.registered_by where y.settlement_id = $1', [id]);

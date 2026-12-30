@@ -7,6 +7,8 @@ import { fmtAccuracy, fmtAgo, fmtDateTime, fmtDuration, fmtKm, fmtOdo, fmtSpeed,
 import { currentFix, ensureTracking, lastStorageError, SOURCE, stopTracking } from '../../platform/tracking.ts';
 import { Button, Card, confirm, Field, messageOf, Notice, Page, Row, Stat, Stats, T, useAction, useApp, useNow } from '../kit.tsx';
 import type { Tone } from '../kit.tsx';
+import { nameById, plateText } from '../../domain/truck.ts';
+import { useCity } from '../city.ts';
 import { nextNeed } from '../../domain/ready.ts';
 import { Ready } from '../ready.tsx';
 
@@ -16,12 +18,13 @@ export function ActiveTrip() {
   const { rt, go, refresh } = useApp(), now = useNow(1000);
   const [busy, run] = useAction();
   const trip = rt.store.activeTrip();
+  const at = trip ? rt.store.lastPoint(trip.id) : null, city = useCity(at);
   if (!trip) return <Page title="Viaje"><T>Sin viaje en curso.</T></Page>;
   const { phone, lastFix, lastFixAt } = rt.recorder, sync = rt.engine.state(), pending = rt.store.pendingCount(trip.driver_id);
   const gps = GPS[rt.recorder.gpsState()]!, fresh = lastFixAt !== null && now - lastFixAt < 30_000;
-  const saved = rt.store.lastPoint(trip.id), to = destinationOf(trip, rt.bootstrap());
+  const saved = at, name = nameById(rt.bootstrap()?.trucks, trip.truck_id, trip.plate), to = destinationOf(trip, rt.bootstrap());
   return (
-    <Page title={trip.plate} footer={<>
+    <Page title={name} footer={<>
       <Button label="Finalizar viaje" onPress={() => go({ name: 'finalizar' })} />
       <Button kind="plain" label="Informar incidencia" onPress={() => go({ name: 'incidencia' })} />
     </>}>
@@ -31,8 +34,8 @@ export function ActiveTrip() {
       {!rt.session?.token ? <Button kind="plain" label="Sesión vencida. Entrar" onPress={() => go({ name: 'sesion' })} /> : null}
       <Card>
         <Stats>
-          <Stat hero label={trip.adopted ? 'GPS, este teléfono' : 'GPS'} value={saved ? fmtKm(trip.distance_m) : NO_DATA} />
-          <Stat label="Tiempo" value={fmtDuration(now - trip.started_ms)} />
+          <Stat hero label={trip.adopted ? 'Recorrido, este teléfono' : 'Recorrido'} value={saved ? fmtKm(trip.distance_m) : NO_DATA} />
+          <Stat label="En viaje" value={fmtDuration(now - trip.started_ms)} />
           <Stat label="Velocidad" value={fresh ? fmtSpeed(lastFix?.speedMps ?? null) : NO_DATA} />
           <Stat label="Sin enviar" value={String(pending)} tone={pending ? 'warn' : 'ok'} />
         </Stats>
@@ -48,6 +51,8 @@ export function ActiveTrip() {
         {Math.abs(sync.clockSkewS ?? 0) > 120 ? <T tone="warn">Hora incorrecta. Activá la automática.</T> : null}
       </Card>
       <Card>
+        {name === trip.plate ? null : <Row label="Chapa" value={plateText(trip.plate)} />}
+        {city ? <Row label="Ciudad actual" value={city} /> : null}
         <Row label="Destino" value={trip.destination ?? NO_DATA} />
         <Row label="Salida" value={fmtDateTime(trip.started_ms)} />
         {trip.odometer_start_km ? <Row label="Odómetro" value={fmtOdo(trip.odometer_start_km)} /> : null}

@@ -8,7 +8,7 @@ import { priceText } from '../lib/tariffs.ts';
 import { date, dateTime, dayPy, duration, localToIso, int, km, kmFromKm, money, NO_DATA, parseDecimal, parseMinor, pct, price, time, timeS, toInput } from '../lib/format.ts';
 import { CURRENCY, EVENT_KIND, EXTRA_KIND, LINK_STATE, options, reviewText, STOP_KIND, TARIFF_LEVEL, TRIP_STATUS } from '../lib/labels.ts';
 import { useCascade } from '../ui/motion.tsx';
-import { sizeFor } from '../lib/fleet.ts';
+import { sizeFor, nameOf, fullName, under } from '../lib/fleet.ts';
 import { tripAllows } from '../lib/perms.ts';
 import { refresh, useCatalog } from '../lib/queries.ts';
 import { api, useMe } from '../lib/session.tsx';
@@ -45,7 +45,7 @@ export function TripPage() {
   const post = async (path: string, body: unknown, text: string) => done(await api.post(path, body), text);
   const fixed = !!estimate?.ok && estimate.line.fixedMinor !== null, finished = t.finishedAt !== null, canAdjust = me.can('trips.adjust') && tripAllows.adjust(t);
   return (
-    <Page scroll back={back} title={<><span className="flex min-w-0 flex-wrap items-baseline gap-x-3">{t.plate}<span className="text-lg font-normal text-ink-500">{t.providerName}</span></span><StateBadge chip meta={TRIP_STATUS[t.status]} live={t.status === 'EN_CURSO'} />{t.demo && <Badge tone="violet">Prueba</Badge>}{t.linkState && <StateBadge meta={LINK_STATE[t.linkState]} />}</>} right={<>
+    <Page scroll back={back} title={<><span className="flex min-w-0 flex-wrap items-baseline gap-x-3">{nameOf(t)}<span className="text-lg font-normal text-ink-500">{under(t, t.providerName)}</span></span><StateBadge chip meta={TRIP_STATUS[t.status]} live={t.status === 'EN_CURSO'} />{t.demo && <Badge tone="violet">Prueba</Badge>}{t.linkState && <StateBadge meta={LINK_STATE[t.linkState]} />}</>} right={<>
       {me.can('trips.void') && tripAllows.void(t) && <Button kind="ghost" onClick={() => setAction('void')}>Anular</Button>}
       {me.can('trips.close') && tripAllows.close(t) && <Button onClick={() => setAction('close')}>Cerrar viaje</Button>}
       {canAdjust && <Button icon={<Pencil size={15} aria-hidden />} onClick={() => setAction('adjust')}>{t.recognizedM === null ? 'Reconocer km' : 'Ajustar km'}</Button>}
@@ -74,7 +74,7 @@ export function TripPage() {
           <Distances t={t} finished={finished} />
           <Money t={t} estimate={estimate} loading={tariffs.isPending} error={tariffs.error} canAdd={me.can('trips.extras') && tripAllows.extras(t)} onAdd={() => setAction('extra')} />
           <Block title="Datos del viaje"><dl className="grid grid-cols-2 gap-x-3 gap-y-2.5">
-            <Fact label="Origen">{t.originName}</Fact><Fact label="Destino">{t.destinationName}</Fact><Fact label="Camión">{t.plate}</Fact><Fact label="Conductor">{t.driverName}</Fact><Fact label="Proveedor" wide>{t.providerName}</Fact>
+            <Fact label="Origen">{t.originName}</Fact><Fact label="Destino">{t.destinationName}</Fact><Fact label="Camión">{fullName(t)}</Fact><Fact label="Conductor">{t.driverName}</Fact><Fact label="Proveedor" wide>{t.providerName}</Fact>
             {t.scheduledFor && <Fact label="Salida prevista" wide>{dateTime(t.scheduledFor)}</Fact>}<Fact label="Salida">{dateTime(t.startedAt)}</Fact><Fact label="Llegada">{t.status === 'EN_CURSO' ? 'En viaje' : dateTime(t.finishedAt)}</Fact>
             <Fact label="Duración">{duration(t.status === 'EN_CURSO' && t.startedAt ? (api.now() - Date.parse(t.startedAt)) / 1000 : t.durationS)}</Fact><Fact label="Paradas">{t.startedAt ? int(t.stopCount) : null}</Fact>
             {t.closeReason && <Fact label="Cerrado por la oficina" wide>{`${t.closedByName ?? NO_DATA}: ${t.closeReason}`}</Fact>}
@@ -84,14 +84,14 @@ export function TripPage() {
         </div>
       </div>
 
-      {action === 'approve' && <Confirm title={`Aprobar viaje de ${t.plate}`} submit="Aprobar viaje" disabled={!estimate?.ok} onClose={() => setAction(null)} onConfirm={() => post(`/trips/${id}/approve`, {}, 'Viaje aprobado')}
+      {action === 'approve' && <Confirm title={`Aprobar viaje de ${nameOf(t)}`} submit="Aprobar viaje" disabled={!estimate?.ok} onClose={() => setAction(null)} onConfirm={() => post(`/trips/${id}/approve`, {}, 'Viaje aprobado')}
         changes={[{ label: 'Estado', from: TRIP_STATUS[t.status].label, to: 'Aprobado' }, { label: 'Km reconocidos', to: km(t.recognizedM) }, ...(estimate?.ok ? [
           { label: 'Tarifa', to: priceText(estimate.line, estimate.currency) }, { label: 'Importe estimado', to: money(estimate.line.totalMinor, estimate.currency), strong: true }] : [])]}>
         {estimate && !estimate.ok && <Notice tone="red">{estimate.message}</Notice>}{tariffs.error && <ErrorState compact error={tariffs.error} retry={tariffs.refetch} />}
         {t.reviewReasons.length > 0 && <Notice><p className="font-semibold">Para revisar</p><ul className="list-disc pl-5">{t.reviewReasons.map((r) => <li key={r}>{reviewText(r)}</li>)}</ul></Notice>}
         <p className="text-body text-ink-600">{fixed ? 'El viaje queda fijo.' : 'Los km quedan fijos.'}</p>
       </Confirm>}
-      {action === 'void' && <Confirm danger title={`Anular viaje de ${t.plate}`} submit="Anular viaje" reason={{ label: 'Motivo', min: 10 }} onClose={() => setAction(null)} onConfirm={(reason) => post(`/trips/${id}/void`, { reason }, 'Viaje anulado')}
+      {action === 'void' && <Confirm danger title={`Anular viaje de ${nameOf(t)}`} submit="Anular viaje" reason={{ label: 'Motivo', min: 10 }} onClose={() => setAction(null)} onConfirm={(reason) => post(`/trips/${id}/void`, { reason }, 'Viaje anulado')}
         changes={[{ label: 'Estado', from: TRIP_STATUS[t.status].label, to: 'Anulado' }, ...(estimate?.ok ? [{ label: 'Se deja de pagar', to: money(estimate.line.totalMinor, estimate.currency), strong: true }] : [])]}><p className="text-body text-ink-600">No se puede deshacer.</p></Confirm>}
       {action === 'close' && <CloseTrip t={t} last={track.data?.points.at(-1)?.t ?? null} onClose={() => setAction(null)} save={(b) => post(`/trips/${id}/close`, b, 'Viaje cerrado')} />}
       {action === 'adjust' && <AdjustKm t={t} onClose={() => setAction(null)} save={(b) => post(`/trips/${id}/adjust-km`, b, 'Km actualizados')} />}
@@ -153,7 +153,7 @@ function CloseTrip({ t, last, onClose, save }: { t: TripDetail; last: string | n
   const iso = localToIso(at), v = odo.trim() ? parseDecimal(odo) : null, start = Number(t.odometerStartKm ?? 0), short = reason.trim().length < 10;
   const badAt = !iso || Date.parse(iso) > api.now() || (!!t.startedAt && iso < t.startedAt), badOdo = odo.trim() !== '' && (v === null || Number(v) < start || Number(v) > 9_999_999);
   return (
-    <FormDialog title={`Cerrar viaje de ${t.plate}`} submit="Cerrar viaje" onClose={onClose} onSubmit={async () => { setTried(true); if (badAt || badOdo || short) return false; await save({ finishedAt: iso, odometerEndKm: v === null ? null : Number(v), reason: reason.trim() }); }}>
+    <FormDialog title={`Cerrar viaje de ${nameOf(t)}`} submit="Cerrar viaje" onClose={onClose} onSubmit={async () => { setTried(true); if (badAt || badOdo || short) return false; await save({ finishedAt: iso, odometerEndKm: v === null ? null : Number(v), reason: reason.trim() }); }}>
       <div className={cx('grid gap-3', me.odometer && 'grid-cols-2 max-md:grid-cols-1')}>
         <Field label="Llegada" required error={badAt ? 'Entre la salida y ahora.' : null}><Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></Field>
         {me.odometer && <Field label="Odómetro final" hint={`Salida: ${kmFromKm(t.odometerStartKm)}`} error={badOdo ? 'No puede ser menor al de salida.' : null}><Input inputMode="decimal" value={odo} onChange={(e) => setOdo(e.target.value)} /></Field>}
@@ -181,7 +181,7 @@ function Extra({ t, currency: initial, onClose, save }: { t: TripDetail; currenc
   const [kind, setKind] = useState<ExtraKind>('PEAJE'), [currency, setCurrency] = useState(initial), [amount, setAmount] = useState(''), [reason, setReason] = useState(''), [tried, setTried] = useState(false);
   const minor = parseMinor(amount, currency), zero = minor === null || BigInt(minor) === 0n, negative = !zero && BigInt(minor) < 0n, bad = zero || (negative && kind !== 'AJUSTE'), short = reason.trim().length < 5;
   return (
-    <FormDialog title={`Adicional de ${t.plate}`} submit="Agregar" onClose={onClose} onSubmit={async () => { setTried(true); if (bad || short) return false; await save({ kind, amountMinor: minor, currency, reason: reason.trim() }); }}>
+    <FormDialog title={`Adicional de ${nameOf(t)}`} submit="Agregar" onClose={onClose} onSubmit={async () => { setTried(true); if (bad || short) return false; await save({ kind, amountMinor: minor, currency, reason: reason.trim() }); }}>
       <div className="grid grid-cols-2 gap-3"><Field label="Tipo" required><Select value={kind} onChange={(e) => setKind(e.target.value as ExtraKind)} options={options(EXTRA_KIND)} /></Field><Field label="Moneda" required><Select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)} options={options(CURRENCY)} /></Field></div>
       <Field label="Importe" required tip={kind === 'AJUSTE' ? 'Con signo menos, descuenta' : undefined} error={bad && (tried || amount) && amount !== '-' ? (negative ? 'Solo un ajuste descuenta.' : 'Importe no válido.') : null}><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
       <Field label="Motivo" required error={tried && short ? 'Mínimo 5 letras.' : null}><Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} /></Field>

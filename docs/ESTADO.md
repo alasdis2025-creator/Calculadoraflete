@@ -37,7 +37,7 @@ Errores posibles del GPS en simulación: ±0,2 % en ruta y hasta −3 % en ciuda
 ## Qué falta antes de pagar con estos kilómetros
 
 1. **Compilar el APK definitivo (con la clave de ALAS y la dirección https) y hacer el protocolo de 16 pruebas** de [apps/mobile/README.md](../apps/mobile/README.md) en teléfonos y camiones reales. Hasta entonces el seguimiento no se puede llamar continuo.
-2. **Datos de proveedores**: cargados del Excel del 30/12/2026 (34 proveedores, 55 camiones). Faltan 33 RUC y 23 camiones sin chapa; los precios son el último de cada camión y hay que revisarlos.
+2. **Datos de proveedores**: cargados del Excel del 30/12/2026 (34 proveedores, 76 camiones). Faltan 33 RUC y la chapa de 21 camiones: se guardan como `SINCHAPA` más el número de fila del Excel, porque la chapa no se puede repetir, y en pantalla dicen «Sin chapa»; los precios son el último de cada camión y hay que revisarlos.
 3. **Copias fuera de la PC.** La base está en esta PC desde el 30/12/2026 ([BASE-LOCAL.md](BASE-LOCAL.md)), con copia diaria y restauración probada. Las copias quedan en el disco interno: no cubren una rotura del disco.
 4. **Valhalla con el mapa de Paraguay**, si quieren comparar contra la ruta teórica. Sin eso el sistema mide igual, solo por GPS ("Usar odómetro" apagado en Ajustes).
 5. **Validación del aviso de privacidad** que ve el conductor. El texto actual es un borrador.

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { CalendarClock, Check } from 'lucide-react';
-import { sizeOf } from '../../lib/fleet.ts';
+import { sizeOf, nameOf, under, named } from '../../lib/fleet.ts';
 import { countdown, dayPy, duration, localToIso, time } from '../../lib/format.ts';
 import { useCatalog } from '../../lib/queries.ts';
 import { useKeep } from '../../lib/pending.ts';
@@ -36,7 +36,7 @@ export function ScheduleTrip({ onClose }: { onClose: () => void }) {
           <p className="mb-1 text-meta font-semibold text-ink-700">Camión</p>
           <ul className="grid max-h-[196px] grid-cols-2 gap-2 overflow-y-auto p-0.5 max-[359px]:grid-cols-1">{trucks.map((t) => { const on = t.id === truck?.id; return (
             <li key={t.id}><button type="button" aria-pressed={on} onClick={() => setF({ ...f, providerId, truckId: t.id })} className={cx('relative flex min-h-[58px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left ring-1 ring-inset transition duration-150 active:scale-[.98]', on ? 'bg-brand-50 ring-brand-600' : 'ring-ink-200 hover:ring-brand-300')}>
-              <TruckGlyph size={sizeOf(t)} className={on ? 'text-brand-700' : 'text-ink-500'} /><span className="min-w-0"><b className="block text-body font-semibold text-ink-900">{t.plate}</b><span className="block truncate text-meta text-ink-500">{t.driverName}</span></span>
+              <TruckGlyph size={sizeOf(t)} className={on ? 'text-brand-700' : 'text-ink-500'} /><span className="min-w-0"><b className="line-clamp-2 text-body font-semibold leading-tight text-ink-900">{nameOf(named(t))}</b><span className="block truncate text-meta text-ink-500">{under(named(t), t.driverName)}</span></span>
               {on && <span aria-hidden className="absolute right-1.5 top-1.5 grid h-4 w-4 place-items-center rounded-full bg-brand-600 text-white"><Check size={11} strokeWidth={3} /></span>}
             </button></li>); })}</ul>
           {tried && !truck && <p className="mt-1 text-meta font-semibold text-red-700">Elegí un camión.</p>}

@@ -5,7 +5,7 @@ import { Building2, IdCard, Layers, Link2, Minus, Pencil, Phone, Plus, Truck as 
 import { boardOf, movesFor, UNIT, unitErrors, unitsBody, type Unit } from '../../lib/board.ts';
 import { errorText } from '../../lib/api.ts';
 import type { FieldDef } from '../../lib/form.ts';
-import { sizeOf } from '../../lib/fleet.ts';
+import { byName, nameOf, named, plateOf, sizeOf } from '../../lib/fleet.ts';
 import { options, TRUCK_STATE, VEHICLE } from '../../lib/labels.ts';
 import { useKeep } from '../../lib/pending.ts';
 import { refresh, useCatalog, useOptions } from '../../lib/queries.ts';
@@ -15,11 +15,13 @@ import { ChatAvatar } from '../../chat/ChatAvatar.tsx';
 import { TruckPreview } from '../../map/TruckPreview.tsx';
 import { Badge, Button, cx, Empty, ErrorState, Field, IconButton, Input, Loading, Segmented, Select, useMedia } from '../../ui/kit.tsx';
 import { FormDialog } from '../../ui/dialog.tsx';
-import { gsap, reduced, useAppear } from '../../ui/motion.tsx';
+import { gsap, reduced, reveal, useAppear } from '../../ui/motion.tsx';
 import { toast } from '../../ui/toast.tsx';
+import { Plate } from '../../ui/TruckGlyph.tsx';
 import { CatalogForm, FindBox } from './Catalog.tsx';
 import { Drivers } from './Drivers.tsx';
 import { driverFields, PROVIDER_FIELDS, truckFields } from './fields.ts';
+import { FleetSearch, type FleetHit } from './FleetSearch.tsx';
 import { PriceDialog, PriceTag } from './Price.tsx';
 import { Trucks } from './Trucks.tsx';
 
@@ -41,14 +43,18 @@ export function Fleet() {
   useAppear(rail, { from: { x: -14 }, each: 0.035 });
   const [params, setParams] = useSearchParams(), ver = params.get('ver'), view: View = ver === 'camiones' || ver === 'conductores' ? ver : 'tablero', [find, setFind] = useState('');
   const show = (v: View, text = '') => { setFind(text); setParams(v === 'tablero' ? {} : { ver: v }, { replace: true }); };
+  const [spot, setSpot] = useState<{ id: string } | null>(null);
+  const goTo = (h: FleetHit) => { setPicked(h.providerId); setSpot(h.ficha ? { id: h.ficha } : null); };
+  // El elegido queda a la vista en la lista, venga de donde venga.
+  useEffect(() => { reveal(rail.current?.querySelector('[aria-pressed=true]')); }, [picked]);
   const home = current?.active ? current.id : undefined;
   const summary = (p: Provider) => { const b = boardOf(p.id, trucks.data ?? [], drivers.data ?? []); return { b, text: `${b.trucks.length} ${b.trucks.length === 1 ? 'camión' : 'camiones'} · ${b.drivers.length} ${b.drivers.length === 1 ? 'conductor' : 'conductores'}` }; };
   return (
     <>
-      <header data-part className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2.5">
+      <header data-part className="relative z-20 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2.5">
         <h2 className="sr-only">Proveedores</h2>
         <div className="max-w-full max-md:w-full [&>div]:flex-nowrap max-md:[&_button]:flex-1 max-md:[&_button]:px-1 md:[&_button]:min-h-9 md:[&_button]:px-3.5 md:[&_button]:text-body"><Segmented<View> label="Ver" value={view} onChange={show} options={[{ value: 'tablero', label: 'Proveedores', count: providers.data?.length }, { value: 'camiones', label: 'Ver camiones', count: trucks.data?.length }, { value: 'conductores', label: 'Ver conductores', count: drivers.data?.length }]} /></div>
-        {view !== 'tablero' && <FindBox label={`Buscar en ${view}`} value={find} onChange={setFind} />}
+        {view === 'tablero' ? ready && <FleetSearch providers={list} trucks={trucks.data!} drivers={drivers.data!} onPick={goTo} /> : <FindBox label={`Buscar en ${view}`} value={find} onChange={setFind} />}
         {canEdit && <div role="group" aria-label="Añadir" className="ml-auto flex gap-2 max-md:order-first max-md:w-full max-md:gap-1.5">{ADD.map(({ kind, label, view: at }) => (
           <Button key={kind} kind={at === view ? 'primary' : 'secondary'} title={`Añadir ${label.toLowerCase()}`} disabled={kind !== 'new' && !active.length} icon={<Plus size={16} aria-hidden />} onClick={() => setEditing({ kind })} className="max-md:flex-1 max-md:!gap-1 max-md:!px-1">{label}</Button>))}</div>}
       </header>
@@ -60,7 +66,7 @@ export function Fleet() {
                 <ChatAvatar small className="!h-10 !w-10 !rounded-xl" /><span className="min-w-0 flex-1"><b className="block truncate font-semibold text-ink-900">{p.legalName}</b><span className="block truncate text-meta text-ink-500">{p.active ? text : 'Inactivo'}</span></span>
                 {p.active && missing > 0 && <span title="Falta unir" className="grid h-5 min-w-5 place-items-center rounded-full bg-amber-100 px-1 text-caption font-bold tabular-nums text-amber-900">{missing}<span className="sr-only"> sin unir</span></span>}</button></li>); })}</ul>
               : <Select aria-label="Proveedor" value={current.id} onChange={(e) => setPicked(e.target.value)} options={list.map((p) => ({ value: p.id, label: p.legalName, note: p.active ? summary(p).text : 'Inactivo', icon: <Building2 size={16} /> }))} className="!min-h-12 font-semibold" />}
-            <Board key={current.id} provider={current} trucks={trucks.data!} drivers={drivers.data!} canEdit={canEdit} edit={setEditing} show={show} />
+            <Board key={current.id} provider={current} trucks={trucks.data!} drivers={drivers.data!} canEdit={canEdit} edit={setEditing} show={show} spot={spot} />
           </div>)}
       {editing?.kind === 'new' && <SetupForm onClose={close} onDone={setWanted} />}
       {editing?.kind === 'newTruck' && <CatalogForm name="trucks" title="Nuevo camión" icon={<TruckIcon size={19} />} row={null} fields={within(truckFields(active, !!me.odometer), home)} onClose={close} />}
@@ -68,7 +74,7 @@ export function Fleet() {
       {editing?.kind === 'more' && <SetupForm provider={editing.provider} onClose={close} />}
       {editing?.kind === 'price' && <PriceDialog truck={editing.row} onClose={close} />}
       {editing?.kind === 'provider' && <CatalogForm name="providers" title={`Editar ${editing.row.legalName}`} icon={<Building2 size={19} />} row={editing.row} fields={PROVIDER_FIELDS} onClose={close} />}
-      {editing?.kind === 'truck' && <CatalogForm name="trucks" title={`Editar ${editing.row.plate}`} icon={<Pencil size={19} />} row={editing.row} fields={truckFields(active, !!me.odometer)} onClose={close} />}
+      {editing?.kind === 'truck' && <CatalogForm name="trucks" title={`Editar ${nameOf(named(editing.row))}`} icon={<Pencil size={19} />} row={editing.row} fields={truckFields(active, !!me.odometer)} onClose={close} />}
       {editing?.kind === 'driver' && <CatalogForm name="drivers" title={`Editar ${editing.row.fullName}`} icon={<UserRound size={19} />} row={editing.row} fields={driverFields(active, accounts)} onClose={close} />}
     </>
   );
@@ -76,10 +82,20 @@ export function Fleet() {
 
 interface Hold { driverId: string; from: string | null }
 const FREE = 'libres', TILE = 'grid min-w-[74px] rounded-xl px-3 py-1.5 text-center', TILE_N = 'text-xl font-light leading-tight tabular-nums', TILE_K = 'text-caption font-semibold text-ink-500';
-function Board({ provider, trucks, drivers, canEdit, edit, show }: { show: (v: View, text: string) => void; provider: Provider; trucks: Truck[]; drivers: Driver[]; canEdit: boolean; edit: (e: Editing) => void }) {
+function Board({ provider, trucks, drivers, canEdit, edit, show, spot }: { /** Lo que se buscó: se muestra y se señala un momento. */ spot: { id: string } | null; show: (v: View, text: string) => void; provider: Provider; trucks: Truck[]; drivers: Driver[]; canEdit: boolean; edit: (e: Editing) => void }) {
   const qc = useQueryClient(), save = useKeep(), b = useMemo(() => boardOf(provider.id, trucks, drivers), [provider.id, trucks, drivers]), byId = useMemo(() => new Map(b.drivers.map((d) => [d.id, d])), [b]);
   const [hold, setHold] = useState<Hold | null>(null), [waiting, setWaiting] = useState<string | null>(null), [over, setOver] = useState<string | null>(null), [busy, setBusy] = useState(false), box = useRef<HTMLElement>(null), dragged = useRef(false);
   useAppear(box, { select: '[data-ficha]', from: { y: 16, scale: 0.97 }, each: 0.04 });
+  const units = useMemo(() => [...b.trucks].sort((x, y) => byName(named(x), named(y))), [b.trucks]);
+  useEffect(() => {
+    const el = spot && box.current?.querySelector<HTMLElement>(`[data-ficha="${spot.id}"]`);
+    if (!el) return;
+    // Los precios llegan un instante después y agrandan las tarjetas: se vuelve a acomodar.
+    const grown = new ResizeObserver(() => reveal(el, true)), stop = setTimeout(() => grown.disconnect(), 1500);
+    grown.observe(el.parentElement!);
+    el.animate([{ outline: '3px solid #17729E', outlineOffset: '2px' }, { outline: '3px solid #17729E', outlineOffset: '2px', offset: 0.6 }, { outline: '3px solid transparent', outlineOffset: '8px' }], { duration: 2600, easing: 'ease-out' });
+    return () => { clearTimeout(stop); grown.disconnect(); };
+  }, [spot]);
   const joined = b.trucks.length - b.alone.length;
 
   const join = async (h: Hold, to: string | null) => {
@@ -92,7 +108,7 @@ function Board({ provider, trucks, drivers, canEdit, edit, show }: { show: (v: V
     qc.setQueryData<Truck[]>(['catalog', 'trucks'], (old) => old?.map((t) => { const m = moves.find((x) => x.truckId === t.id); return m ? { ...t, driverId: m.driverId, driverName: m.driverId ? byId.get(m.driverId)?.fullName ?? null : null } : t; }));
     if (to && !reduced()) requestAnimationFrame(() => { const el = box.current?.querySelector(`[data-ficha="${to}"]`); if (el) gsap.fromTo(el, { scale: 1.045 }, { scale: 1, duration: 0.6, ease: 'elastic.out(1,.5)', clearProps: 'transform' }); });
     try {
-      for (const m of moves) { const t = before.get(m.truckId)!; await save({ method: 'post', path: `/trucks/${t.id}/assign`, body: { driverId: m.driverId, providerId: provider.id }, label: `Asignar ${t.plate}`, was: { list: '/trucks', id: t.id, values: { driverId: t.driverId, providerId: t.providerId } } }, to ? 'Unidos' : 'Conductor libre', ...(m === moves.at(-1) ? ['catalog', 'live'] : [])); }
+      for (const m of moves) { const t = before.get(m.truckId)!; await save({ method: 'post', path: `/trucks/${t.id}/assign`, body: { driverId: m.driverId, providerId: provider.id }, label: `Asignar ${nameOf(named(t))}`, was: { list: '/trucks', id: t.id, values: { driverId: t.driverId, providerId: t.providerId } } }, to ? 'Unidos' : 'Conductor libre', ...(m === moves.at(-1) ? ['catalog', 'live'] : [])); }
     } catch (e) { toast(errorText(e)); await refresh(qc, 'catalog'); } finally { setBusy(false); }
   };
   const tapDriver = (h: Hold) => { if (dragged.current) return; if (waiting && !h.from) void join(h, waiting); else setHold(hold?.driverId === h.driverId ? null : h); };
@@ -159,12 +175,13 @@ function Board({ provider, trucks, drivers, canEdit, edit, show }: { show: (v: V
           {b.free.length ? <ul className="flex flex-wrap gap-2 max-md:-mx-4 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 max-md:pb-1">{b.free.map((d) => <li key={d.id} data-ficha={d.id} className="w-52 shrink-0">{chip(d, null)}</li>)}</ul>
             : <p className="flex min-h-11 items-center text-body text-ink-500">{b.drivers.length ? 'Todos tienen camión' : 'Sin conductores cargados'}</p>}
         </div>
-        {b.trucks.length ? <ul className="grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-3.5 p-6 max-md:p-4">{b.trucks.map((t) => {
+        {b.trucks.length ? <ul className="grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-3.5 p-6 max-md:p-4">{units.map((t) => {
           const d = t.driverId ? byId.get(t.driverId) : undefined, hot = over === t.id && hold?.from !== t.id, open = !!hold && hold.from !== t.id;
           return (
             <li key={t.id} data-ficha={t.id} data-destino={t.id} className={cx('flex flex-col rounded-2xl p-3 ring-1 transition-[box-shadow,background-color] duration-200', hot ? 'bg-brand-50 shadow-e2 ring-2 ring-brand-500' : waiting === t.id ? 'bg-brand-50 ring-2 ring-brand-400' : open ? 'bg-white ring-brand-300' : 'bg-white ring-ink-200')}>
-              <div className="flex items-start gap-1"><span className="min-w-0 flex-1 pl-1"><b className="block truncate text-base font-semibold tracking-wide text-ink-900">{t.plate}</b><span className="block truncate text-meta text-ink-500">{VEHICLE[t.vehicleType]}</span>{t.status !== 'ACTIVO' && <span className="text-meta font-semibold text-amber-800">{TRUCK_STATE[t.status].label}</span>}</span>
-                <span aria-hidden className="w-24 shrink-0"><TruckPreview size={sizeOf(t)} className="w-full" /></span>{canEdit && <IconButton label={`Editar ${t.plate}`} onClick={() => edit({ kind: 'truck', row: t })} className="-mr-1 !h-8 !w-8 text-ink-400"><Pencil size={14} aria-hidden /></IconButton>}</div>
+              <div className="flex items-start gap-1 pl-1"><b title={nameOf(named(t))} className="line-clamp-2 min-w-0 flex-1 pt-1 text-sm font-semibold leading-[18px] text-ink-900">{nameOf(named(t))}</b>{canEdit && <IconButton label={`Editar ${nameOf(named(t))}`} onClick={() => edit({ kind: 'truck', row: t })} className="-mr-1 !h-8 !w-8 text-ink-400"><Pencil size={14} aria-hidden /></IconButton>}</div>
+              <div className="mt-1 flex items-center justify-between gap-2 pl-1"><span className="min-w-0"><Plate>{plateOf(named(t))}</Plate><span className="mt-1 block truncate text-meta text-ink-500">{VEHICLE[t.vehicleType]}</span>{t.status !== 'ACTIVO' && <span className="text-meta font-semibold text-amber-800">{TRUCK_STATE[t.status].label}</span>}</span>
+                <span aria-hidden className="w-[88px] shrink-0"><TruckPreview size={sizeOf(t)} className="w-full" /></span></div>
               <PriceTag truck={t} onEdit={canEdit ? (row) => edit({ kind: 'price', row }) : undefined} className={cx('mb-2.5 mt-1 self-start', canEdit ? '-ml-1.5' : 'pl-1')} />
               <div className="mt-auto">{d ? <div onClickCapture={(e) => { if (hold && hold.driverId !== d.id && !dragged.current && !(e.target as Element).closest('[data-quitar]')) { e.stopPropagation(); tapSlot(t.id); } }}>{chip(d, t.id)}</div>
                 : t.driverId ? <p className="flex min-h-11 items-center rounded-xl bg-ink-100 px-3 text-body text-ink-700">{t.driverName}</p>

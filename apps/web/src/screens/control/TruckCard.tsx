@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { BatteryMedium, ChevronLeft, ChevronRight, CirclePause, MessageCircle, Clock3, Gauge, MapPin, Satellite, TriangleAlert, UserRound, Wifi, type LucideIcon } from 'lucide-react';
 import { openChat } from '../../lib/chat.ts';
-import { sizeOf } from '../../lib/fleet.ts';
+import { sizeOf, nameOf, plateOf } from '../../lib/fleet.ts';
 import { ago, dateTime, dec, duration, int, km, money, NO_DATA, price, speed, timeS } from '../../lib/format.ts';
 import { GPS_STATE, LINK_STATE, type Tone } from '../../lib/labels.ts';
 import { estimateTrip } from '../../lib/estimate.ts';
@@ -14,7 +14,7 @@ import { TruckLive } from '../../map/TruckPreview.tsx';
 import { Badge, buttonClass, cx, Dot, ErrorState, Fact, useNow } from '../../ui/kit.tsx';
 import { Num } from '../../ui/motion.tsx';
 import { SIZE } from '../../ui/SizePicker.tsx';
-import { TruckGlyph } from '../../ui/TruckGlyph.tsx';
+import { Plate, TruckGlyph } from '../../ui/TruckGlyph.tsx';
 
 const PILL = { EN_MOVIMIENTO: 'bg-emerald-50 text-emerald-800', DETENIDO: 'bg-amber-50 text-amber-900', SIN_SENAL_GPS: 'bg-red-50 text-red-700', SIN_CONEXION: 'bg-ink-100 text-ink-700' } as const;
 export const Dots = () => <span aria-hidden className="alas-dots"><i /><i /><i /></span>;
@@ -62,13 +62,14 @@ export function TruckCard({ t, trip, now, open, fold, onBack, bare }: { /** Sin 
         <header className="flex items-center justify-between gap-2"><button type="button" onClick={onBack} aria-label="Volver al resumen" className="-ml-2 grid h-9 w-9 place-items-center rounded-xl text-ink-600 transition-colors hover:bg-white hover:text-brand-700"><ChevronLeft size={18} aria-hidden /></button><StatusPill t={t} />{fold}</header>
         <div className={cx('flex justify-center', !open && 'angosto:hidden')}><TruckLive key={t.truckId + sizeOf(t)} size={sizeOf(t)} speedMps={t.tripId && truckStatus(t) === 'EN_MOVIMIENTO' ? Math.max(1, t.speedMps ?? 1) : 0} off={!!t.tripId && ['SIN_CONEXION', 'SIN_SENAL_GPS'].includes(truckStatus(t))} className="h-[110px] w-auto" /></div>
         <div data-a className="flex items-end justify-between gap-3">
-          <div className="min-w-0"><h2 className="figure text-[30px]">{t.plate}</h2>{t.demo && <Badge tone="violet">Prueba</Badge>}<p className="truncate text-body font-semibold text-ink-800" title={t.providerName}>{t.providerName}</p><p className="flex items-center gap-1.5 text-meta text-ink-500"><TruckGlyph size={sizeOf(t)} height={14} className="shrink-0 text-brand-600" />Camión {SIZE[sizeOf(t)].toLowerCase()}</p></div>
+          <div className="min-w-0"><h2 className={cx(plateOf(t) ? 'line-clamp-2 text-[19px] font-semibold leading-6 text-ink-900' : 'figure text-[30px]')}>{nameOf(t)}</h2><Plate className="my-1 mr-1.5">{plateOf(t)}</Plate>{t.demo && <Badge tone="violet">Prueba</Badge>}<p className="truncate text-body font-semibold text-ink-800" title={t.providerName}>{t.providerName}</p><p className="flex items-center gap-1.5 text-meta text-ink-500"><TruckGlyph size={sizeOf(t)} height={14} className="shrink-0 text-brand-600" />Camión {SIZE[sizeOf(t)].toLowerCase()}</p></div>
           {t.tripId && <p className="shrink-0 text-right"><span className="figure block text-[30px] text-brand-700"><Num intro value={t.gpsTime ? t.distanceM : null} format={km} /></span><span className="flex items-center justify-end gap-1.5 text-meta text-ink-500">{t.linkState === 'EN_LINEA' && <Dot tone="green" live />}recorridos</span></p>}
         </div>
       </div>}
       <div className={cx(!open && 'angosto:hidden')}>
         {t.tripId && trip && me.can('prices.view') && <Price t={t} trip={trip} />}
-        {t.tripId && <dl data-a className="mt-4"><Fact label="Conductor"><b className="font-semibold">{t.driverName ?? NO_DATA}</b></Fact></dl>}
+        {(t.city || t.tripId) && <dl data-a className="mt-4 grid gap-3">{t.city && <Fact label={t.tripId ? 'Ciudad actual' : 'Última ciudad'}><b className="flex items-start gap-1 font-semibold text-brand-700"><MapPin size={15} aria-hidden className="mt-0.5 shrink-0" />{t.city}</b></Fact>}
+          {t.tripId && <Fact label="Conductor"><b className="font-semibold">{t.driverName ?? NO_DATA}</b></Fact>}</dl>}
         {t.tripId && <dl className="mt-4 grid grid-cols-2 gap-2">
           <Tile icon={Gauge} label="Velocidad"><Num intro value={t.speedMps} format={speed} /></Tile>
           <Tile icon={Clock3} label="En viaje">{seconds === null ? NO_DATA : duration(seconds)}</Tile>

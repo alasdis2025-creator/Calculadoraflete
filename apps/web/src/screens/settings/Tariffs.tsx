@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarX2, Plus, Tag } from 'lucide-react';
 import type { Currency, TariffLevel } from '@alas/core/types';
+import { fullName, named } from '../../lib/fleet.ts';
 import { date, dayPy, money, NO_DATA, parseDecimal, parseMinor, price } from '../../lib/format.ts';
 import { CURRENCY, options, TARIFF_LEVEL, VEHICLE, type Tone } from '../../lib/labels.ts';
 import { refresh, useCatalog, useOptions } from '../../lib/queries.ts';
@@ -14,9 +15,9 @@ import { DataTable, type Column } from '../../ui/table.tsx';
 import { toast } from '../../ui/toast.tsx';
 import { SectionHead, Who } from './Catalog.tsx';
 
-type Row = TariffRow & { providerName?: string | null; plate?: string | null; routeName?: string | null };
+type Row = TariffRow & { providerName?: string | null; plate?: string | null; truckName?: string | null; routeName?: string | null };
 const STATE: Record<Validity, { label: string; tone: Tone }> = { VIGENTE: { label: 'Vigente', tone: 'green' }, FUTURA: { label: 'Futura', tone: 'brand' }, CERRADA: { label: 'Cerrada', tone: 'slate' } };
-const scopeText = (t: Row) => [t.plate, t.providerName, t.routeName, t.vehicleType && VEHICLE[t.vehicleType]].filter(Boolean).join(', ') || 'Todos los viajes';
+const scopeText = (t: Row) => [fullName(t), t.providerName, t.routeName, t.vehicleType && VEHICLE[t.vehicleType]].filter(Boolean).join(', ') || 'Todos los viajes';
 
 export function Tariffs() {
   const me = useMe(), canEdit = me.can('catalog.edit'), q = useCatalog('tariffs'), today = dayPy(api.now());
@@ -43,7 +44,7 @@ function NewTariff({ onClose }: { onClose: () => void }) {
   const [f, setF] = useState({ truckId: '', providerId: '', vehicleType: '', routeId: '', price: '', currency: 'PYG', validFrom: dayPy(api.now()), validTo: '', notes: '' });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   const lists = {
-    truckId: { label: 'Camión', options: useOptions(useCatalog('trucks').data, (t) => t.plate) }, providerId: { label: 'Proveedor', options: useOptions(useCatalog('providers').data?.filter((p) => p.active), (p) => p.legalName) },
+    truckId: { label: 'Camión', options: useOptions(useCatalog('trucks').data, (t) => fullName(named(t))) }, providerId: { label: 'Proveedor', options: useOptions(useCatalog('providers').data?.filter((p) => p.active), (p) => p.legalName) },
     vehicleType: { label: 'Tipo de vehículo', options: options(VEHICLE) }, routeId: { label: 'Ruta', options: useOptions(useCatalog('routes').data?.filter((r) => r.active), (r) => r.name) },
   };
   const cur = f.currency as Currency, amount = mode === 'km' ? parseDecimal(f.price) : parseMinor(f.price, cur);

@@ -7,11 +7,12 @@ import type { TruckPosition } from './truck-motion.ts';
 import { bearing, metersBetween, splitLine } from './truck-path.ts';
 import type { Pt } from './truck-path.ts';
 import { TRUCK_STATUS, truckStatus } from './truck-status.ts';
+import { nameOf } from '../lib/fleet.ts';
 import type { LiveTruck, Place, Stop, Track, TrackPoint, TruckStatus } from './types.ts';
 
 // ───────── Camiones ─────────
 
-export interface TruckProps { id: string; plate: string; status: TruckStatus; color: string; icon: string; /** Marca sobre el modelo 3D. Vacía si anda normal. */ badge: string; heading: number; sinGps: boolean; falla: 0 | 1; }
+export interface TruckProps { id: string; /** Lo que se lee al lado del camión. */ name: string; status: TruckStatus; color: string; icon: string; /** Marca sobre el modelo 3D. Vacía si anda normal. */ badge: string; heading: number; sinGps: boolean; falla: 0 | 1; }
 export interface GroupProps { /** Posición en la lista de grupos. */ grupo: number; cantidad: number; fallas: number; }
 
 export const TRUCK_ICONS = {
@@ -48,7 +49,7 @@ export function truckFeatures(
       type: 'Feature' as const,
       geometry: { type: 'Point' as const, coordinates: [p.lon, p.lat] },
       properties: {
-        id: t.truckId, plate: t.plate, status, color: TRUCK_STATUS[status].color, icon, badge: truckBadge(status, sinGps),
+        id: t.truckId, name: nameOf(t), status, color: TRUCK_STATUS[status].color, icon, badge: truckBadge(status, sinGps),
         heading: icon === TRUCK_ICONS.rumbo ? Math.round(p.headingDeg!) : 0,
         sinGps, falla: sinGps || status === 'SIN_CONEXION' ? 1 as const : 0 as const,
       },

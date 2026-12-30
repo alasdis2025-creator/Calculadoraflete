@@ -71,7 +71,7 @@ export function createPush(ctx: Ctx, opts: { send?: PushSend | undefined; onErro
 
   async function events(now: Date): Promise<Event[]> {
     const recent = new Date(+now - 30 * 60_000), out: Event[] = [];
-    for (const m of await db.query(`select m.id, m.provider_id, m.from_office, m.kind, m.body, m.lat, m.lon, m.created_at, k.plate, p.legal_name as provider_name, d.full_name as driver_name
+    for (const m of await db.query(`select m.id, m.provider_id, m.from_office, m.kind, m.body, m.lat, m.lon, m.created_at, coalesce(nullif(k.model, ''), k.plate) as plate, p.legal_name as provider_name, d.full_name as driver_name
         from messages m join providers p on p.id = m.provider_id left join trucks k on k.id = m.truck_id left join drivers d on d.id = m.driver_id where m.created_at > $1 order by m.seq`, [recent])) {
       const report = m.kind === 'TEXTO' ? null : REPORT[m.kind as keyof typeof REPORT], who = words(m.plate, m.provider_name);
       out.push({ key: `m:${m.id}`, at: m.created_at, trip: false, providerId: m.from_office ? m.provider_id : null, note: {
@@ -83,17 +83,17 @@ export function createPush(ctx: Ctx, opts: { send?: PushSend | undefined; onErro
         union all select 'f:' || id, 'FIN', finished_at, id, null from trips where not demo and finished_at > $1 and status <> 'ANULADO'
         union all select 's:' || s.id || case when s.kind = 'EN_DESTINO' then ':d' else '' end, case when s.kind = 'EN_DESTINO' then 'LLEGADA' else 'PARADA' end, s.started_at + s.duration_s * interval '1 second', s.trip_id, pl.name
           from stops s join trips t on t.id = s.trip_id left join places pl on pl.id = s.place_id where not t.demo and s.ended_at is null and t.status = 'EN_CURSO' and s.kind in ('EN_DESTINO','PROLONGADA','POSIBLE_INCIDENCIA') and s.started_at > $2
-      ) select e.key, e.kind, e.at, e.place, t.id as trip_id, t.truck_id, t.started_at, t.finished_at, coalesce(t.recognized_m, t.gps_m)::float8 as distance_m, k.plate, d.full_name as driver_name, coalesce(pd.name, t.destination_text) as destination
+      ) select e.key, e.kind, e.at, e.place, t.id as trip_id, t.truck_id, t.started_at, t.finished_at, coalesce(t.recognized_m, t.gps_m)::float8 as distance_m, coalesce(nullif(k.model, ''), k.plate) as plate, d.full_name as driver_name, coalesce(pd.name, t.destination_text) as destination
         from e join trips t on t.id = e.trip_id join trucks k on k.id = t.truck_id left join drivers d on d.id = t.driver_id left join places pd on pd.id = t.destination_place_id order by e.at`, [recent, new Date(+now - 6 * 3600_000)]);
     for (const e of rows) {
       const text = { INICIO: ['Inició viaje', e.destination && `Hacia ${e.destination}`], FIN: ['Finalizó viaje', e.distance_m !== null && `${(e.distance_m / 1000).toLocaleString('es-PY', { maximumFractionDigits: 1 })} km`], LLEGADA: ['Llegó a destino', e.place ?? e.destination], PARADA: ['Parada larga', e.place] }[e.kind as string]!;
       out.push({ key: e.key, at: e.at, trip: true, providerId: null, note: { title: `${e.plate} · ${text[0]}`, body: cut(words(text[1], e.driver_name)), tag: `viaje:${e.trip_id}`, url: e.kind === 'FIN' ? `/viajes/${e.trip_id}` : link({ camion: e.truck_id }) } });
     }
     // Un camión que dejó de transmitir: a la oficina y al proveedor, que tiene el teléfono a mano.
-    for (const a of await db.query(`select a.id, a.kind, a.detail, a.created_at, t.id as trip_id, t.truck_id, t.provider_id, k.plate, d.full_name as driver_name from alerts a join trips t on t.id = a.trip_id join trucks k on k.id = t.truck_id left join drivers d on d.id = t.driver_id
+    for (const a of await db.query(`select a.id, a.kind, a.detail, a.created_at, t.id as trip_id, t.truck_id, t.provider_id, coalesce(nullif(k.model, ''), k.plate) as plate, d.full_name as driver_name from alerts a join trips t on t.id = a.trip_id join trucks k on k.id = t.truck_id left join drivers d on d.id = t.driver_id
         where a.kind in ('PERDIDA_GPS','SIN_SINCRONIZAR') and a.created_at > $1 and a.resolved_at is null and t.status = 'EN_CURSO'`, [recent]))
       for (const [key, providerId] of [['a', null], ['ap', a.provider_id]] as const) out.push({ key: `${key}:${a.id}`, at: a.created_at, trip: true, providerId, note: { title: `${a.plate} · ${a.kind === 'PERDIDA_GPS' ? 'Sin GPS' : 'Sin transmitir'}`, body: cut(words(a.detail, a.driver_name)), tag: `viaje:${a.trip_id}`, url: link({ camion: a.truck_id }), urgent: true } });
-    for (const t of await db.query(`select t.id, t.truck_id, t.provider_id, t.scheduled_for, t.created_at, k.plate, d.full_name as driver_name from trips t join trucks k on k.id = t.truck_id join drivers d on d.id = t.driver_id
+    for (const t of await db.query(`select t.id, t.truck_id, t.provider_id, t.scheduled_for, t.created_at, coalesce(nullif(k.model, ''), k.plate) as plate, d.full_name as driver_name from trips t join trucks k on k.id = t.truck_id join drivers d on d.id = t.driver_id
         where t.status = 'PROGRAMADO' and t.scheduled_for > t.created_at and (t.created_at > $1 or t.scheduled_for between $1 and $2)`, [recent, new Date(+now + SOON_MIN * 60_000)])) {
       const soon = new Date(+t.scheduled_for - SOON_MIN * 60_000), when = clock.format(t.scheduled_for).replace(',', ''), go = link({ camion: t.truck_id, iniciar: '1' });
       const say = (key: string, at: Date, title: string, body: string, providerId: string | null, urgent = false) => { if (at <= now && at > recent) out.push({ key: `${key}:${t.id}`, at, trip: true, providerId, note: { title: `${t.plate} · ${title}`, body: cut(body), tag: `viaje:${t.id}`, url: go, urgent } }); };

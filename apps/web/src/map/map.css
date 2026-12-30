@@ -1,4 +1,4 @@
-/* Fichas de los camiones. Medidas iguales a TAG_SIZE y STEM_PX de tag-layout.ts. Sin backdrop-blur. */
+/* Fichas de los camiones. Ancho y alto máximo iguales a TAG_SIZE y STEM_PX de tag-layout.ts. Sin backdrop-blur. */
 .alas-tags { position: absolute; inset: 0; pointer-events: none; --stem: 24px; font-family: 'Inter Variable', Inter, system-ui, sans-serif; }
 /* `left/top` y no `inset`: el origen de la ficha es el punto exacto del camión. */
 .alas-tag { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; --tone: #10B981; }
@@ -23,7 +23,7 @@
 .alas-tags-3d .alas-tag-below .alas-tag-stem { bottom: auto; top: calc(var(--stem) * .52); height: calc(var(--stem) * .48 + 2px); }
 
 .alas-tag-card {
-  position: absolute; left: calc(var(--dx, 0px) - 110px); bottom: var(--stem); width: 220px; height: 90px; box-sizing: border-box; padding: 10px 12px 0 10px;
+  position: absolute; left: calc(var(--dx, 0px) - 110px); bottom: var(--stem); width: 220px; max-height: 128px; box-sizing: border-box; padding: 10px 12px 0 10px;
   display: flex; flex-direction: column; text-align: left; white-space: nowrap; border: 0; border-radius: 16px; background: #fff; color: #132437; font-family: inherit;
   box-shadow: 0 0 0 .5px rgba(19, 36, 55, .1), 0 14px 28px -12px rgba(11, 58, 85, .4); cursor: pointer;
 }
@@ -31,15 +31,22 @@
 .alas-tag-card:focus-visible { outline: 2px solid #17729E; outline-offset: 2px; }
 .alas-tag-selected .alas-tag-card { box-shadow: 0 0 0 1.5px #17729E, 0 16px 30px -12px rgba(11, 58, 85, .5); }
 /* Arriba, de quién es y qué camión; abajo, en chico, cómo va. */
-.alas-tag-head { display: flex; align-items: center; gap: 10px; height: 42px; }
+.alas-tag-head { display: flex; align-items: center; gap: 10px; min-height: 40px; }
 .alas-tag-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(#17729E, #0B4A6B); }
 .alas-tag-icon svg { width: 27px; height: 17px; fill: #fff; fill-rule: evenodd; }
 .alas-tag-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .alas-tag-provider { overflow: hidden; text-overflow: ellipsis; font-size: 14px; line-height: 18px; font-weight: 700; letter-spacing: -.01em; }
+/* Sin descripción no deja el renglón vacío. */
+.alas-tag-name { overflow: hidden; text-overflow: ellipsis; margin-top: -2px; font-size: 12px; line-height: 16px; font-weight: 500; color: #334155; }
+.alas-tag-name:empty { display: none; }
 .alas-tag-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .alas-tag-plate { padding: 0 7px; border-radius: 6px; background: #E3F0F7; box-shadow: inset 0 0 0 1px rgba(23, 114, 158, .28); font-size: 12.5px; line-height: 20px; font-weight: 700; letter-spacing: .04em; color: #0B4A6B; }
 .alas-tag-km { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: #334155; }
-.alas-tag-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; margin-top: 8px; padding-left: 2px; border-top: 1px solid #EAEFF5; }
+/* Dónde está, con su pin. */
+.alas-tag-city { position: relative; overflow: hidden; text-overflow: ellipsis; margin-top: 6px; padding-left: 18px; font-size: 12px; line-height: 16px; font-weight: 600; color: #0D5B83; }
+.alas-tag-city:empty { display: none; }
+.alas-tag-city::before { content: ''; position: absolute; left: 3px; top: 2px; width: 9px; height: 9px; box-sizing: border-box; border: 2.5px solid currentColor; border-radius: 50% 50% 50% 0; rotate: -45deg; }
+.alas-tag-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; margin-top: 7px; padding-left: 2px; border-top: 1px solid #EAEFF5; }
 .alas-tag-since { font-size: 10.5px; font-variant-numeric: tabular-nums; color: #5B6B7C; }
 .alas-tag-chips { display: flex; gap: 6px; }
 
@@ -67,7 +74,8 @@
 .noche .alas-tag-card { background: #12223C; color: #EDF3FB; box-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 14px 28px -12px rgba(0, 0, 0, .7); }
 .noche .alas-tag-selected .alas-tag-card { box-shadow: 0 0 0 1.5px #5CB3DC, 0 16px 30px -12px rgba(0, 0, 0, .75); }
 .noche .alas-tag-plate { background: rgba(92, 179, 220, .16); box-shadow: inset 0 0 0 1px rgba(92, 179, 220, .35); color: #A9D7F1; }
-.noche .alas-tag-km { color: #D5E0EC; }
+.noche .alas-tag-name, .noche .alas-tag-km { color: #D5E0EC; }
+.noche .alas-tag-city { color: #A9D7F1; }
 .noche .alas-tag-foot { border-color: rgba(255, 255, 255, .1); }
 .noche .alas-tag-since { color: #9DAEC3; }
 .noche .alas-tag-stem { background: rgba(255, 255, 255, .55); }

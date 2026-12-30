@@ -9,6 +9,10 @@ export type TruckSize = 'CHICO' | 'GRANDE' | 'ABIERTO';
 export interface LiveTruck {
   truckId: Uuid;
   plate: string;
+  /** Descripción que le puso la oficina. */
+  truckName?: string | null | undefined;
+  /** Ciudad de su última posición, o cerca de cuál. */
+  city?: string | null | undefined;
   /** Si falta, se dibuja el grande. */
   size?: TruckSize | undefined;
   providerId: Uuid;

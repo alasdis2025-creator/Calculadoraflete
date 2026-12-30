@@ -6,6 +6,7 @@ import type { CameraRef } from '@maplibre/maplibre-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { simplify } from '@alas/core/gps';
 import { destinationOf } from '../../domain/destination.ts';
+import { nameById } from '../../domain/truck.ts';
 import { fmtDuration, fmtKm, fmtSpeed, NO_DATA } from '../../domain/format.ts';
 import type { PointRow, TripRow } from '../../data/store.ts';
 import { lastStorageError } from '../../platform/tracking.ts';
@@ -67,7 +68,7 @@ export function TrackMap({ tripId }: { tripId: string }) {
   const fresh = rt.recorder.lastFixAt !== null && now - rt.recorder.lastFixAt < 30_000;
   const camera = live || !view.bounds ? { center: [last.lon, last.lat] as [number, number], zoom: 11 } : { bounds: view.bounds, padding: { top: 60, right: 40, bottom: 60, left: 40 } };
   return (
-    <Frame title={`${trip.plate} · ${fmtKm(trip.distance_m)}`}>
+    <Frame title={`${nameById(rt.bootstrap()?.trucks, trip.truck_id, trip.plate)} · ${fmtKm(trip.distance_m)}`}>
       <Map style={{ flex: 1 }} mapStyle={style} attribution logo={false} touchPitch={false} onDidFinishLoadingMap={() => setReady(true)} onRegionWillChange={(e) => { if (e.nativeEvent.userInteraction) setFollow(false); }}>
         <Camera ref={cam} initialViewState={camera} />
         <GuideLine guide={live ? guide : null} night={night} still={still} />
@@ -86,7 +87,7 @@ export function TrackMap({ tripId }: { tripId: string }) {
         {/* Lo que impide registrar no puede quedar tapado por el mapa. */}
         {lastStorageError ? <Notice tone="bad">Viaje sin guardar. Avisá a la oficina.</Notice> : null}
         {phoneGate(rt.recorder.phone) ? <Ready quiet /> : null}
-        <View style={{ backgroundColor: c.card, borderRadius: 16, padding: 14 }} pointerEvents="none"><Stats><Stat label="Recorrido" value={fmtKm(trip.distance_m)} /><Stat label="Tiempo" value={fmtDuration(now - trip.started_ms)} /><Stat label="Velocidad" value={fresh ? fmtSpeed(lastFix?.speedMps ?? null) : NO_DATA} /></Stats></View>
+        <View style={{ backgroundColor: c.card, borderRadius: 16, padding: 14 }} pointerEvents="none"><Stats><Stat label="Recorrido" value={fmtKm(trip.distance_m)} /><Stat label="En viaje" value={fmtDuration(now - trip.started_ms)} /><Stat label="Velocidad" value={fresh ? fmtSpeed(lastFix?.speedMps ?? null) : NO_DATA} /></Stats></View>
       </View> : null}
       {live && (guide || !follow) ? <View style={{ position: 'absolute', left: 12, right: 12, bottom: 44, gap: 10 }} pointerEvents="box-none">
         {guide ? <GuidePill guide={guide} still={still} onPress={showAll} /> : null}

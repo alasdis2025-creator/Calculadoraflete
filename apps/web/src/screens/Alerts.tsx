@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Bell, Building2, Check, MessageCircle } from 'lucide-react';
+import { nameOf, plateOf, fullName } from '../lib/fleet.ts';
 import { openChat } from '../lib/chat.ts';
 import { ago, dateTime, NO_DATA } from '../lib/format.ts';
 import { ACTIVITY_KIND, ALERT_KIND, options } from '../lib/labels.ts';
@@ -34,7 +35,7 @@ function Pending({ f, open }: { f: Filters; open: boolean }) {
   const columns: Column<AlertRow>[] = [
     { key: 'k', head: 'Alerta', w: '168px', cell: (a) => <StateBadge meta={ALERT_KIND[a.kind]} /> },
     { key: 'd', head: 'Detalle', w: 'minmax(240px,2.4fr)', cell: (a) => <span title={a.detail}>{a.detail}</span> },
-    { key: 'p', head: 'Camión', w: '88px', cell: (a) => <Val strong>{a.plate}</Val> },
+    { key: 'p', head: 'Camión', w: 'minmax(150px,1.2fr)', cell: (a) => (a.plate ? <span title={fullName(a)}><b className="block truncate font-semibold leading-tight">{nameOf(a)}</b><span className="block truncate text-meta leading-tight text-ink-500">{plateOf(a)}</span></span> : <Val>{null}</Val>) },
     { key: 'v', head: 'Proveedor', w: 'minmax(130px,1fr)', cell: (a) => <Val>{a.providerName}</Val> },
     { key: 't', head: 'Viaje', w: '96px', cell: (a) => (a.tripId ? <Link to={`/viajes/${a.tripId}`} className="font-semibold text-brand-700 hover:underline">{a.tripCode ?? 'Ver'}</Link> : <Val>{null}</Val>) },
     { key: 'a', head: 'Desde', w: '96px', cell: (a) => <time dateTime={a.createdAt} title={dateTime(a.createdAt)}>{ago(a.createdAt, now)}</time> },
@@ -51,7 +52,7 @@ function Detail({ a, onClose }: { a: AlertRow; onClose: () => void }) {
   const save = useKeep(), [text, setText] = useState(''), [tried, setTried] = useState(false), short = text.trim().length < 3, title = ALERT_KIND[a.kind]?.label ?? 'Alerta';
   const info = <>
     <p className="text-sm text-ink-900">{a.detail}</p>
-    <dl className="grid grid-cols-2 gap-3"><Fact label="Camión">{a.plate}</Fact><Fact label="Fecha">{dateTime(a.createdAt)}</Fact><Fact label="Proveedor">{a.providerName}</Fact>
+    <dl className="grid grid-cols-2 gap-3"><Fact label="Camión">{fullName(a)}</Fact><Fact label="Fecha">{dateTime(a.createdAt)}</Fact><Fact label="Proveedor">{a.providerName}</Fact>
       <Fact label="Viaje">{a.tripId ? <Link className="font-semibold text-brand-700 underline" to={`/viajes/${a.tripId}`}>{a.tripCode ?? 'Ver viaje'}</Link> : null}</Fact></dl>
   </>;
   if (a.resolvedAt) return (

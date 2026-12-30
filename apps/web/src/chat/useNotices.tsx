@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, CircleCheck, CirclePause, Flag, MessageCircle, Play, SatelliteDish, type LucideIcon } from 'lucide-react';
+import { nameOf } from '../lib/fleet.ts';
 import { mapLink, noticeKey, tell, worthTelling } from '../lib/activity.ts';
 import { openChat, useChats, useChatView } from '../lib/chat.ts';
 import { enablePush, usePush } from '../lib/push.ts';
@@ -29,7 +30,7 @@ export function useNotices() {
     if (fresh.some((a) => a.kind === 'REPORTE' || a.kind === 'ALERTA')) { void qc.invalidateQueries({ queryKey: ['dashboard'] }); void qc.invalidateQueries({ queryKey: ['/alerts'] }); }
     for (const a of fresh.filter(worthTelling).toReversed()) {
       const s = tell(a, api.now()), Icon = noticeIcon(a), link = mapLink(a, s.title);
-      notify({ id: noticeKey(a), icon: <Icon size={18} />, title: [a.plate ?? a.providerName, s.title].filter(Boolean).join(' · '), text: s.detail || (a.driverName ?? a.providerName ?? ''), urgent: s.urgent,
+      notify({ id: noticeKey(a), icon: <Icon size={18} />, title: [nameOf(a) || a.providerName, s.title].filter(Boolean).join(' · '), text: s.detail || (a.driverName ?? a.providerName ?? ''), urgent: s.urgent,
         go: () => { if (a.kind === 'REPORTE') openChat(a.providerId); if (link) void go(link); else if (a.kind !== 'REPORTE' && a.tripId) void go(`/viajes/${a.tripId}`); } });
     }
   }, [recent, qc, go]);

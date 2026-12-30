@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { fmtAgo, fmtDateTime, fmtKm, NO_DATA } from '../../domain/format.ts';
+import { nameById, truckNote, truckTitle } from '../../domain/truck.ts';
 import { availableUpdate, openUpdate } from '../../platform/update.ts';
 import { Button, Card, confirm, Notice, Page, Row, Stat, Stats, T, useAction, useApp, useNow } from '../kit.tsx';
 import { Ready } from '../ready.tsx';
@@ -18,14 +19,14 @@ export function Home() {
       <Ready />
       {trip ? (
         <Card onPress={() => go({ name: 'viaje' })}>
-          <Row label="En viaje" value={trip.plate} tone="ok" />
-          <Stats><Stat hero label="GPS" value={trip.last_seq ? fmtKm(trip.distance_m) : NO_DATA} /></Stats>
+          <Row label="En viaje" value={nameById(boot?.trucks, trip.truck_id, trip.plate)} tone="ok" />
+          <Stats><Stat hero label="Recorrido" value={trip.last_seq ? fmtKm(trip.distance_m) : NO_DATA} /></Stats>
         </Card>
       ) : null}
       {foreign ? (
         <Card>
           <T bold>Viaje abierto en otro teléfono</T>
-          <T>{foreign.plate} · {fmtDateTime(foreign.startedAt ? Date.parse(foreign.startedAt) : null)}</T>
+          <T>{truckTitle(foreign)} · {fmtDateTime(foreign.startedAt ? Date.parse(foreign.startedAt) : null)}</T>
           <Button label="Continuar acá" busy={busy} onPress={() => run(async () => {
             if (await confirm('¿Continuar acá?', 'Solo si el otro teléfono ya no registra.', 'Continuar')) { rt.adopt(foreign); go({ name: 'viaje' }); }
           })} />
@@ -45,7 +46,7 @@ export function Home() {
         <Row label="Último envío" value={fmtAgo(rt.engine.state().lastContactMs, now)} />
         {others > 0 ? <Row label="De otro conductor" value={String(others)} tone="warn" /> : null}
       </Card>
-      {boot ? boot.trucks.length ? <Card>{boot.trucks.map((k) => <Row key={k.id} label={[k.brand, k.model].filter(Boolean).join(' ') || 'Camión'} value={k.plate} />)}</Card>
+      {boot ? boot.trucks.length ? <Card>{boot.trucks.map((k) => <Row key={k.id} label={truckNote(k) || 'Camión'} value={truckTitle(k)} />)}</Card>
         : <Notice tone="warn">Sin camión asignado. Avisá a la oficina.</Notice> : <Notice tone="warn">Conectate para ver tus camiones.</Notice>}
       <Button kind="plain" label="Historial" onPress={() => go({ name: 'historial' })} />
       <Button kind="plain" label="Ajustes" onPress={() => go({ name: 'ajustes' })} />

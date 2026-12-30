@@ -2,7 +2,8 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Building2, FileText, Play, Radio, Route as RouteIcon, Truck as TruckIcon } from 'lucide-react';
-import { sizeOf } from '../lib/fleet.ts';
+import { sizeOf, nameOf, fullName, under, named, byName } from '../lib/fleet.ts';
+import { finds } from '../lib/search.ts';
 import { ago, dateTime, duration, km } from '../lib/format.ts';
 import { useCatalog, useOptions, usePaged } from '../lib/queries.ts';
 import { api, useMe } from '../lib/session.tsx';
@@ -50,24 +51,22 @@ function Tile({ to, label, glyph, tint, plate, state, who, main, sub, action }: 
     </li>
   );
 }
-const has = (word: string, ...texts: (string | null | undefined)[]) => !word || texts.some((x) => x?.toLowerCase().includes(word.toLowerCase()));
-
 /** Tablero: quién está parado, quién anda y qué terminó. */
 export function Trips() {
   const me = useMe(), now = useNow(15_000), [detail, setDetail] = useState<Trip | null>(null), f = useFilters('todo'), { q, providerId, truckId, from, to, status } = f.values, seesLive = me.can('live.view'), starts = me.can('trips.start');
   const providers = useOptions(useCatalog('providers').data, (p) => p.legalName), catalog = useCatalog('trucks').data;
-  const trucks = useMemo(() => (catalog ?? []).filter((t) => !providerId || t.providerId === providerId).map((t) => ({ value: t.id, label: t.plate })), [catalog, providerId]);
+  const trucks = useMemo(() => (catalog ?? []).filter((t) => !providerId || t.providerId === providerId).map((t) => ({ value: t.id, label: fullName(named(t)) })), [catalog, providerId]);
   const live = useQuery({ queryKey: ['live', 'tablero'], enabled: seesLive, refetchInterval: 15_000, queryFn: ({ signal }) => api.get<{ items: LiveTruck[] }>('/live', undefined, signal).then((r) => r.items) }), by = useMemo(() => new Map(live.data?.map((t) => [t.truckId, t])), [live.data]);
   const scope = { q, providerId, truckId };
   const going = usePaged<Trip>('/trips', { ...scope, status: 'EN_CURSO' }, { refetchMs: 15_000 }), planned = usePaged<Trip>('/trips', { status: 'PROGRAMADO', providerId, truckId }, { refetchMs: 60_000 });
   const done = usePaged<Trip>('/trips', { ...scope, from, to, status: status || DONE }, { refetchMs: 60_000 });
   // El próximo viaje programado de cada camión.
   const next = useMemo(() => { const m = new Map<string, Trip>(); for (const t of planned.rows ?? []) { const x = m.get(t.truckId); if (!x || (t.scheduledFor ?? '') < (x.scheduledFor ?? '')) m.set(t.truckId, t); } return m; }, [planned.rows]);
-  const idle = useMemo(() => live.data?.filter((t) => !t.tripId && (!providerId || t.providerId === providerId) && (!truckId || t.truckId === truckId) && has(q, t.plate, t.driverName, t.providerName)).sort((a, b) => Number(next.has(b.truckId)) - Number(next.has(a.truckId)) || a.plate.localeCompare(b.plate)), [live.data, providerId, truckId, q, next]);
+  const idle = useMemo(() => live.data?.filter((t) => !t.tripId && (!providerId || t.providerId === providerId) && (!truckId || t.truckId === truckId) && finds(q, t.truckName, t.plate, t.driverName, t.providerName)).sort((a, b) => Number(next.has(b.truckId)) - Number(next.has(a.truckId)) || byName(a, b)), [live.data, providerId, truckId, q, next]);
   const n = (rows: unknown[] | undefined, more = false) => (rows ? `${rows.length}${more ? '+' : ''}` : '');
   return (
     <Page title="Viajes" right={starts && <Link to="/?iniciar=1" className={buttonClass('primary')}><Play size={15} fill="currentColor" aria-hidden />Iniciar viaje</Link>}>
-      <FilterBar f={f} placeholder="Viaje, chapa, conductor o proveedor">
+      <FilterBar f={f} placeholder="Camión, chapa, conductor o proveedor">
         <Pick label="Proveedor" all="Todos los proveedores" icon={Building2} value={providerId} options={providers} onChange={(v) => f.set({ proveedor: v, camion: '' })} />
         <Pick label="Camión" all="Todos los camiones" icon={TruckIcon} value={truckId} options={trucks} onChange={(v) => f.set({ camion: v })} />
         <Pick label="Finalizados" all="Todos los finalizados" icon={FileText} value={status} options={DONE_OPTIONS} onChange={(v) => f.set({ estado: v })} />
@@ -75,15 +74,15 @@ export function Trips() {
       </FilterBar>
       <div className="-mx-1 flex min-h-0 flex-1 gap-3 overflow-x-auto px-1 pb-1">
         {seesLive && <Column title="Inactivos" color={COLOR.INACTIVO} count={n(idle)} error={live.data ? null : live.error} retry={live.refetch} loading={!idle} empty="Ninguno">
-          {(idle ?? []).map((t) => { const plan = next.get(t.truckId); return <Tile key={t.truckId} {...(plan ? { to: `/viajes/${plan.id}` } : {})} label={plan ? `Viaje programado ${plan.code}` : t.plate} plate={t.plate} tint={COLOR.INACTIVO} glyph={<TruckGlyph size={sizeOf(t)} color={COLOR.INACTIVO} />} who={[t.driverName, t.providerName].filter(Boolean).join(' · ')}
-            main={plan ? `${dateTime(plan.scheduledFor).slice(0, 5)} · ${dateTime(plan.scheduledFor).slice(11)}` : <span className="text-body font-medium text-ink-600">Disponible</span>} sub={plan?.scheduledFor && (Date.parse(plan.scheduledFor) > now ? `Sale en ${duration(Math.ceil((Date.parse(plan.scheduledFor) - now) / 60_000) * 60)}` : 'Sin iniciar')} action={starts && <Link to={`/?camion=${t.truckId}&iniciar=1`} aria-label={`Iniciar viaje con ${t.plate}`} className={buttonClass('primary', true)}><Play size={12} fill="currentColor" aria-hidden />Iniciar</Link>} />; })}
+          {(idle ?? []).map((t) => { const plan = next.get(t.truckId); return <Tile key={t.truckId} {...(plan ? { to: `/viajes/${plan.id}` } : {})} label={plan ? `Viaje programado ${plan.code}` : fullName(t)} plate={nameOf(t)} tint={COLOR.INACTIVO} glyph={<TruckGlyph size={sizeOf(t)} color={COLOR.INACTIVO} />} who={under(t, t.driverName, t.providerName)}
+            main={plan ? `${dateTime(plan.scheduledFor).slice(0, 5)} · ${dateTime(plan.scheduledFor).slice(11)}` : <span className="text-body font-medium text-ink-600">Disponible</span>} sub={plan?.scheduledFor && (Date.parse(plan.scheduledFor) > now ? `Sale en ${duration(Math.ceil((Date.parse(plan.scheduledFor) - now) / 60_000) * 60)}` : 'Sin iniciar')} action={starts && <Link to={`/?camion=${t.truckId}&iniciar=1`} aria-label={`Iniciar viaje con ${fullName(t)}`} className={buttonClass('primary', true)}><Play size={12} fill="currentColor" aria-hidden />Iniciar</Link>} />; })}
         </Column>}
         <Column title="En curso" color={COLOR.EN_CURSO} count={n(going.rows, going.hasMore)} error={going.rows ? null : going.error} retry={going.retry} loading={!going.rows} empty="Ninguno">
-          {(going.rows ?? []).map((t) => { const l = by.get(t.truckId), s = l?.tripId === t.id ? truckStatus(l) : null, tint = s ? TRUCK_STATUS[s].color : COLOR.EN_CURSO; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={t.plate} tint={tint} glyph={<TruckGlyph {...(l ? { size: sizeOf(l) } : {})} color={tint} />} state={t.demo ? <Badge tone="violet">Prueba</Badge> : s && l && <Live t={l} now={now} />} who={`${t.driverName} · ${t.providerName}`}
+          {(going.rows ?? []).map((t) => { const l = by.get(t.truckId), s = l?.tripId === t.id ? truckStatus(l) : null, tint = s ? TRUCK_STATUS[s].color : COLOR.EN_CURSO; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={nameOf(t)} tint={tint} glyph={<TruckGlyph {...(l ? { size: sizeOf(l) } : {})} color={tint} />} state={t.demo ? <Badge tone="violet">Prueba</Badge> : s && l && <Live t={l} now={now} />} who={under(t, t.driverName, t.providerName)}
             main={km(l?.tripId === t.id ? l.distanceM : t.gpsM)} sub={<>{t.startedAt && duration((now - Date.parse(t.startedAt)) / 1000)}</>} action={seesLive && <>{seesLive && <Button small kind="primary" aria-label={`Ver recorrido de ${t.plate}`} icon={<RouteIcon size={14} aria-hidden />} onClick={() => setDetail(t)}>Ver recorrido</Button>}<Link to={`/?camion=${t.truckId}`} aria-label={`Ver ${t.plate} en vivo`} className={buttonClass('danger', true)}><Radio size={14} aria-hidden className="motion-safe:animate-pulse" />En vivo</Link></>} />; })}
         </Column>
         <Column title={status === 'ANULADO' ? 'Anulados' : 'Finalizados'} color={status === 'ANULADO' ? COLOR.ANULADO : COLOR.FINALIZADO} count={n(done.rows, done.hasMore)} error={done.rows ? null : done.error} retry={done.retry} loading={!done.rows} empty="Ninguno">
-          {[...(done.rows ?? []).map((t) => { const state = t.status === 'ANULADO' ? 'ANULADO' as const : 'FINALIZADO' as const; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={t.plate} tint={COLOR[state]} glyph={<TruckGlyph color={COLOR[state]} />} state={t.demo ? <Badge tone="violet">Prueba</Badge> : t.status === 'EN_REVISION' && 'A revisar'} who={`${t.driverName} · ${t.providerName}`}
+          {[...(done.rows ?? []).map((t) => { const state = t.status === 'ANULADO' ? 'ANULADO' as const : 'FINALIZADO' as const; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={nameOf(t)} tint={COLOR[state]} glyph={<TruckGlyph color={COLOR[state]} />} state={t.demo ? <Badge tone="violet">Prueba</Badge> : t.status === 'EN_REVISION' && 'A revisar'} who={under(t, t.driverName, t.providerName)}
             main={km(t.recognizedM ?? t.gpsM)} sub={<>{t.finishedAt && <span title={dateTime(t.finishedAt)}>{ago(t.finishedAt, now)}</span>}</>} action={state === 'FINALIZADO' && seesLive && <Button small kind="primary" aria-label={`Ver recorrido de ${t.plate}`} icon={<RouteIcon size={14} aria-hidden />} onClick={() => setDetail(t)}>Ver recorrido</Button>} />; }),
             ...(done.hasMore ? [<li key="mas" className="py-1 text-center"><Button small busy={done.loadingMore} onClick={() => { void done.loadMore(); }}>Ver más</Button></li>] : [])]}
         </Column>

@@ -1,6 +1,7 @@
 import { useMemo, useRef } from 'react';
 import { Link } from 'react-router';
 import { BellRing, Check, CirclePause, Flag, MapPin, MessageCircle, Play, Route, type LucideIcon } from 'lucide-react';
+import { nameOf, fullName, under, byName } from '../lib/fleet.ts';
 import { REPORT_ICON } from '../chat/Chat.tsx';
 import { byDay, mapLink, tell } from '../lib/activity.ts';
 import { openChat } from '../lib/chat.ts';
@@ -19,12 +20,12 @@ const DOT = { slate: 'bg-ink-100 text-ink-600', brand: 'bg-brand-50 text-brand-7
 /** Quién está en viaje en este momento. */
 function Now({ providerId, now }: { providerId: string; now: number }) {
   const trucks = useLive().trucks, box = useRef<HTMLUListElement>(null);
-  const on = useMemo(() => (trucks ?? []).filter((t) => t.tripId && (!providerId || t.providerId === providerId)).sort((a, b) => a.plate.localeCompare(b.plate)), [trucks, providerId]);
+  const on = useMemo(() => (trucks ?? []).filter((t) => t.tripId && (!providerId || t.providerId === providerId)).sort(byName), [trucks, providerId]);
   useAppear(box, { from: { y: 10, scale: 0.96 } });
   if (!on.length) return null;
   return (
     <section aria-label="En curso" className="flex shrink-0 flex-wrap items-center gap-2 max-md:-mx-4 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0"><h2 className="mr-1 text-meta font-semibold text-ink-600">En curso</h2>
-      <ul ref={box} className="contents">{on.map((t) => { const s = truckStatus(t); return <li key={t.truckId}><Link to={`/?camion=${t.truckId}`} title={[t.driverName, t.providerName].filter(Boolean).join(' · ')} className="panel flex h-9 items-center gap-2 !rounded-full px-3.5 text-body text-ink-600 transition-colors hover:text-brand-700"><i aria-hidden className={cx('h-2 w-2 rounded-full', s === 'EN_MOVIMIENTO' && 'live-dot')} style={{ background: TRUCK_STATUS[s].color, color: TRUCK_STATUS[s].color }} /><b className="font-semibold text-ink-900">{t.plate}</b>{statusText(t, now)}</Link></li>; })}</ul>
+      <ul ref={box} className="contents">{on.map((t) => { const s = truckStatus(t); return <li key={t.truckId}><Link to={`/?camion=${t.truckId}`} title={under(t, t.driverName, t.providerName)} className="panel flex h-9 items-center gap-2 !rounded-full px-3.5 text-body text-ink-600 transition-colors hover:text-brand-700"><i aria-hidden className={cx('h-2 w-2 rounded-full', s === 'EN_MOVIMIENTO' && 'live-dot')} style={{ background: TRUCK_STATUS[s].color, color: TRUCK_STATUS[s].color }} /><b className="font-semibold text-ink-900">{nameOf(t)}</b>{statusText(t, now)}</Link></li>; })}</ul>
     </section>
   );
 }
@@ -57,8 +58,8 @@ function Row({ a, now }: { a: ActivityRow; now: number }) {
     <li className="flex items-center gap-3 rounded-xl py-1.5 pr-1 transition-colors hover:bg-tint">
       <time dateTime={a.at} title={dateTime(a.at)} className="w-11 shrink-0 text-right text-meta tabular-nums text-ink-500 angosto:w-9">{time(a.at)}</time>
       <span aria-hidden className={cx('relative z-[1] grid h-9 w-9 shrink-0 place-items-center rounded-full ring-4 ring-white', s.urgent && !a.resolvedAt ? 'bg-red-600 text-white' : DOT[s.tone])}><Icon size={16} />{s.live && <span className="absolute -right-0.5 -top-0.5 grid rounded-full ring-2 ring-white"><i className="live-dot block h-2.5 w-2.5 rounded-full bg-brand-500 text-brand-500" /></span>}</span>
-      <div className="grid min-w-0 flex-1 grid-cols-[210px_minmax(0,1.4fr)_minmax(0,1fr)] items-center gap-x-4 angosto:block">
-        <p className="truncate text-sm text-ink-700">{a.plate && <b className="mr-1.5 font-semibold text-ink-900">{a.plate}</b>}<span className={cx(s.tone === 'red' && 'font-semibold text-red-700')}>{s.title}</span></p>
+      <div className="grid min-w-0 flex-1 grid-cols-[minmax(210px,1.2fr)_minmax(0,1.4fr)_minmax(0,1fr)] items-center gap-x-4 angosto:block">
+        <p className="truncate text-sm text-ink-700" title={fullName(a)}>{a.plate && <b className="mr-1.5 font-semibold text-ink-900">{nameOf(a)}</b>}<span className={cx(s.tone === 'red' && 'font-semibold text-red-700')}>{s.title}</span></p>
         <p title={s.detail} className="truncate text-body text-ink-700 angosto:text-meta">{s.detail}</p>
         <p className="truncate text-meta text-ink-500">{[a.driverName, a.providerName].filter(Boolean).join(' · ')}</p>
       </div>

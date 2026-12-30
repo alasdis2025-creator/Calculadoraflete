@@ -16,7 +16,7 @@ describe('auditoría', () => {
   });
   it('dice qué cambió, y en un alta no repite todo', () => {
     const r = row({ before: { brand: 'Volvo', model: 'A', year: 2010 }, after: { brand: 'Scania', model: 'B', year: 2020 } });
-    expect(summary(r, changesOf(r, {}))).toBe('Marca: Volvo → Scania · Modelo: A → B · 1 más');
+    expect(summary(r, changesOf(r, {}))).toBe('Marca: Volvo → Scania · Descripción: A → B · 1 más');
     const alta = row({ action: 'CREAR', after: { brand: 'Scania' } }); expect(summary(alta, changesOf(alta, {}))).toBe('');
   });
   it('reconoce el equipo', () => {

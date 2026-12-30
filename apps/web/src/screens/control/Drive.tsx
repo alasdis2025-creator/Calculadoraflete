@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Check, Flag, LoaderCircle, MapPin, Play, Route as RouteIcon, X } from 'lucide-react';
 import { haversineM } from '@alas/core/gps';
+import { nameOf, fullName, under } from '../../lib/fleet.ts';
+import { finds } from '../../lib/search.ts';
 import { dateTime, duration, int, km } from '../../lib/format.ts';
 import { refresh, useCatalog, useStartOptions } from '../../lib/queries.ts';
 import { api, useMe } from '../../lib/session.tsx';
@@ -47,7 +49,7 @@ function RoundButton({ label, icon, tone, busy, urgent, onClick }: { label: stri
 
 function TruckOption({ t, on, onPick, onTake }: { t: StartTruck; on: boolean; onPick: () => void; onTake: (() => void) | null }) {
   const body = <><span className="grid w-10 shrink-0 place-items-center"><TruckGlyph size={t.size} color={t.tripId ? IDLE : 'currentColor'} className="text-brand-600" /></span>
-    <span className="min-w-0 flex-1"><b className="block text-body font-semibold text-ink-900">{t.plate}</b><span className="block truncate text-meta text-ink-500">{t.tripId ? `En viaje con ${t.tripDriver ?? ''}` : 'Libre'}</span></span></>;
+    <span className="min-w-0 flex-1"><b className="block truncate text-body font-semibold text-ink-900" title={nameOf(t)}>{nameOf(t)}</b><span className="block truncate text-meta text-ink-500">{under(t, t.tripId ? `En viaje con ${t.tripDriver ?? ''}` : 'Libre')}</span></span></>;
   if (t.tripId) return <li data-a className="flex h-[52px] items-center gap-3 rounded-xl px-2.5 opacity-70">{body}{onTake && <Button small onClick={onTake}>Seguir acá</Button>}</li>;
   return <li data-a><button type="button" aria-pressed={on} onClick={onPick} className={cx('flex h-[52px] w-full items-center gap-3 rounded-xl px-2.5 text-left -outline-offset-2 transition-colors', on ? 'bg-brand-50 ring-1 ring-inset ring-brand-300' : 'hover:bg-tint')}>{body}{on && <Check size={17} aria-hidden className="text-brand-700" />}</button></li>;
 }
@@ -97,7 +99,7 @@ function StartSheet({ hint, hidden, onMark, onPickOnMap, onClose, onStarted, onS
   };
   const busy = !!truck?.tripId, can = !!truck && !busy && !!f.driverId && odo !== undefined && !phase;
   const start = () => run((fix, here) => api.post('/trips/start', { truckId: f.truckId, driverId: f.driverId, plannedTripId: f.planned || null, destinationPlaceId: f.place && f.place !== OTHER ? f.place : null, destinationText: f.place === OTHER ? f.text.trim() || null : null, ...(spot ? { destinationLat: spot.lat, destinationLon: spot.lon } : {}), odometerStartKm: odo ?? null, lat: fix?.lat ?? null, lon: fix?.lon ?? null, ...(here ? { deviceId: tracker.device(), ...(always ? {} : { here: true }) } : {}) }));
-  const list = d?.trucks.filter((t) => `${t.plate} ${t.providerName}`.toLowerCase().includes(find.trim().toLowerCase())), plan = d?.planned.find((p) => p.id === f.planned);
+  const list = d?.trucks.filter((t) => finds(find, t.truckName, t.plate, t.providerName)), plan = d?.planned.find((p) => p.id === f.planned);
   return (
     <Appear as="section" from={{ y: 60, scale: 0.7 }} origin="50% 100%" role="dialog" aria-label="Iniciar viaje" className={cx('panel flex max-h-full w-[400px] max-w-full flex-col overflow-hidden max-md:w-full max-md:!rounded-[24px]', hidden && '!hidden')}>
       <header className="flex items-center justify-between py-2.5 pl-5 pr-2.5"><h2 className="title text-xl">Iniciar viaje</h2><IconButton label="Cerrar" disabled={!!phase} onClick={onClose}><X size={18} aria-hidden /></IconButton></header>
@@ -105,7 +107,7 @@ function StartSheet({ hint, hidden, onMark, onPickOnMap, onClose, onStarted, onS
         : gate ? <GpsGate need={gate.need} onRetry={() => gate.go(false)} onAnyway={gate.skip ? () => gate.go(true) : null} />
         : !d ? (q.error ? <ErrorState error={q.error} retry={q.refetch} /> : <Loading rows={4} />) : !d.trucks.length ? <Empty title="Sin camiones" /> : <>
           <div ref={box} className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 pb-3">
-            {d.trucks.length > 6 && <input type="search" aria-label="Buscar camión" placeholder="Chapa o proveedor" className="control" value={find} onChange={(e) => setFind(e.target.value)} />}
+            {d.trucks.length > 6 && <input type="search" aria-label="Buscar camión" placeholder="Camión, chapa o proveedor" className="control" value={find} onChange={(e) => setFind(e.target.value)} />}
             <ul aria-label="Camiones" className="-mx-1.5 max-h-[212px] space-y-0.5 overflow-y-auto px-1.5 py-0.5">{list!.map((t) => <TruckOption key={t.id} t={t} on={t.id === f.truckId} onPick={() => pick(t)} onTake={always && t.fromMap ? () => { setF((x) => ({ ...x, truckId: t.id })); void run(() => api.post(`/trips/${t.tripId}/take`, { deviceId: tracker.device() })); } : null} />)}</ul>
             {truck && !busy && <>
               {plan && <Notice tone="brand"><b>Programado</b>{plan.scheduledFor && ` para el ${dateTime(plan.scheduledFor)}`}{plan.destinationName && `, a ${plan.destinationName}`}</Notice>}
@@ -138,7 +140,7 @@ function FinishTrip({ t, own, onClose, onDone }: { t: LiveTruck; own: boolean; o
       void refresh(qc, 'live', 'live-tracks', 'start-options', '/trips', 'dashboard');
       onDone();
     }}>
-      <Changes items={[{ label: 'Camión', to: t.plate }, ...(t.startedAt ? [{ label: 'Tiempo', to: duration((api.now() - Date.parse(t.startedAt)) / 1000) }] : []), { label: 'Recorrido', to: km(t.distanceM), strong: true }]} />
+      <Changes items={[{ label: 'Camión', to: fullName(t) }, ...(t.startedAt ? [{ label: 'Tiempo', to: duration((api.now() - Date.parse(t.startedAt)) / 1000) }] : []), { label: 'Recorrido', to: km(t.distanceM), strong: true }]} />
       {me.odometer && <Field label="Odómetro" tip="Si coincide con el GPS, los km se confirman solos" error={wrong}><Input inputMode="decimal" placeholder="km" value={odo} onChange={(e) => setOdo(e.target.value)} /></Field>}
     </FormDialog>
   );
@@ -174,9 +176,9 @@ const Chip = ({ children, tone }: { children: ReactNode; tone: 'amber' | 'green'
 const mins = (v: number) => duration(Math.max(60, Math.round(v / 60) * 60));
 /** Lo que falta para llegar. El tiempo es estimado: no conoce el tránsito. Al tocarlo se ve el trayecto entero. */
 function GuidePill({ g, onClick }: { g: Guide; onClick: () => void }) {
-  return <Appear from={{ y: 18, scale: 0.9 }} origin="50% 100%"><button type="button" onClick={() => { tap(); onClick(); }} aria-label="Ver el trayecto entero" title="Estimado, sin tránsito" className="panel flex h-12 items-center gap-3 !rounded-full pl-1.5 pr-5 transition-[scale] duration-200 hover:scale-[1.03] active:scale-95">
+  return <Appear from={{ y: 18, scale: 0.9 }} origin="50% 100%"><button type="button" onClick={() => { tap(); onClick(); }} aria-label={`Ver el trayecto entero: falta recorrer ${km(g.leftM)}, tiempo estimado ${mins(g.leftS)}`} title="Estimado, sin tránsito" className="panel flex h-[54px] items-center gap-3.5 text-left !rounded-full pl-1.5 pr-5 transition-[scale] duration-200 hover:scale-[1.03] active:scale-95">
     <span aria-hidden className="grid h-9 w-9 place-items-center rounded-full bg-linear-to-b from-brand-500 to-brand-700 text-white"><RouteIcon size={17} /></span>
-    <b className="text-[17px] font-semibold tabular-nums tracking-[-.01em] text-brand-700"><Num intro value={g.leftM} format={km} /></b><i aria-hidden className="h-4 w-px bg-ink-200" /><span className="text-body font-medium tabular-nums text-ink-700"><Num intro value={g.leftS} format={(v) => mins(v ?? 0)} /></span>
+    {([['Falta recorrer', <Num key="km" intro value={g.leftM} format={km} />], ['Tiempo estimado', <Num key="t" intro value={g.leftS} format={(v) => mins(v ?? 0)} />]] as const).map(([label, value], i) => <span key={label} className={cx('whitespace-nowrap', i > 0 && 'border-l border-ink-200 pl-3.5')}><span className="block text-caption font-medium leading-[14px] text-ink-500">{label}</span><b className="block text-base font-semibold leading-5 tabular-nums tracking-[-.01em] text-brand-700">{value}</b></span>)}
   </button></Appear>;
 }
 
@@ -197,7 +199,7 @@ function Done({ trip }: { trip: TripDetail }) {
       <span data-a aria-hidden className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-emerald-600 text-white"><Check size={24} /></span>
       <p data-a className="mt-3 text-sm font-semibold text-ink-800">Viaje terminado</p>
       <p data-a className="figure mt-1 text-[44px]"><Num intro value={trip.recognizedM ?? trip.gpsM} format={km} /></p>
-      <p data-a className="mt-1 text-meta text-ink-500">{trip.plate} · {duration(trip.durationS)}{trip.status === 'EN_REVISION' && ' · En revisión'}</p>
+      <p data-a className="mt-1 text-meta text-ink-500">{fullName(trip)} · {duration(trip.durationS)}{trip.status === 'EN_REVISION' && ' · En revisión'}</p>
       <Button kind="primary" className="mt-5 w-full" onClick={tracker.dismiss}>Listo</Button>
     </div></Appear>
   );

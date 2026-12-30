@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type ComponentType } from 'react';
 import { Navigate, NavLink, useParams } from 'react-router';
 import { Bell, Building2, Database, Factory, MapPin, PackageCheck, PackageOpen, Route as RouteIcon, SatelliteDish, Server as ServerIcon, SlidersHorizontal, Smartphone, Tag, Users, Warehouse, type LucideIcon } from 'lucide-react';
+import { fullName, named } from '../../lib/fleet.ts';
 import { ago, km, meters } from '../../lib/format.ts';
 import { options, PLACE_KIND } from '../../lib/labels.ts';
 import type { Action } from '../../lib/perms.ts';
@@ -47,9 +48,9 @@ function RoutesSection() {
 }
 
 function Devices() {
-  const now = useNow(30_000), trucks = useCatalog('trucks').data, list = useOptions(trucks, (t) => t.plate), plates = useMemo(() => new Map(trucks?.map((t) => [t.id, t.plate])), [trucks]);
+  const now = useNow(30_000), trucks = useCatalog('trucks').data, list = useOptions(trucks, (t) => fullName(named(t))), plates = useMemo(() => new Map(trucks?.map((t) => [t.id, fullName(named(t))])), [trucks]);
   const columns: Column<DeviceRow>[] = [
-    { key: 'i', head: 'IMEI', w: '210px', cell: (d) => <Who icon={<Mark icon={SatelliteDish} />} name={d.imei} /> }, { key: 't', head: 'Camión', w: '110px', cell: (d) => (d.truckId ? plates.get(d.truckId) ?? <NoData /> : <span className="text-amber-800">Sin camión</span>) }, { key: 'm', head: 'Modelo', w: 'minmax(120px,1fr)', cell: (d) => <Val>{d.model}</Val> },
+    { key: 'i', head: 'IMEI', w: '210px', cell: (d) => <Who icon={<Mark icon={SatelliteDish} />} name={d.imei} /> }, { key: 't', head: 'Camión', w: 'minmax(150px,1.2fr)', cell: (d) => (d.truckId ? plates.get(d.truckId) ?? <NoData /> : <span className="text-amber-800">Sin camión</span>) }, { key: 'm', head: 'Modelo', w: 'minmax(120px,1fr)', cell: (d) => <Val>{d.model}</Val> },
     { key: 's', head: 'Chip (ICCID)', w: 'minmax(170px,1fr)', cell: (d) => <Val>{d.simIccid}</Val> }, { key: 'c', head: 'Último contacto', w: '142px', cell: (d) => <Val>{ago(d.lastContact, now)}</Val> }, activeColumn(),
   ];
   return <CatalogScreen<DeviceRow> name="devices" icon={SatelliteDish} title="Rastreadores" one="rastreador" columns={columns} nameOf={(d) => d.imei} search={(d) => [d.imei, d.model, d.truckId ? plates.get(d.truckId) : null]} dim={inactive} empty="Sin rastreadores" fields={[

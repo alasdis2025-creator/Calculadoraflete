@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, Play, Timer } from 'lucide-react';
+import { nameOf } from '../lib/fleet.ts';
 import { countdown, dateTime } from '../lib/format.ts';
 import { api, useMe } from '../lib/session.tsx';
 import type { Upcoming } from '../lib/types.ts';
@@ -37,7 +38,7 @@ export function DepartureNotices() {
       if (before) dismiss(`salida:${before}:${t.id}`);
       told.current.set(t.id, stage);
       notify({ id: `salida:${stage}:${t.id}`, stay: stage === 'ya', icon: stage === 'ya' ? <Play size={18} fill="currentColor" /> : stage === 'pronto' ? <Timer size={18} /> : <CalendarClock size={18} />,
-        title: stage === 'nuevo' ? `${t.plate} · Viaje programado` : stage === 'ya' ? `${t.plate} · Hora de salir` : <>{t.plate} sale en <Countdown at={t.scheduledFor} /></>,
+        title: stage === 'nuevo' ? `${nameOf(t)} · Viaje programado` : stage === 'ya' ? `${nameOf(t)} · Hora de salir` : <>{nameOf(t)} sale en <Countdown at={t.scheduledFor} /></>,
         text: stage === 'nuevo' ? `Sale ${dateTime(t.scheduledFor)}` : [t.driverName, me.role !== 'PROVEEDOR' && t.providerName].filter(Boolean).join(' · '), go: () => { void go(`/?camion=${t.truckId}&iniciar=1`); } });
     }
     // Ya salió o se anuló.
@@ -54,7 +55,7 @@ export function NextDeparture({ onStart }: { onStart: (truckId: string) => void 
   return (
     <Appear key={t.id} from={{ y: 14, scale: 0.9 }} origin="50% 100%"><button type="button" data-salida onClick={() => onStart(t.truckId)} title={`${t.driverName} · ${dateTime(t.scheduledFor)}`} className="panel flex h-11 items-center gap-2.5 !rounded-full py-1 pl-1.5 pr-4 text-body transition-transform duration-200 hover:scale-[1.03] active:scale-95">
       <span aria-hidden className={cx('grid h-8 w-8 place-items-center rounded-full text-white', late ? 'bg-amber-600' : 'bg-linear-to-br from-brand-500 to-brand-700')}><Timer size={16} /></span>
-      <span className="whitespace-nowrap text-ink-600"><b className="font-semibold text-ink-900">{t.plate}</b> {late ? '' : 'sale en '}<b className={cx('font-semibold', late ? 'text-amber-600' : 'text-brand-700')}><Countdown at={t.scheduledFor} /></b></span>
+      <span className="whitespace-nowrap text-ink-600"><b className="font-semibold text-ink-900">{nameOf(t)}</b> {late ? '' : 'sale en '}<b className={cx('font-semibold', late ? 'text-amber-600' : 'text-brand-700')}><Countdown at={t.scheduledFor} /></b></span>
       {list.length > 1 && <span className="rounded-full bg-brand-50 px-2 text-meta font-semibold text-brand-700" aria-label={`y ${list.length - 1} más`}>+{list.length - 1}</span>}
     </button></Appear>
   );

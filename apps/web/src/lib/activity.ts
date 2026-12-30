@@ -1,3 +1,4 @@
+import { nameOf } from './fleet.ts';
 import { dayPy, date, duration, km } from './format.ts';
 import { ALERT_KIND, REPORT_KIND, type Tone } from './labels.ts';
 import type { ActivityRow, AlertKind, ReportKind } from './types.ts';
@@ -36,7 +37,7 @@ export const worthTelling = (a: ActivityRow): boolean => (a.kind === 'PARADA' ? 
 /** Una parada común puede volverse larga: ahí cuenta como otra novedad. */
 export const noticeKey = (a: ActivityRow) => (a.kind === 'PARADA' ? `${a.id}:${a.sub}` : a.id);
 /** Enlace al mapa: el punto del aviso, o el camión si sigue en viaje. */
-export function mapLink(a: Pick<ActivityRow, 'lat' | 'lon' | 'plate' | 'truckId' | 'tripStatus'>, name: string): string | null {
-  if (a.lat !== null && a.lon !== null) return `/?${new URLSearchParams({ punto: `${a.lat},${a.lon},${[name, a.plate].filter(Boolean).join(' ')}` })}`;
+export function mapLink(a: Pick<ActivityRow, 'lat' | 'lon' | 'plate' | 'truckName' | 'truckId' | 'tripStatus'>, name: string): string | null {
+  if (a.lat !== null && a.lon !== null) return `/?${new URLSearchParams({ punto: `${a.lat},${a.lon},${[name, nameOf(a)].filter(Boolean).join(' ')}` })}`;
   return a.truckId && a.tripStatus === 'EN_CURSO' ? `/?camion=${a.truckId}` : null;
 }

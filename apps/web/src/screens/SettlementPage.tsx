@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, FileSpreadsheet, FileText } from 'lucide-react';
 import type { Currency } from '@alas/core/types';
+import { nameOf, plateOf, fullName } from '../lib/fleet.ts';
 import { date, dateTime, dayPy, int, km, money, NO_DATA } from '../lib/format.ts';
 import { priceText } from '../lib/tariffs.ts';
 import { EXTRA_KIND, SETTLEMENT_STATUS, TARIFF_LEVEL } from '../lib/labels.ts';
@@ -21,7 +22,7 @@ const bare = (m: number | null) => km(m).replace(' km', '');
 const columns = (c: Currency, odo: boolean): Column<SettlementItem>[] => [
   { key: 't', head: 'Viaje', w: '88px', cell: (i) => <Link to={`/viajes/${i.tripId}`} className="font-semibold text-brand-700 hover:underline">{i.tripCode}</Link> },
   { key: 'd', head: 'Fecha', w: '78px', cell: (i) => <Val>{date(i.startedAt)}</Val> },
-  { key: 'p', head: 'Camión', w: '74px', cell: (i) => <Val>{i.plate}</Val> },
+  { key: 'p', head: 'Camión', w: 'minmax(120px,1fr)', cell: (i) => <span title={fullName(i)}><b className="block truncate font-semibold leading-tight">{nameOf(i)}</b><span className="block truncate text-meta leading-tight text-ink-500">{plateOf(i)}</span></span> },
   { key: 'r', head: 'Recorrido', w: 'minmax(120px,1.4fr)', cell: (i) => <span title={path(i)}>{path(i)}</span> },
   !odo ? { key: 'g', head: 'Km GPS', w: '84px', right: true, cell: (i) => <Val>{km(i.gpsM || null)}</Val> } : { key: 'g', head: 'Km GPS / odómetro', w: '126px', right: true, cell: (i) => (!i.gpsM && i.odometerM === null ? <Val>{null}</Val> : <span title={`GPS: ${km(i.gpsM || null)}. Odómetro: ${km(i.odometerM)}`}>{bare(i.gpsM || null)} / {bare(i.odometerM)}</span>) },
   { key: 'k', head: 'Km reconocidos', w: '92px', right: true, cell: (i) => <Val strong>{km(i.recognizedM)}</Val> },

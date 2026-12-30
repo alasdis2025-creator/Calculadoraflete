@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { Link } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, Bot, Check, CheckCheck, ChevronLeft, CircleCheck, CirclePause, Clock3, Flag, Hourglass, MapPin, MessageCircle, Phone, Play, RotateCcw, Search, SendHorizontal, Siren, Trash2, TriangleAlert, Wrench, X, type LucideIcon } from 'lucide-react';
+import { nameOf } from '../lib/fleet.ts';
 import { byDay, dayLabel } from '../lib/activity.ts';
 import { closeChat, freshFix, openChat, outbox, quickReplies, tellAuto, useChats, useChatView, useOutbox, useThread, weave, type Draft } from '../lib/chat.ts';
 import { time } from '../lib/format.ts';
@@ -23,7 +24,7 @@ export function ChatButton() {
   const me = useMe(), chats = useChats().data, view = useChatView(), n = chats?.reduce((s, c) => s + c.unread, 0) ?? 0, dot = useRef<HTMLSpanElement>(null);
   useGSAP(() => { if (n && dot.current && !reduced()) gsap.fromTo(dot.current, { scale: 0.4 }, { scale: 1, duration: 0.6, ease: 'back.out(2.6)' }); }, { dependencies: [n] });
   if (!me.can('chat.use')) return null;
-  return <button type="button" data-chat aria-label={n ? `Mensajes: ${n} sin leer` : 'Mensajes'} title="Mensajes" aria-expanded={view.open} onClick={() => (view.open ? closeChat() : openChat())} className="panel relative grid h-12 w-12 place-items-center rounded-full angosto:h-10 angosto:w-10 text-brand-700 hover:bg-brand-50 max-[480px]:h-9 max-[480px]:w-9"><MessageCircle size={20} aria-hidden />{n > 0 && <span ref={dot} aria-hidden className="absolute -right-1 -top-1"><Count n={n} className="ring-2 ring-white" /></span>}</button>;
+  return <button type="button" data-chat aria-label={n ? `Mensajes: ${n} sin leer` : 'Mensajes'} title="Mensajes" aria-expanded={view.open} onClick={() => (view.open ? closeChat() : openChat())} className="panel glass vidrio relative grid h-12 w-12 place-items-center rounded-full angosto:h-10 angosto:w-10 text-brand-700 hover:bg-brand-50 max-[480px]:h-9 max-[480px]:w-9"><MessageCircle size={20} aria-hidden />{n > 0 && <span ref={dot} aria-hidden className="absolute -right-1 -top-1"><Count n={n} className="ring-2 ring-white" /></span>}</button>;
 }
 
 /** Mensajes al costado de la pantalla, o llenándola en el teléfono. */
@@ -83,7 +84,7 @@ function List({ rows }: { rows: ChatRow[] }) {
   </>;
 }
 
-type Bubble = Pick<Message, 'id' | 'kind' | 'body' | 'lat' | 'lon' | 'sentAt'> & { mine: boolean; who: string; plate: string | null; resolved: boolean; seq: number | null; draft?: Draft };
+type Bubble = Pick<Message, 'id' | 'kind' | 'body' | 'lat' | 'lon' | 'sentAt'> & { mine: boolean; who: string; plate: string | null; truckName?: string | null | undefined; resolved: boolean; seq: number | null; draft?: Draft };
 function ThreadView({ providerId, unread, onTrip }: { providerId: string; unread: number; onTrip: boolean }) {
   const me = useMe(), qc = useQueryClient(), q = useThread(providerId), queue = useOutbox(), now = useNow(30_000), office = me.role !== 'PROVEEDOR', box = useRef<HTMLDivElement>(null), scroller = useRef<HTMLDivElement>(null), [away, setAway] = useState(false);
   const messages = useMemo(() => [...new Map((q.data?.pages ?? []).toReversed().flatMap((p) => p.items).map((m) => [m.id, m])).values()], [q.data]);
@@ -169,12 +170,12 @@ function Item({ m, first, office, seen }: { m: Bubble; first: boolean; office: b
     <li className={cx('flex items-end gap-2', m.mine && 'justify-end', first && 'pt-2')}>
       {!m.mine && (first ? <ChatAvatar office={!office} small className="mb-0.5 self-start mt-5" /> : <span className="w-7 shrink-0" />)}
       <div className={cx('flex min-w-0 max-w-[82%] flex-col', m.mine ? 'items-end' : 'items-start')}>
-        {first && !m.draft && (m.who || m.plate) && <p className="mb-0.5 max-w-full truncate px-1 text-caption font-medium text-ink-500">{[m.who, m.plate].filter(Boolean).join(' · ')}</p>}
+        {first && !m.draft && (m.who || m.plate) && <p className="mb-0.5 max-w-full truncate px-1 text-caption font-medium text-ink-500">{[m.who, nameOf(m)].filter(Boolean).join(' · ')}</p>}
         <div data-m={m.mine ? 'yo' : 'otro'} className={cx('max-w-full rounded-2xl px-3 py-2', m.mine ? 'origin-bottom-right rounded-br-md' : 'origin-bottom-left rounded-bl-md', red ? 'bg-red-600 text-white' : m.mine ? 'bg-linear-to-br from-brand-500 to-brand-600 text-white' : 'bg-white text-ink-900 shadow-e1', m.draft && 'opacity-75')}>
           {report && Icon && <p className="mb-1 flex items-center gap-2 text-sm font-semibold"><span aria-hidden className={cx('grid h-7 w-7 shrink-0 place-items-center rounded-lg', red || m.mine ? 'bg-white/20' : 'bg-brand-50 text-brand-700')}><Icon size={16} /></span>{REPORT_KIND[report]}{m.resolved && <span className="rounded-full bg-emerald-600 px-2 text-caption font-bold text-white">Resuelto</span>}</p>}
           {m.body && <p className="whitespace-pre-wrap break-words text-sm">{m.body}</p>}
           <p className={cx('flex items-center justify-end gap-1.5 text-caption tabular-nums', red ? 'text-white/85' : tone)}>
-            {m.lat !== null && m.lon !== null && (office ? <Link to={`/?${new URLSearchParams({ punto: `${m.lat},${m.lon},${[label(m.kind, null) || 'Ubicación', m.plate].filter(Boolean).join(' ')}` })}`} onClick={() => { if (matchMedia('(max-width: 1099px)').matches) closeChat(); }} className="mr-auto flex items-center gap-1 pr-2 font-semibold underline underline-offset-2"><MapPin size={12} aria-hidden />Ver en el mapa</Link> : <MapPin size={12} role="img" aria-label="Con ubicación" className="mr-auto" />)}
+            {m.lat !== null && m.lon !== null && (office ? <Link to={`/?${new URLSearchParams({ punto: `${m.lat},${m.lon},${[label(m.kind, null) || 'Ubicación', nameOf(m)].filter(Boolean).join(' ')}` })}`} onClick={() => { if (matchMedia('(max-width: 1099px)').matches) closeChat(); }} className="mr-auto flex items-center gap-1 pr-2 font-semibold underline underline-offset-2"><MapPin size={12} aria-hidden />Ver en el mapa</Link> : <MapPin size={12} role="img" aria-label="Con ubicación" className="mr-auto" />)}
             <time dateTime={m.sentAt}>{time(m.sentAt)}</time>
             {m.draft ? !m.draft.error && <Clock3 size={12} role="img" aria-label="Enviando" /> : m.mine && <Tick key={String(seen)} size={14} role="img" aria-label={seen ? 'Visto' : 'Enviado'} className={cx(seen && !red && 'text-[#9BE1FF]')} />}
           </p>

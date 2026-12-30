@@ -1,7 +1,7 @@
 // Piezas del mapa que solo se ven en el teléfono.
 import { useState } from 'react';
 import { ChevronLeft, ChevronUp, House, Layers, Truck as TruckIcon } from 'lucide-react';
-import { sizeOf } from '../../lib/fleet.ts';
+import { sizeOf, nameOf, under } from '../../lib/fleet.ts';
 import { int, km, money } from '../../lib/format.ts';
 import { useDashboard } from '../../lib/queries.ts';
 import type { LiveTruck } from '../../lib/types.ts';
@@ -40,7 +40,7 @@ export function Peek({ trucks, truck, open, onToggle, onBack }: { trucks: LiveTr
       <button type="button" aria-expanded={open} aria-label={open ? 'Plegar' : 'Desplegar'} onClick={() => { tap(); onToggle(); }} className="flex h-11 min-w-0 flex-1 touch-manipulation items-center gap-3 rounded-xl px-2 text-left">
         {truck ? <Appear key={truck.truckId} from={{ x: 16 }} className="flex min-w-0 flex-1 items-center gap-3">
           <TruckGlyph size={sizeOf(truck)} color={truckColor(truck)} height={20} className="shrink-0" />
-          <span className="min-w-0 flex-1"><b className="block truncate text-[16px] font-semibold leading-5 text-ink-900">{truck.plate}</b><span className="flex items-center gap-1.5 text-meta leading-4 text-ink-500"><i aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: truck.tripId ? TRUCK_STATUS[truckStatus(truck)].color : IDLE }} /><span className="truncate">{truck.tripId ? statusText(truck, now) : 'Sin viaje'}</span></span></span>
+          <span className="min-w-0 flex-1"><b className="block truncate text-[16px] font-semibold leading-5 text-ink-900">{nameOf(truck)}</b><span className="flex items-center gap-1.5 text-meta leading-4 text-ink-500"><i aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: truck.tripId ? TRUCK_STATUS[truckStatus(truck)].color : IDLE }} /><span className="truncate">{under(truck, truck.tripId ? statusText(truck, now) : 'Sin viaje')}</span></span></span>
           {truck.tripId && <b className="shrink-0 text-[19px] font-semibold tabular-nums tracking-[-.01em] text-brand-700"><Num value={truck.gpsTime ? truck.distanceM : null} format={km} /></b>}
         </Appear> : !trucks ? <span className="flex-1"><Loading rows={1} flush /></span> : <>
           <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700"><TruckIcon size={20} /></span>

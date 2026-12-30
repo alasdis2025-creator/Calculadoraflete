@@ -2,13 +2,13 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { cx, useField } from './kit.tsx';
 import { gsap, reduced, usePull } from './motion.tsx';
+import { plain } from '../lib/search.ts';
 
 export interface Option { value: string; label: string; /** Una línea debajo: para qué sirve. */ note?: string; icon?: ReactNode; /** Ya no se ofrece: aparece solo si es el valor actual. */ old?: boolean }
 export interface SelectProps {
   options: Option[]; value: string; onChange: (e: { target: { value: string } }) => void; /** Lo que dice sin elegir. En un campo obligatorio no se lista. */ placeholder?: string | undefined;
   disabled?: boolean | undefined; className?: string; 'aria-label'?: string;
 }
-const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** Coincide desde el comienzo de alguna palabra o en cualquier parte del texto, sin mirar tildes. */
 export const findOptions = (list: Option[], text: string) => { const w = plain(text.trim()); return w ? list.filter((o) => plain(o.label).includes(w)) : list; };
 /** Qué se ofrece: "ninguno" solo si se puede dejar vacío, y lo retirado solo si es lo que ya está puesto. */

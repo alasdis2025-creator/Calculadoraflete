@@ -9,6 +9,15 @@ export { gsap, useGSAP };
 
 const mq = typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 export const reduced = () => !!mq?.matches;
+/** Lo deja a la vista moviendo solo su lista: dos scrollIntoView suaves a la vez se cancelan entre sí. */
+export function reveal(el: Element | null | undefined, center = false): void {
+  let box = el?.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  if (!el || !box) return;
+  const r = el.getBoundingClientRect(), b = box.getBoundingClientRect(), above = r.top - b.top, below = r.bottom - b.bottom;
+  const by = center ? (above + below) / 2 : above < 0 ? above - 8 : below > 0 ? below + 8 : 0;
+  if (by) box.scrollBy({ top: by, behavior: reduced() ? 'auto' : 'smooth' });
+}
 
 const CLEAR = 'opacity,transform,transition';
 type From = { x?: number; y?: number; scale?: number };

@@ -2,7 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type R
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, BookmarkPlus, Building2, Fuel, Hospital, House, Layers, MapPin, Route as RouteIcon, Search, Shield, Signpost, Truck as TruckIcon, Utensils, Warehouse, Wrench, X, type LucideIcon } from 'lucide-react';
 import type { PlaceKind } from '@alas/core/types';
-import { matches, sizeOf, type Filter } from '../../lib/fleet.ts';
+import { matches, sizeOf, type Filter, nameOf, under } from '../../lib/fleet.ts';
+import { finds } from '../../lib/search.ts';
 import { int, km } from '../../lib/format.ts';
 import { GEO_KIND, nearestTrucks, useGeoSearch, type GeoKind } from '../../lib/geo.ts';
 import { PLACE_KIND } from '../../lib/labels.ts';
@@ -38,7 +39,7 @@ export function SearchBox({ trucks, places, near, onTruck, onPlace, inputRef, on
     if (!open) return [];
     const has = (...s: (string | null | undefined)[]) => s.some((x) => x?.toLowerCase().includes(q));
     return [
-      ...trucks.filter((t) => has(t.plate, t.driverName, t.providerName, t.tripCode)).slice(0, 4).map((t): Row => ({ key: t.truckId, group: 'Camiones', title: t.plate, note: [t.driverName, t.providerName].filter(Boolean).join(' · '), tile: <Tile icon={TruckIcon} color={t.tripId ? TRUCK_STATUS[truckStatus(t)].color : '#5B6B7C'} />, pick: () => { onTruck(t.truckId); done(); } })),
+      ...trucks.filter((t) => finds(q, t.truckName, t.plate, t.driverName, t.providerName, t.tripCode)).slice(0, 4).map((t): Row => ({ key: t.truckId, group: 'Camiones', title: nameOf(t), note: under(t, t.driverName, t.providerName), tile: <Tile icon={TruckIcon} color={t.tripId ? TRUCK_STATUS[truckStatus(t)].color : '#5B6B7C'} />, pick: () => { onTruck(t.truckId); done(); } })),
       ...places.filter((p) => has(p.name, p.address)).slice(0, 4).map((p): Row => ({ key: p.id, group: 'Lugares ALAS', title: p.name, note: PLACE_KIND[p.kind], tile: <Tile icon={p.kind === 'CENTRAL' ? House : Warehouse} color="#0D5B83" />, pick: () => { onPlace({ name: p.name, kind: 'OTRO', detail: PLACE_KIND[p.kind], lat: p.lat, lon: p.lon, placeId: p.id, home: p.kind === 'CENTRAL' }); done(); } })),
       ...(geo.data?.items ?? []).filter((p) => !places.some((x) => Math.abs(x.lat - p.lat) < 0.0008 && Math.abs(x.lon - p.lon) < 0.0008 && has(x.name))).map((p): Row => ({ key: `g${p.id}`, group: 'Paraguay', title: p.name, note: [GEO_KIND[p.kind], p.detail].filter(Boolean).join(' · '), tile: <Tile icon={ICON[p.kind]} color={colorOf(p.kind)} />, pick: () => { onPlace(p); done(); } })),
     ];
@@ -155,7 +156,7 @@ export function PlaceCard({ found, trucks, onTruck, onClose, onSaved }: { found:
       <header data-a className="flex items-start gap-3">{found.home ? <ChatAvatar office /> : <Tile icon={found.placeId ? Warehouse : ICON[found.kind]} color={colorOf(found.kind)} />}<div className="min-w-0 flex-1"><h2 className="break-words text-[15px] font-semibold leading-snug text-ink-900">{found.name}</h2><p className="text-meta text-ink-500">{found.placeId ? found.detail : [GEO_KIND[found.kind], found.detail].filter(Boolean).join(' · ')}</p></div><IconButton label="Cerrar destino" className="-mr-1.5 -mt-1.5" onClick={onClose}><X size={16} aria-hidden /></IconButton></header>
       {near.length > 0 && <><h3 className="eyebrow mt-4" title="Distancia en línea recta">Más cerca · línea recta</h3>
         <ul className="-mx-2 mt-1">{near.map(({ truck: t, meters }) => <li key={t.truckId} data-a><button type="button" onClick={() => onTruck(t.truckId)} className="flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-body transition-colors hover:bg-tint">
-          <TruckGlyph size={sizeOf(t)} color={truckColor(t)} height={14} /><b className="font-semibold text-ink-900">{t.plate}</b><span className="min-w-0 flex-1 truncate text-meta text-ink-500">{t.tripId ? TRUCK_STATUS[truckStatus(t)].label : 'Sin viaje'}</span><span className="tabular-nums text-ink-700">{km(meters)}</span>
+          <TruckGlyph size={sizeOf(t)} color={truckColor(t)} height={14} /><b className="min-w-0 truncate font-semibold text-ink-900">{nameOf(t)}</b><span className="min-w-[64px] flex-1 truncate text-meta text-ink-500">{t.tripId ? TRUCK_STATUS[truckStatus(t)].label : 'Sin viaje'}</span><span className="tabular-nums text-ink-700">{km(meters)}</span>
         </button></li>)}</ul></>}
       {me.can('catalog.edit') && !found.placeId && <div className="mt-3"><SavePlace key={`${found.lat},${found.lon}`} found={found} onSaved={onSaved} /></div>}
     </div></Appear>

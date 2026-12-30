@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Building2, FileText, Truck as TruckIcon } from 'lucide-react';
+import { nameOf, fullName, under, named } from '../lib/fleet.ts';
 import { dateTime, duration, int, km, money, NO_DATA, price } from '../lib/format.ts';
 import { useCatalog, useOptions } from '../lib/queries.ts';
 import { useTripSheet } from '../lib/report.ts';
@@ -21,10 +22,10 @@ export function Reports() {
   const providers = useOptions(useCatalog('providers', office).data, (p) => p.legalName), catalog = useCatalog('trucks', office).data;
   // El proveedor no entra a los maestros: sus camiones salen del mapa.
   const own = useQuery({ queryKey: ['live', 'flota'], enabled: !office, queryFn: ({ signal }) => api.get<{ items: LiveTruck[] }>('/live', undefined, signal).then((x) => x.items) }).data;
-  const trucks = useMemo(() => (office ? (catalog ?? []).filter((t) => !providerId || t.providerId === providerId).map((t) => ({ value: t.id, label: t.plate })) : (own ?? []).map((t) => ({ value: t.truckId, label: t.plate }))), [office, catalog, own, providerId]);
+  const trucks = useMemo(() => (office ? (catalog ?? []).filter((t) => !providerId || t.providerId === providerId).map((t) => ({ value: t.id, label: fullName(named(t)) })) : (own ?? []).map((t) => ({ value: t.truckId, label: fullName(t) }))), [office, catalog, own, providerId]);
   const print = async () => { setPrinting(true); setFailed(null); try { const p = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)); await api.download(`/reports/trips.pdf?${p}`, 'Reporte.pdf'); } catch (e) { setFailed(e); } finally { setPrinting(false); } };
   const columns = useMemo((): Column<TripReportRow>[] => [
-    { key: 'plate', head: 'Camión', w: 'minmax(130px,1fr)', cell: (t) => <Two top={t.plate} under={t.driverName} /> },
+    { key: 'plate', head: 'Camión', w: 'minmax(170px,1.3fr)', cell: (t) => <Two top={nameOf(t)} under={under(t, t.driverName)} /> },
     ...(office ? [{ key: 'provider', head: 'Proveedor', w: 'minmax(130px,1.1fr)', cell: (t: TripReportRow) => <span className="block truncate">{t.providerName}</span> }] : []),
     { key: 'path', head: 'Recorrido', w: 'minmax(160px,1.5fr)', cell: (t) => <Two top={t.destinationName ?? NO_DATA} under={`Desde ${t.originName ?? NO_DATA}`} /> },
     { key: 'start', head: 'Salida', w: '136px', cell: (t) => <Val>{dateTime(t.startedAt)}</Val> },
@@ -50,8 +51,8 @@ export function Reports() {
         <ul aria-label="Viajes finalizados" className="-mx-1 min-h-0 flex-1 space-y-2 overflow-y-auto px-1 pb-1">
           {q.error && !r ? <li><ErrorState error={q.error} retry={q.refetch} /></li> : !r ? <li><Loading /></li> : !r.items.length ? <li>{none}</li> : r.items.map((t) => (
             <li key={t.id} className="rounded-2xl bg-white p-4 shadow-e1">
-              <div className="flex items-baseline justify-between gap-3"><b className="text-sm font-semibold text-ink-900">{t.plate}</b><span className="text-meta tabular-nums text-ink-500">{dateTime(t.startedAt)}</span></div>
-              <p className="truncate text-meta text-ink-500">{t.driverName}{office && ` · ${t.providerName}`}</p>
+              <div className="flex items-baseline justify-between gap-3"><b className="min-w-0 truncate text-sm font-semibold text-ink-900">{nameOf(t)}</b><span className="shrink-0 text-meta tabular-nums text-ink-500">{dateTime(t.startedAt)}</span></div>
+              <p className="truncate text-meta text-ink-500">{under(t, t.driverName, office && t.providerName)}</p>
               <p className="mt-1 truncate text-body text-ink-800">{t.destinationName ?? NO_DATA}</p>
               <div className="mt-3 flex items-end justify-between gap-3"><span className="flex min-w-0 flex-wrap items-baseline gap-x-4"><b className="text-[17px] font-medium tabular-nums text-ink-900">{km(t.recognizedM ?? t.gpsM)}</b>{r.prices && <span className="text-body tabular-nums text-ink-700">{t.price ? `${money(t.price.totalMinor, t.price.currency)}${t.price.final ? '' : ' est.'}` : t.note}</span>}</span>
                 <Button small kind="primary" aria-label={`Reporte PDF del viaje ${t.code}`} icon={<FileText size={14} aria-hidden />} busy={sheet.busy === t.id} disabled={!!sheet.busy} onClick={() => { void sheet.run(t); }}>Reporte PDF</Button></div>

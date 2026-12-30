@@ -4,6 +4,7 @@ import { checkStart, parseOdometer } from '../../domain/odometer.ts';
 import { fmtOdo, NO_DATA } from '../../domain/format.ts';
 import { goodFix, phoneGate } from '../../domain/start-gate.ts';
 import type { Gate } from '../../domain/start-gate.ts';
+import { plateText, truckNote, truckTitle } from '../../domain/truck.ts';
 import { AppError } from '../../data/error.ts';
 import type { Place, ServerTrip, Truck } from '../../platform/api.ts';
 import { resolveNeed } from '../../platform/setup.ts';
@@ -67,12 +68,12 @@ export function NewTrip() {
       <GpsOn /><Ready quiet />
       {plannedHere.length ? <><T bold>Programados</T>{plannedHere.map((p) => (
         <Card key={p.id} selected={planned?.id === p.id} onPress={() => { const on = planned?.id !== p.id; setPlanned(on ? p : null); if (on) setTruckId(p.truckId); }}>
-          <T bold>{p.code} · {p.plate}</T><T>{p.originName ?? NO_DATA} → {p.destinationName ?? NO_DATA}</T>
+          <T bold>{truckTitle(p)}</T><T soft>{[p.truckName ? plateText(p.plate) : null, p.code].filter(Boolean).join(' · ')}</T><T>{p.originName ?? NO_DATA} → {p.destinationName ?? NO_DATA}</T>
         </Card>))}</> : null}
       <T bold>Camión</T>
       {boot.trucks.length ? boot.trucks.map((k) => (
         <Card key={k.id} selected={k.id === truckId} onPress={() => { setTruckId(k.id); if (planned && planned.truckId !== k.id) setPlanned(null); }}>
-          <T big>{k.plate}</T><T soft>{[k.brand, k.model].filter(Boolean).join(' ') || NO_DATA}</T>
+          <T big>{truckTitle(k)}</T>{truckNote(k) ? <T soft>{truckNote(k)}</T> : null}
         </Card>)) : <Notice tone="warn">Sin camión asignado. Avisá a la oficina.</Notice>}
       {planned ? null : <>
         <PlacePicker label="Origen" places={boot.places} value={from} onPick={setFrom} text={fromText} onText={setFromText} />

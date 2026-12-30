@@ -60,7 +60,7 @@ export async function tripReport(ctx: Ctx, me: Me, f: z.infer<typeof ReportQuery
   const rows = items.map((t: any) => {
     const p = prices?.get(t.id) ?? { price: null, note: null };
     if (p.price) total[p.price.currency] += BigInt(p.price.totalMinor);
-    return { id: t.id, code: t.code, status: t.status, providerId: t.providerId, providerName: t.providerName, truckId: t.truckId, plate: t.plate, driverName: t.driverName, originName: t.originName, destinationName: t.destinationName, startedAt: t.startedAt, finishedAt: t.finishedAt, durationS: t.durationS, stopCount: t.stopCount, gpsM: t.gpsM, recognizedM: t.recognizedM, ...p };
+    return { id: t.id, code: t.code, status: t.status, providerId: t.providerId, providerName: t.providerName, truckId: t.truckId, plate: t.plate, truckName: t.truckName, driverName: t.driverName, originName: t.originName, destinationName: t.destinationName, startedAt: t.startedAt, finishedAt: t.finishedAt, durationS: t.durationS, stopCount: t.stopCount, gpsM: t.gpsM, recognizedM: t.recognizedM, ...p };
   });
   return { items: rows, prices: !!prices, /** Hay más viajes de los que entran. */ more: nextCursor !== null, review, totals: { trips: rows.length, distanceM: rows.reduce((n, t) => n + (t.recognizedM ?? t.gpsM ?? 0), 0), unpriced: prices ? rows.filter((t) => !t.price).length : 0, amountMinor: { PYG: total.PYG.toString(), USD: total.USD.toString() } } };
 }
@@ -225,7 +225,7 @@ export async function tripSheet(ctx: Ctx, me: Me, id: string, body: z.infer<type
     }
     const text = (v: unknown) => (v ? String(v) : NONE), kmAt = (v: unknown) => (v == null ? NONE : `${Number(v).toLocaleString('es-PY')} km`);
     sheetCard(doc, 36, y, 257.5, 'Proveedor', [['Razón social', t.providerName], ['RUC', text(p?.ruc)], ['Contacto', text(p?.contact)], ['Teléfono', text(p?.phone ?? p?.email)]]);
-    y = sheetCard(doc, 301.5, y, 257.5, 'Camión', [['Chapa', t.plate], ['Modelo', text([k?.brand, k?.model].filter(Boolean).join(' '))], ['Conductor', t.driverName], ['Paradas', String(t.stopCount)]]);
+    y = sheetCard(doc, 301.5, y, 257.5, 'Camión', [['Chapa', t.plate], ['Descripción', text(k?.model || k?.brand)], ['Conductor', t.driverName], ['Paradas', String(t.stopCount)]]);
     sheetCard(doc, 36, y, 257.5, 'Kilometraje', t.validation?.odometerM == null && !useOdometer ? [['Km por GPS', km(t.gpsM)], ['Señal GPS', t.coverage == null ? NONE : `${Math.floor(Number(t.coverage) * 100)} %`], ['Ruta prevista', t.routeM ? km(t.routeM) : NONE], ['Km reconocidos', km(t.recognizedM)]] : [['Odómetro inicial', kmAt(t.odometerStartKm)], ['Odómetro final', kmAt(t.odometerEndKm)], ['Km por odómetro', km(odometer)], ['Km por GPS', km(t.gpsM)]]);
     y = sheetCard(doc, 301.5, y, 257.5, priced ? 'Importe' : 'Viaje', priced
       ? [[price?.fixedMinor ? 'Tarifa' : 'Precio por km', price ? rate(price) : NONE], ['Importe', price ? cash(price.baseMinor, price.currency) : NONE], ['Adicionales', price ? cash(price.extrasMinor, price.currency) : NONE], [price?.final ? 'Total' : 'Total estimado', price ? cash(price.totalMinor, price.currency) : priced.note ?? NONE]]
