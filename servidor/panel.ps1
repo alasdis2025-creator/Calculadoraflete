@@ -105,7 +105,7 @@ function Start-Server {
 function Set-Row($k, $brush, $text) { $rows[$k].dot.Fill = $brush; $rows[$k].text.Text = $text }
 # ---- Botones de App y GitHub
 $built = 'C:\alas-build\apps\mobile\android\app\build\outputs\apk\release'; $jobs = @{}
-function Set-Act($k, $text) { $b = $rows[$k].act; if ($text) { $b.Content = $text; $b.Visibility = 'Visible' } else { $b.Visibility = 'Collapsed' }; $b.IsEnabled = -not ($jobs[$k] -and -not $jobs[$k].HasExited) }
+function Set-Act($k, $text) { $b = $rows[$k].act; if ($text) { $b.Content = $text; $b.Visibility = 'Visible' } else { $b.Visibility = 'Collapsed' }; $b.IsEnabled = $text -ne 'Actualizar' -or -not ($jobs[$k] -and -not $jobs[$k].HasExited) }
 function Get-Signed($v) { Join-Path (Split-Path -Parent $root) "ALAS-Fleet-$v.apk" }
 # Que falta con la app: actualizar (firmar) lo ultimo armado o publicar lo firmado.
 function Get-AppStep($v) {
@@ -129,6 +129,10 @@ $UPLOAD = @{ 2 = 'Hay una clave o un archivo privado entre los cambios. No subí
 # Como va la subida. El vigilante compara cada 2 minutos: mientras tanto vale lo que dijo la subida.
 function Update-Upload($repo) {
   $j = $jobs.repo; if (-not $j) { return $false }
+  if (-not $j.HasExited -and ((Get-Date) - $j.StartTime).TotalSeconds -gt 180) {
+    & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /T /F /PID $j.Id | Out-Null; $jobs.repo = $null
+    [void][Windows.MessageBox]::Show($win, 'La subida tardó demasiado y la corté. Probá de nuevo.', 'ALAS Fleet', 'OK', 'Warning'); return $false
+  }
   if (-not $j.HasExited) { Set-Row 'repo' $AMBER 'Subiendo'; return $true }
   if ($null -eq $state.upload) {
     $state.upload = Get-Date; $code = $j.ExitCode

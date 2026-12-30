@@ -4,7 +4,8 @@
 param([string]$Raiz = (Split-Path -Parent $PSScriptRoot), [string]$Repo)
 $ErrorActionPreference = 'Continue'; [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; $env:GIT_TERMINAL_PROMPT = '0'
 if (-not $Repo) { $line = Get-Content (Join-Path $Raiz 'services\api\.env') | Where-Object { $_ -match '^GIT_REPO=(.+)$' } | Select-Object -First 1; $Repo = ($line -replace '^GIT_REPO=', '').Trim() }
-function Invoke-Git { & git -C $Raiz -c core.quotepath=off @args }
+# Sin limpieza automatica: si otro programa tiene un archivo abierto, git pregunta algo en una ventana que nadie ve y queda trabado.
+function Invoke-Git { & git -C $Raiz -c core.quotepath=off -c gc.auto=0 -c maintenance.auto=false @args }
 if (-not $Repo -or (Invoke-Git symbolic-ref --short HEAD) -ne 'main') { exit 5 }
 
 # Nada secreto: ni por el nombre del archivo ni por lo que dice adentro.

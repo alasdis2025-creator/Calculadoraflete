@@ -21,7 +21,7 @@ export function Install() {
         {error ? <ErrorState compact error={error} retry={load} /> : app === undefined ? <Loading rows={2} /> : !app ? <p className="mt-3 text-body text-ink-600">Todavía no hay una versión para descargar.</p> : <>
           <p className="mt-2 text-meta tabular-nums text-ink-500">Versión {app.versionName} · {megabytes(app.sizeBytes)}</p>
           {!phone && <div className="mt-5 grid place-items-center rounded-2xl bg-tint p-4"><QrCode text={installUrl(location.origin)} className="h-44 w-44 rounded-xl" /></div>}
-          {phone && !android ? <p className="mt-5 rounded-xl bg-amber-50 px-3 py-2.5 text-body text-amber-900">Por ahora, solo para Android.</p> : <>
+          {phone && !android ? <p className="mt-5 rounded-xl bg-amber-50 px-3 py-2.5 text-body text-amber-900">Solo para Android.</p> : <>
             <a href={DOWNLOAD} download className="mt-6 flex h-14 w-full items-center justify-center gap-2.5 rounded-full bg-linear-to-b from-brand-500 to-brand-700 text-base font-semibold text-white shadow-pill transition active:scale-[.97]"><Download size={19} aria-hidden />Descargar</a>
             <ol className="mt-6 grid grid-cols-3 gap-2">{STEPS.map((s, i) => <li key={s} className={cx('text-meta leading-tight text-ink-600')}><span aria-hidden className="mx-auto mb-1.5 grid h-7 w-7 place-items-center rounded-full bg-brand-50 text-body font-semibold text-brand-700">{i + 1}</span>{s}</li>)}</ol></>}
         </>}
