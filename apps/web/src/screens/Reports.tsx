@@ -1,29 +1,34 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Building2, FileText, Truck as TruckIcon } from 'lucide-react';
+import { Building2, CalendarDays, FileText, Route as RouteIcon, Truck as TruckIcon } from 'lucide-react';
 import { nameOf, fullName, under, named } from '../lib/fleet.ts';
 import { dateTime, duration, int, km, money, NO_DATA, price } from '../lib/format.ts';
 import { useCatalog, useOptions } from '../lib/queries.ts';
 import { useTripSheet } from '../lib/report.ts';
 import { api, useMe } from '../lib/session.tsx';
 import type { LiveTruck, TripReport, TripReportRow } from '../lib/types.ts';
-import { Button, Empty, ErrorState, Loading, Page, Segmented, useMedia, Val } from '../ui/kit.tsx';
+import { Button, Empty, ErrorState, Loading, Page, useMedia, Val, Views } from '../ui/kit.tsx';
 import { FilterBar, Pick, PickPeriod, useFilters } from '../ui/FilterBar.tsx';
 import { DataTable, type Column } from '../ui/table.tsx';
 import { Daily } from './Daily.tsx';
 
 const Two = ({ top, under }: { top: string; under: string }) => <span title={`${top} · ${under}`}><b className="block truncate font-semibold">{top}</b><span className="block truncate text-meta text-ink-500">{under}</span></span>;
 
-/** Dos vistas: el día y la lista de viajes con sus PDF. */
+/** Dos vistas: la lista de viajes con sus PDF y el día. */
 export function Reports() {
-  const [params, setParams] = useSearchParams(), list = params.get('ver') === 'viajes';
-  const pick = <Segmented label="Mostrar" value={list ? 'viajes' : 'dia'} onChange={(v) => setParams(v === 'viajes' ? { ver: v } : {}, { replace: true })} options={[{ value: 'dia', label: 'Día' }, { value: 'viajes', label: 'Viajes' }]} />;
-  return list ? <TripList pick={pick} /> : <Page title="Reportes" right={pick}><Daily /></Page>;
+  const [params, setParams] = useSearchParams(), day = params.get('ver') === 'dia', [slot, setSlot] = useState<HTMLElement | null>(null);
+  return (
+    <Page title="Reportes" right={<div ref={setSlot} className="contents" />}
+      center={<Views label="Mostrar" value={day ? 'dia' : 'viajes'} onChange={(v) => setParams(v === 'dia' ? { ver: v } : {}, { replace: true })} options={[{ value: 'viajes', label: 'Viajes', icon: RouteIcon }, { value: 'dia', label: 'Día', icon: CalendarDays }]} />}>
+      {day ? <Daily /> : <TripList slot={slot} />}
+    </Page>
+  );
 }
 
 /** Viajes finalizados, con sus km confirmados: el proveedor ve los de su flota; la oficina, los de todas. */
-function TripList({ pick }: { pick: ReactNode }) {
+function TripList({ slot }: { /** Lugar del encabezado para su botón. */ slot: HTMLElement | null }) {
   const me = useMe(), navigate = useNavigate(), office = me.can('trips.view'), f = useFilters('mes'), sheet = useTripSheet(), [printing, setPrinting] = useState(false), [failed, setFailed] = useState<unknown>(null);
   const { q: word, from, to, providerId, truckId } = f.values, filters = { q: word, from, to, providerId, truckId };
   const q = useQuery({ queryKey: ['/trips', 'reporte', filters], placeholderData: keepPreviousData, queryFn: ({ signal }) => api.get<TripReport>('/reports/trips', filters, signal) }), r = q.data;
@@ -47,8 +52,8 @@ function TripList({ pick }: { pick: ReactNode }) {
   ], [office, r?.prices, sheet.busy]); // eslint-disable-line react-hooks/exhaustive-deps
   const phone = useMedia('(max-width: 767px)'), none = <Empty icon={<FileText size={20} />} title={r?.review ? `${int(r.review)} a revisar` : 'Sin viajes finalizados'}>{f.count > 0 && <Button small onClick={f.clear}>Limpiar filtros</Button>}</Empty>;
   const error = failed ?? sheet.error, amounts = r && (['PYG', 'USD'] as const).filter((c) => r.totals.amountMinor[c] !== '0').map((c) => money(r.totals.amountMinor[c], c)).join(' + ');
-  return (
-    <Page title="Reportes" right={<>{pick}<Button kind="primary" icon={<FileText size={16} aria-hidden />} busy={printing} disabled={printing || !r?.items.length} onClick={() => { void print(); }}>PDF de la lista</Button></>}>
+  return <>
+      {slot && createPortal(<Button kind="primary" icon={<FileText size={16} aria-hidden />} busy={printing} disabled={printing || !r?.items.length} onClick={() => { void print(); }}>PDF de la lista</Button>, slot)}
       <FilterBar f={f} placeholder={office ? 'Viaje, chapa, conductor o proveedor' : 'Viaje, chapa o conductor'}>
         {office && <Pick label="Proveedor" all="Toda la flota" icon={Building2} value={providerId} options={providers} onChange={(v) => f.set({ proveedor: v, camion: '' })} />}
         <Pick label="Camión" all="Todos los camiones" icon={TruckIcon} value={truckId} options={trucks} onChange={(v) => f.set({ camion: v })} />
@@ -70,6 +75,5 @@ function TripList({ pick }: { pick: ReactNode }) {
       </> : <DataTable label="Viajes finalizados" rows={r?.items} columns={columns} rowKey={(t) => t.id} rowHeight={62} minHeight={240} error={q.error} retry={q.refetch} {...(office ? { onRow: (t: TripReportRow) => { void navigate(`/viajes/${t.id}`); } } : {})}
         empty={none}
         foot={r && r.items.length > 0 && <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-1 text-body text-ink-600">{(r.more || r.review > 0) && <span className="mr-auto">{r.more ? <span className="text-amber-900">Hay más viajes: acortá las fechas</span> : <span title="Terminaron, pero falta confirmar sus km" className="text-ink-500">{int(r.review)} a revisar</span>}</span>}<span><b className="font-semibold tabular-nums text-ink-900">{int(r.totals.trips)}</b> {r.totals.trips === 1 ? 'viaje' : 'viajes'}</span><b className="font-semibold tabular-nums text-ink-900">{km(r.totals.distanceM)}</b>{r.prices && amounts && <b className="text-[15px] font-semibold tabular-nums text-ink-900">{amounts}</b>}</div>} />}
-    </Page>
-  );
+  </>;
 }

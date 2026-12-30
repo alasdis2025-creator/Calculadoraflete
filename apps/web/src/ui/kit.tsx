@@ -1,5 +1,5 @@
 import { createContext, use, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode, type TextareaHTMLAttributes } from 'react';
-import { CircleAlert, Inbox, Info, LoaderCircle, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { CircleAlert, Inbox, Info, LoaderCircle, RefreshCw, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import { Appear, useAppear, useMarker } from './motion.tsx';
 import { api } from '../lib/session.tsx';
 import { errorText } from '../lib/api.ts';
@@ -90,6 +90,19 @@ export function Segmented<T extends string>({ label, value, options, onChange, g
   );
 }
 
+/** Las vistas de una pantalla, grandes y con ícono: la elegida resalta y la marca se desliza. */
+export function Views<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string; icon: LucideIcon }[]; onChange: (v: T) => void }) {
+  const box = useRef<HTMLDivElement>(null), mark = useRef<HTMLSpanElement>(null);
+  useMarker(box, mark, value);
+  return (
+    <div ref={box} role="group" aria-label={label} className="panel relative grid auto-cols-fr grid-flow-col gap-1 rounded-2xl p-1.5 max-md:w-full">
+      <span ref={mark} aria-hidden className="pointer-events-none invisible absolute left-0 top-0 rounded-xl bg-linear-to-b from-brand-500 to-brand-700 shadow-pill" />
+      {options.map(({ value: v, label: text, icon: Icon }) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}
+        className={cx('relative flex h-11 min-w-36 items-center justify-center gap-2.5 whitespace-nowrap rounded-xl px-6 text-sm font-semibold transition-[color,background-color,scale] duration-200 active:scale-95', v === value ? 'text-white' : 'text-ink-600 hover:bg-tint hover:text-brand-700')}><Icon size={18} aria-hidden />{text}</button>)}
+    </div>
+  );
+}
+
 // ───────── Estados ─────────
 export function Loading({ rows = 6, flush }: { rows?: number; flush?: boolean }) {
   return <div role="status" aria-label="Cargando" className={cx('late space-y-3', !flush && 'p-5')}>{Array.from({ length: rows }, (_, i) => <div key={i} className="skeleton h-5" style={{ width: `${92 - ((i * 17) % 38)}%` }} />)}</div>;
@@ -116,12 +129,12 @@ export function Block({ title, right, children }: { title?: ReactNode; right?: R
   return <section className="border-t border-ink-100 px-6 py-5 first:border-t-0">{(title || right) && <header className="mb-3 flex min-h-8 items-center justify-between gap-2"><h2 className="eyebrow">{title}</h2>{right}</header>}{children}</section>;
 }
 /** `scroll`: la página crece con su contenido; si no, llena la ventana y se desplaza la tabla de adentro. */
-export function Page({ title, right, children, back, scroll }: { title: ReactNode; right?: ReactNode; children: ReactNode; back?: ReactNode; scroll?: boolean }) {
+export function Page({ title, right, center, children, back, scroll }: { title: ReactNode; right?: ReactNode; /** Al medio del encabezado; en el teléfono, en su propia fila. */ center?: ReactNode; children: ReactNode; back?: ReactNode; scroll?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useAppear(box, { from: { y: 14 }, each: 0.045 });
   return (
     <div ref={box} className={cx('mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-8 pb-8 angosto:px-4 angosto:pb-4', scroll ? 'min-h-full' : 'h-full min-h-[420px]')}>
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2"><div className="flex min-w-0 items-center gap-1.5">{back}<h1 className="title flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 text-[28px] leading-tight">{title}</h1></div>{right && <div className="flex flex-wrap items-center gap-2">{right}</div>}</header>
+      <header className={cx('flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2', !!center && 'gap-y-3 md:grid md:grid-cols-[1fr_auto_1fr]')}><div className="flex min-w-0 items-center gap-1.5">{back}<h1 className="title flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 text-[28px] leading-tight">{title}</h1></div>{center && <div className="flex justify-center max-md:order-last max-md:w-full">{center}</div>}{right && <div className={cx('flex flex-wrap items-center gap-2', !!center && 'justify-end')}>{right}</div>}</header>
       {children}
     </div>
   );
