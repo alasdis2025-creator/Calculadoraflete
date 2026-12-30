@@ -15,7 +15,7 @@ import { ChatAvatar } from '../../chat/ChatAvatar.tsx';
 import { TruckPreview } from '../../map/TruckPreview.tsx';
 import { Badge, Button, cx, Empty, ErrorState, Field, IconButton, Input, Loading, Segmented, Select, useMedia } from '../../ui/kit.tsx';
 import { FormDialog } from '../../ui/dialog.tsx';
-import { gsap, reduced, reveal, useAppear } from '../../ui/motion.tsx';
+import { gsap, Leave, reduced, reveal, useAppear, useLeave } from '../../ui/motion.tsx';
 import { toast } from '../../ui/toast.tsx';
 import { Plate } from '../../ui/TruckGlyph.tsx';
 import { CatalogForm, FindBox } from './Catalog.tsx';
@@ -60,14 +60,14 @@ export function Fleet() {
       </header>
       {view === 'camiones' ? <Trucks find={find} /> : view === 'conductores' ? <Drivers find={find} /> : error && !ready ? <div className="card"><ErrorState error={error} retry={() => { void providers.refetch(); void trucks.refetch(); void drivers.refetch(); }} /></div> : !ready ? <div className="card"><Loading rows={8} /></div>
         : !current ? <div className="card"><Empty title="Sin proveedores" icon={<Building2 size={20} />} /></div> : (
-          <div className={cx('min-h-0 flex-1', wide ? 'grid grid-cols-[272px_minmax(0,1fr)] gap-4' : 'flex flex-col gap-3')}>
+          <Leave className={cx('min-h-0 flex-1', wide ? 'grid grid-cols-[272px_minmax(0,1fr)] gap-4' : 'flex flex-col gap-3')}>
             {wide ? <ul ref={rail} className="min-h-0 space-y-1.5 overflow-y-auto pb-2 pr-1">{list.map((p) => { const { b, text } = summary(p), on = p.id === current.id, missing = b.alone.length + b.free.length; return (
               <li key={p.id}><button type="button" aria-pressed={on} onClick={() => setPicked(p.id)} className={cx('flex w-full items-center gap-3 rounded-2xl p-3 text-left transition duration-200 active:scale-[.98]', on ? 'bg-white shadow-e2 ring-1 ring-brand-200' : 'hover:bg-white/60', !p.active && 'opacity-55')}>
                 <ChatAvatar small className="!h-10 !w-10 !rounded-xl" /><span className="min-w-0 flex-1"><b className="block truncate font-semibold text-ink-900">{p.legalName}</b><span className="block truncate text-meta text-ink-500">{p.active ? text : 'Inactivo'}</span></span>
                 {p.active && missing > 0 && <span title="Falta unir" className="grid h-5 min-w-5 place-items-center rounded-full bg-amber-100 px-1 text-caption font-bold tabular-nums text-amber-900">{missing}<span className="sr-only"> sin unir</span></span>}</button></li>); })}</ul>
               : <Select aria-label="Proveedor" value={current.id} onChange={(e) => setPicked(e.target.value)} options={list.map((p) => ({ value: p.id, label: p.legalName, note: p.active ? summary(p).text : 'Inactivo', icon: <Building2 size={16} /> }))} className="!min-h-12 font-semibold" />}
             <Board key={current.id} provider={current} trucks={trucks.data!} drivers={drivers.data!} canEdit={canEdit} edit={setEditing} show={show} spot={spot} />
-          </div>)}
+          </Leave>)}
       {editing?.kind === 'new' && <SetupForm onClose={close} onDone={setWanted} />}
       {editing?.kind === 'newTruck' && <CatalogForm name="trucks" title="Nuevo camión" icon={<TruckIcon size={19} />} row={null} fields={within(truckFields(active, !!me.odometer), home)} onClose={close} />}
       {editing?.kind === 'newDriver' && <CatalogForm name="drivers" title="Nuevo conductor" icon={<IdCard size={19} />} row={null} fields={within(driverFields(active, accounts), home)} onClose={close} />}
@@ -85,7 +85,7 @@ const FREE = 'libres', TILE = 'grid min-w-[74px] rounded-xl px-3 py-1.5 text-cen
 function Board({ provider, trucks, drivers, canEdit, edit, show, spot }: { /** Lo que se buscó: se muestra y se señala un momento. */ spot: { id: string } | null; show: (v: View, text: string) => void; provider: Provider; trucks: Truck[]; drivers: Driver[]; canEdit: boolean; edit: (e: Editing) => void }) {
   const qc = useQueryClient(), save = useKeep(), b = useMemo(() => boardOf(provider.id, trucks, drivers), [provider.id, trucks, drivers]), byId = useMemo(() => new Map(b.drivers.map((d) => [d.id, d])), [b]);
   const [hold, setHold] = useState<Hold | null>(null), [waiting, setWaiting] = useState<string | null>(null), [over, setOver] = useState<string | null>(null), [busy, setBusy] = useState(false), box = useRef<HTMLElement>(null), dragged = useRef(false);
-  useAppear(box, { select: '[data-ficha]', from: { y: 16, scale: 0.97 }, each: 0.04 });
+  useAppear(box, { select: '[data-ficha]', from: { y: 16, scale: 0.97 }, each: 0.04 }); useLeave(box);
   const units = useMemo(() => [...b.trucks].sort((x, y) => byName(named(x), named(y))), [b.trucks]);
   useEffect(() => {
     const el = spot && box.current?.querySelector<HTMLElement>(`[data-ficha="${spot.id}"]`);

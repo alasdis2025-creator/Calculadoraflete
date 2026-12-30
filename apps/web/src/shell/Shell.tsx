@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { LogOut, Smartphone } from 'lucide-react';
 import { Chat, ChatButton } from '../chat/Chat.tsx';
@@ -20,22 +20,18 @@ import { sessionExpired, useMe } from '../lib/session.tsx';
 import { tracker } from '../lib/tracker.ts';
 import { usePhone } from '../ui/phone.ts';
 import { Button, buttonClass, cx, Popover } from '../ui/kit.tsx';
-import { gsap, reduced, useGSAP, useIntro } from '../ui/motion.tsx';
+import { slide, useIntro } from '../ui/motion.tsx';
 
 function Nav() {
   const me = useMe(), { pathname } = useLocation(), alerts = useDashboard(me.can('alerts.view')).data?.openAlerts;
-  const box = useRef<HTMLElement>(null), placed = useRef(false);
+  const box = useRef<HTMLElement>(null);
   const section = `/${pathname.split('/')[1] ?? ''}`;
   const move = (animate: boolean) => {
     const on = box.current?.querySelector<HTMLElement>('[aria-current="page"]'), pill = box.current?.querySelector<HTMLElement>('[data-pill]');
-    if (!pill) return;
-    if (!on) { gsap.set(pill, { autoAlpha: 0 }); return; }
-    const to = { x: on.offsetLeft, width: on.offsetWidth, autoAlpha: 1 };
-    if (animate && placed.current && !reduced()) gsap.to(pill, { ...to, duration: 0.5, ease: 'back.out(1.15)', overwrite: true }); else gsap.set(pill, { ...to, overwrite: true });
-    placed.current = true;
+    if (pill) slide(pill, on ? { x: on.offsetLeft, width: on.offsetWidth } : null, animate);
   };
-  useGSAP(() => move(true), { dependencies: [section] });
-  useEffect(() => { const ro = new ResizeObserver(() => move(false)); if (box.current) ro.observe(box.current); return () => ro.disconnect(); }, []);
+  useLayoutEffect(() => move(true), [section]);
+  useEffect(() => { let first = true; const ro = new ResizeObserver(() => { if (first) first = false; else move(false); }); if (box.current) ro.observe(box.current); return () => ro.disconnect(); }, []);
   const items = MENU.filter((m) => me.can(m.need));
   if (items.length < 2) return null;
   return (
@@ -63,8 +59,9 @@ function UserMenu() {
 /** Sigue el viaje en todas las pantallas: ir a Reportes o a Ajustes no apaga el GPS. */
 function useDriving() { const me = useMe(), drives = me.can('trips.start'); useEffect(() => { if (!drives) return; tracker.resume(me.id); return () => tracker.pause(sessionExpired()); }, [drives, me.id]); }
 
-export function Shell({ children }: { children: ReactNode }) {
-  const onMap = useLocation().pathname === '/', { dark, styleId } = useMapPref(), overDark = onMap && (dark || styleId === 'satelital'), phone = usePhone(), head = useRef<HTMLElement>(null);
+/** `onMap`: lo que se está viendo, que al cambiar de pantalla llega un instante después que la dirección. */
+export function Shell({ children, onMap }: { children: ReactNode; onMap: boolean }) {
+  const { dark, styleId } = useMapPref(), overDark = onMap && (dark || styleId === 'satelital'), phone = usePhone(), head = useRef<HTMLElement>(null);
   useIntro(head); useOutboxRunner(); useNotices(); useFresh(); useServer(); useDriving();
   const navigate = useNavigate(), [params, setParams] = useSearchParams(), chat = params.get('chat');
   usePushSync(useCallback((url: string) => { void navigate(url); }, [navigate]));
@@ -85,7 +82,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </header>}
       <main id="contenido" tabIndex={-1} className={cx('absolute inset-0 isolate outline-none', !onMap && 'overflow-y-auto pt-[92px] max-md:bottom-[var(--barra)] max-md:pt-[max(16px,env(safe-area-inset-top))]')}>{children}</main>
       {phone && <PendingButton className="!fixed right-4 bottom-[calc(var(--barra)+44px)] z-20" />}
-      {phone && <TabBar />}
+      {phone && <TabBar onMap={onMap} />}
       <Chat /><DepartureNotices />
     </div>
   );

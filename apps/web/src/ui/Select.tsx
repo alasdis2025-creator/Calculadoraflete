@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { cx, useField } from './kit.tsx';
-import { gsap, reduced, usePull } from './motion.tsx';
+import { away, EASE, glide, reduced, usePull } from './motion.tsx';
 import { plain } from '../lib/search.ts';
 
 export interface Option { value: string; label: string; /** Una línea debajo: para qué sirve. */ note?: string; icon?: ReactNode; /** Ya no se ofrece: aparece solo si es el valor actual. */ old?: boolean }
@@ -33,9 +33,8 @@ export function Select({ options, value, onChange, placeholder, disabled = false
     if (reduced() || !box.current || !layer.current) return hide();
     leaving.current = true;
     const sheet = phone(), up = box.current.dataset['up'] !== undefined;
-    gsap.killTweensOf([box.current, layer.current]);
-    if (sheet) gsap.to(layer.current, { backgroundColor: 'rgba(6,47,68,0)', duration: 0.2 });
-    gsap.to(box.current, sheet ? { y: box.current.offsetHeight, duration: 0.22, ease: 'power2.in', onComplete: hide } : { y: up ? 6 : -6, scale: 0.97, opacity: 0, duration: 0.13, ease: 'power2.in', onComplete: hide });
+    if (sheet) layer.current.animate([{}, { backgroundColor: 'rgba(6,47,68,0)' }], { duration: 220, fill: 'forwards' });
+    if (sheet) away(box.current, { y: box.current.offsetHeight }, hide, 220, true); else away(box.current, { y: up ? 6 : -6, scale: 0.97 }, hide, 130);
   };
   const choose = (o: Option | undefined) => { if (!o || leaving.current) return; if (o.value !== value) onChange({ target: { value: o.value } }); close(); };
   const pull = usePull(box, () => close());
@@ -45,6 +44,7 @@ export function Select({ options, value, onChange, placeholder, disabled = false
     const el = box.current, cover = layer.current, b = btn.current;
     if (!open || !el || !cover || !b) return;
     cover.showPopover?.();
+    for (const a of cover.getAnimations()) a.cancel();
     const sheet = phone(), rows = [...(list.current?.querySelectorAll<HTMLElement>('[role=option]') ?? [])], chosen = rows[at];
     if (!sheet) {
       const r = b.getBoundingClientRect(), below = innerHeight - r.bottom - 16, above = r.top - 16;
@@ -63,11 +63,11 @@ export function Select({ options, value, onChange, placeholder, disabled = false
     addEventListener('resize', off);
     if (!reduced()) {
       const up = el.dataset['up'] !== undefined, top = ul?.scrollTop ?? 0, seen = rows.filter((x) => x.offsetTop + x.offsetHeight > top && x.offsetTop < top + (ul?.clientHeight ?? 0));
-      if (sheet) { gsap.fromTo(cover, { backgroundColor: 'rgba(6,47,68,0)' }, { backgroundColor: 'rgba(6,47,68,.42)', duration: 0.3 }); gsap.fromTo(el, { y: el.offsetHeight }, { y: 0, duration: 0.44, ease: 'expo.out', clearProps: 'transform' }); }
-      else gsap.fromTo(el, { y: up ? 10 : -10, scale: 0.95, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.34, ease: 'expo.out', clearProps: 'transform,opacity' });
-      gsap.from(seen, { y: up && !sheet ? -8 : 10, opacity: 0, duration: 0.36, ease: 'expo.out', delay: 0.04, stagger: { each: 0.022, amount: Math.min(0.2, seen.length * 0.022) }, clearProps: 'transform,opacity' });
+      if (sheet) { cover.style.backgroundColor = 'rgba(6,47,68,.42)'; cover.animate([{ backgroundColor: 'rgba(6,47,68,0)' }, {}], { duration: 300 }); glide(el, { y: el.offsetHeight }, { ms: 440, ease: EASE.out, opaque: true }); }
+      else glide(el, { y: up ? 10 : -10, scale: 0.95 }, { ms: 340, ease: EASE.out });
+      seen.forEach((row, i) => glide(row, { y: up && !sheet ? -8 : 10 }, { ms: 360, ease: EASE.out, delay: 40 + i * Math.min(22, 200 / seen.length) }));
     } else if (sheet) cover.style.backgroundColor = 'rgba(6,47,68,.42)';
-    return () => { removeEventListener('resize', off); gsap.killTweensOf([el, cover, ...rows]); };
+    return () => removeEventListener('resize', off);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // El fondo del resaltado se desliza de una opción a la otra.

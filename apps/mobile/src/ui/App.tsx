@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -10,7 +10,7 @@ import { ensureTracking, setupNotifications } from '../platform/tracking.ts';
 import { checkUpdate } from '../platform/update.ts';
 import { identifyMapRequests } from '../platform/offlineMap.ts';
 import app from '../../app.json';
-import { Button, confirm, Ctx, messageOf, Notice, Page, T, useAction } from './kit.tsx';
+import { Button, confirm, Ctx, Enter, messageOf, Notice, Page, T, useAction } from './kit.tsx';
 import type { AppCtx, Screen } from './kit.tsx';
 import { Privacy } from './screens/access.tsx';
 import { Login } from './screens/login.tsx';
@@ -68,7 +68,10 @@ function Main({ rt }: { rt: Runtime }) {
   const user = rt.session?.user, screen = stack.at(-1)!;
   // Con un viaje en curso la sesión vencida no tapa la pantalla: se sigue registrando y se avisa.
   const content = !user || (!rt.session?.token && !rt.store.activeTrip()) ? <Login /> : !user.privacyAcceptedAt ? <Privacy /> : render(screen);
-  return <Ctx.Provider value={app}>{content}</Ctx.Provider>;
+  // La primera pantalla no se mueve: ya la trae la apertura. El mapa tampoco, que en Android no acompaña a lo que lo contiene.
+  const place = `${stack.length} ${screen.name}`, last = useRef({ place, depth: stack.length, from: 0 });
+  if (last.current.place !== place) last.current = { place, depth: stack.length, from: screen.name === 'recorrido' ? 0 : stack.length >= last.current.depth ? 1 : -1 };
+  return <Ctx.Provider value={app}><Enter key={place} from={last.current.from}>{content}</Enter></Ctx.Provider>;
 }
 
 function render(s: Screen) {

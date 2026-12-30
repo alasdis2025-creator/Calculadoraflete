@@ -10,7 +10,7 @@ import type { AccessRow, AuditRow } from '../lib/types.ts';
 import { Button, cx, Empty, ErrorState, Fact, Loading, Page, Segmented, StateBadge, useNow, Val } from '../ui/kit.tsx';
 import { Changes, Dialog, DialogBody } from '../ui/dialog.tsx';
 import { FilterBar, Pick, PickPeriod, useFilters, type Filters } from '../ui/FilterBar.tsx';
-import { useAppear } from '../ui/motion.tsx';
+import { Leave, useAppear } from '../ui/motion.tsx';
 import { RoleIcon } from '../ui/RoleIcon.tsx';
 import { DataTable, type Column } from '../ui/table.tsx';
 
@@ -56,7 +56,7 @@ function Moves({ f }: { f: Filters }) {
   const names = useMemo<Names>(() => Object.assign({}, ...(pages ?? []).map((p) => (p as unknown as { names?: Names }).names)) as Names, [pages]);
   useAppear(box, { select: 'li', from: { x: -14 }, each: 0.03 });
   return <>
-    <div className="panel min-h-0 flex-1 overflow-y-auto px-6 py-4 angosto:px-3">
+    <Leave className="panel min-h-0 flex-1 overflow-y-auto px-6 py-4 angosto:px-3">
       {!rows ? (error ? <ErrorState error={error} retry={retry} /> : <Loading flush />) : !rows.length ? <Empty icon={<ScrollText size={20} />} title={f.count ? 'Nada coincide' : 'Sin movimientos'} /> : (
         <div ref={box}>
           {byDay(rows, (r) => r.at, now).map((g) => (
@@ -67,7 +67,7 @@ function Moves({ f }: { f: Filters }) {
           {error && <ErrorState compact error={error} retry={retry} />}
         </div>
       )}
-    </div>
+    </Leave>
     {open && <Detail r={open} names={names} onClose={() => setOpen(null)} />}
   </>;
 }

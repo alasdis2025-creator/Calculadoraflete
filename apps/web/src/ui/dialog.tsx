@@ -2,21 +2,22 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 import { ArrowRight, PencilLine, TriangleAlert, X } from 'lucide-react';
 import { Button, cx, ErrorState, Field, IconButton, NoData, Textarea } from './kit.tsx';
 import { NO_DATA } from '../lib/format.ts';
-import { gsap, reduced, useGSAP, usePull } from './motion.tsx';
+import { away, EASE, glide, reduced, usePull } from './motion.tsx';
 
 const WIDTH = { sm: 'w-[440px]', md: 'w-[620px]', lg: 'w-[920px]', xl: 'w-[1220px]' };
 /** En el teléfono los diálogos son hojas que suben desde abajo. */
 const sheet = () => matchMedia('(max-width: 767px)').matches;
 /** Al cerrar, por el camino que sea, una copia quieta se despide mientras el diálogo ya no está. */
-function farewell(box: HTMLElement) {
+function leave(box: HTMLElement) {
   const r = box.getBoundingClientRect(), veil = document.createElement('div'), copy = box.cloneNode(true) as HTMLElement;
   veil.setAttribute('aria-hidden', 'true'); veil.inert = true;
   veil.style.cssText = 'position:fixed;inset:0;z-index:70;pointer-events:none;background:rgba(6,47,68,.42)';
   copy.style.cssText = `position:absolute;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;max-height:none`;
   copy.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
   veil.append(copy); document.body.append(veil);
-  gsap.to(copy, sheet() ? { y: innerHeight - r.top, duration: 0.26, ease: 'power2.in' } : { y: 14, scale: 0.96, opacity: 0, duration: 0.2, ease: 'power2.in' });
-  gsap.to(veil, { backgroundColor: 'rgba(6,47,68,0)', duration: 0.28, onComplete: () => veil.remove() });
+  if (sheet()) away(copy, { y: innerHeight - r.top }, () => {}, 260, true); else away(copy, { y: 14, scale: 0.96 }, () => {}, 200);
+  veil.animate([{}, { backgroundColor: 'rgba(6,47,68,0)' }], { duration: 270, fill: 'forwards' });
+  setTimeout(() => veil.remove(), 270);
 }
 /** <dialog> nativo: el navegador encierra el foco, cierra con Escape y devuelve el foco al salir. */
 export function Dialog({ title, onClose, children, size = 'sm', busy = false, banner, icon, danger }: { danger?: boolean | undefined; /** Al lado del título. */ icon?: ReactNode; /** Encabezado lleno, con esto debajo del título. */ banner?: ReactNode; title: string; onClose: () => void; children: ReactNode; size?: keyof typeof WIDTH; busy?: boolean }) {
@@ -26,18 +27,19 @@ export function Dialog({ title, onClose, children, size = 'sm', busy = false, ba
     // Listo para escribir. En el teléfono no: taparía el formulario con el teclado.
     if (!sheet()) d?.querySelector<HTMLElement>('[data-field] :is(input:not([type=checkbox], [type=date]), textarea)')?.focus();
     return () => d?.close(); }, []);
-  useGSAP(() => {
+  useLayoutEffect(() => {
     if (!box.current || reduced()) return;
-    gsap.from(box.current, sheet() ? { y: box.current.offsetHeight, duration: 0.5, ease: 'expo.out', clearProps: 'transform' } : { y: 26, scale: 0.95, opacity: 0, duration: 0.5, ease: 'expo.out', clearProps: 'opacity,transform' });
+    // El diálogo se abre después de este efecto: hasta entonces no tiene alto, y la hoja sale desde más abajo.
+    if (sheet()) glide(box.current, { y: Math.round(innerHeight * 0.7) }, { ease: EASE.out, opaque: true }); else glide(box.current, { y: 26, scale: 0.95 }, { ease: EASE.out });
     const badge = box.current.querySelector('[data-badge]'), foot = box.current.querySelector('footer');
-    if (badge) gsap.from(badge, { scale: 0.4, rotate: -24, opacity: 0, duration: 0.6, delay: 0.1, ease: 'back.out(1.9)', clearProps: 'opacity,transform' });
-    if (foot) gsap.from(foot.children, { y: 10, opacity: 0, duration: 0.4, delay: 0.2, stagger: 0.05, clearProps: 'opacity,transform,transition', onStart: () => { gsap.set(foot.children, { transition: 'none' }); } });
+    if (badge) badge.animate([{ offset: 0, opacity: 0, transform: 'scale(.4) rotate(-24deg)' }], { duration: 560, delay: 90, easing: EASE.pop, fill: 'backwards' });
+    if (foot) [...foot.children].forEach((el, i) => glide(el, { y: 10 }, { ms: 400, delay: 180 + i * 50 }));
     const parts = box.current.querySelectorAll('[data-field]');
-    if (parts.length) gsap.from(parts, { y: 12, opacity: 0, duration: 0.45, delay: 0.08, stagger: { each: 0.03, amount: Math.min(0.3, parts.length * 0.03) }, clearProps: 'opacity,transform' });
+    parts.forEach((el, i) => glide(el, { y: 12 }, { ms: 450, delay: 70 + i * Math.min(30, 300 / parts.length) }));
   }, []);
   useLayoutEffect(() => {
     const el = box.current, since = performance.now();
-    return () => { if (el?.isConnected && !reduced() && performance.now() - since > 150) farewell(el); };
+    return () => { if (el?.isConnected && !reduced() && performance.now() - since > 150) leave(el); };
   }, []);
   // En el teléfono se cierra arrastrando el encabezado hacia abajo.
   const pull = usePull(box, onClose, busy);

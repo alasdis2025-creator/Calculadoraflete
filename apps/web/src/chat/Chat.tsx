@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, Bot, Check, CheckCheck, ChevronLeft, CircleCheck, CirclePause, Clock3, Flag, Hourglass, MapPin, MessageCircle, Phone, Play, RotateCcw, Search, SendHorizontal, Siren, Trash2, TriangleAlert, Wrench, X, type LucideIcon } from 'lucide-react';
@@ -11,7 +11,7 @@ import { api, useMe } from '../lib/session.tsx';
 import { locate, useTracker, type Fix } from '../lib/tracker.ts';
 import type { AutoMessage, ChatRow, Message, MessageKind, ReportKind } from '../lib/types.ts';
 import { cx, Empty, ErrorState, IconButton, Loading, useMedia, useNow } from '../ui/kit.tsx';
-import { gsap, reduced, useAppear, useGSAP } from '../ui/motion.tsx';
+import { away, EASE, glide, gsap, reduced, useAppear, useGSAP } from '../ui/motion.tsx';
 import { ChatAvatar } from './ChatAvatar.tsx';
 
 export const REPORT_ICON: Record<ReportKind, LucideIcon> = { ACCIDENTE: Siren, AVERIA: Wrench, DEMORA: Hourglass, OTRO: TriangleAlert };
@@ -36,16 +36,16 @@ export function Chat() {
 function Drawer({ wanted }: { wanted: string | null }) {
   const me = useMe(), chats = useChats(), box = useRef<HTMLElement>(null), leaving = useRef(false), provider = me.role === 'PROVEEDOR';
   const id = provider ? chats.data?.[0]?.providerId ?? null : wanted, chat = chats.data?.find((c) => c.providerId === id);
-  useGSAP(() => { if (box.current && !reduced()) gsap.from(box.current, { ...(innerWidth < 768 ? { y: 70 } : { x: 40, y: -10, scale: 0.94 }), opacity: 0, transformOrigin: '100% 0', duration: 0.55, ease: 'expo.out', clearProps: 'opacity,transform,transformOrigin' }); }, []);
+  useLayoutEffect(() => { if (box.current && !reduced()) glide(box.current, innerWidth < 768 ? { y: 70 } : { x: 40, y: -10, scale: 0.94 }, { ms: 550, ease: EASE.out }); }, []);
   const close = () => {
     if (leaving.current) return;
     leaving.current = true;
     const end = () => { closeChat(); document.querySelector<HTMLElement>('[data-chat]')?.focus(); };
-    if (reduced() || !box.current) end(); else gsap.to(box.current, { ...(innerWidth < 768 ? { y: 60 } : { x: 32, scale: 0.96 }), opacity: 0, transformOrigin: '100% 0', duration: 0.2, ease: 'power2.in', onComplete: end });
+    if (reduced() || !box.current) end(); else away(box.current, innerWidth < 768 ? { y: 60 } : { x: 32, scale: 0.96 }, end, 200);
   };
   return (
     <section ref={box} role="dialog" aria-label="Mensajes" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}
-      className="panel fixed bottom-5 right-4 top-[84px] z-40 flex w-[392px] flex-col overflow-hidden angosto:inset-0 angosto:w-auto angosto:!rounded-none">
+      className="panel fixed bottom-5 right-4 top-[84px] origin-top-right z-40 flex w-[392px] flex-col overflow-hidden angosto:inset-0 angosto:w-auto angosto:!rounded-none">
       <header className="flex min-h-[68px] shrink-0 items-center gap-3 bg-linear-to-r from-brand-700 to-brand-500 pl-4 pr-2 text-white max-md:pt-[env(safe-area-inset-top)]">
         {id && !provider && <IconButton label="Volver a las conversaciones" onClick={() => openChat()} className="-ml-2 -mr-1 !text-white hover:!bg-white/15"><ChevronLeft size={20} aria-hidden /></IconButton>}
         <Head key={id ?? 'lista'}>
@@ -62,7 +62,7 @@ function Drawer({ wanted }: { wanted: string | null }) {
 /** Al cambiar de conversación, el encabezado entra con ella. */
 function Head({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  useGSAP(() => { if (ref.current && !reduced()) gsap.from(ref.current.children, { x: 18, opacity: 0, duration: 0.45, stagger: 0.05, ease: 'expo.out', clearProps: 'opacity,transform' }); }, []);
+  useLayoutEffect(() => { if (ref.current && !reduced()) [...ref.current.children].forEach((el, i) => glide(el, { x: 18 }, { ms: 450, delay: i * 50, ease: EASE.out })); }, []);
   return <div ref={ref} className="flex min-w-0 flex-1 items-center gap-3">{children}</div>;
 }
 

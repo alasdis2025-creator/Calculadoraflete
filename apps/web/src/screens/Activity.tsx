@@ -12,7 +12,7 @@ import type { ActivityKind, ActivityRow, ReportKind } from '../lib/types.ts';
 import { statusText, TRUCK_STATUS, truckStatus } from '../map/truck-status.ts';
 import { Button, cx, Empty, ErrorState, Loading, useNow } from '../ui/kit.tsx';
 import type { Filters } from '../ui/FilterBar.tsx';
-import { useAppear } from '../ui/motion.tsx';
+import { Leave, useAppear } from '../ui/motion.tsx';
 
 const ICON: Record<Exclude<ActivityKind, 'REPORTE'>, LucideIcon> = { INICIO: Play, PARADA: CirclePause, LLEGADA: Flag, FIN: Check, ALERTA: BellRing };
 const DOT = { slate: 'bg-ink-100 text-ink-600', brand: 'bg-brand-50 text-brand-700', green: 'bg-emerald-50 text-emerald-800', red: 'bg-red-50 text-red-700', amber: 'bg-ink-100 text-ink-600', violet: 'bg-ink-100 text-ink-600' } as const;
@@ -36,7 +36,7 @@ export function Activity({ f }: { f: Filters }) {
   useAppear(box, { select: 'li', from: { x: -14 }, each: 0.03 });
   return <>
     <Now providerId={providerId} now={now} />
-    <div className="panel min-h-0 flex-1 overflow-y-auto px-6 py-4 angosto:px-3">
+    <Leave className="panel min-h-0 flex-1 overflow-y-auto px-6 py-4 angosto:px-3">
       {!rows ? (error ? <ErrorState error={error} retry={retry} /> : <Loading flush />) : !rows.length ? <Empty icon={<Route size={20} />} title={f.count ? 'Nada coincide' : 'Sin actividad'} /> : (
         <div ref={box}>
           {byDay(rows, (a) => a.at, now).map((g) => (
@@ -47,7 +47,7 @@ export function Activity({ f }: { f: Filters }) {
           {error && <ErrorState compact error={error} retry={retry} />}
         </div>
       )}
-    </div>
+    </Leave>
   </>;
 }
 /** Botón redondo que se llena de azul al pasar. El ícono crece un poco. */

@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, type ComponentType, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from './lib/api.ts';
@@ -9,17 +9,25 @@ import type { Me } from './lib/types.ts';
 import { DOWNLOAD, INSTALL_PATH } from './lib/release.ts';
 import { Install } from './screens/Install.tsx';
 import { Login } from './screens/Login.tsx';
+import { MENU } from './shell/menu.ts';
 import { Shell } from './shell/Shell.tsx';
 import { Button, buttonClass, Empty, Loading } from './ui/kit.tsx';
 import { Tips } from './ui/Tips.tsx';
 import { Toasts } from './ui/toast.tsx';
+import { turnPage } from './ui/motion.tsx';
 
 /** La sección se llamaba Liquidaciones: los enlaces guardados siguen andando. */
 function OldPayments() {
   const { id } = useParams(), { search } = useLocation();
   return <Navigate to={id ? `/pagos/${id}` : `/pagos${search.replace('ver=pendientes', 'ver=armar')}`} replace />;
 }
-const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })));
+/** Pantallas que se bajan aparte. `fetch` las trae antes de entrar; ya traídas, se dibujan de una, sin pasar por "cargando". */
+function page<K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K): ComponentType & { fetch: () => Promise<unknown> } {
+  let Ready: ComponentType | null = null;
+  const fetch = () => load().then((m) => { Ready = m[name]; }), Later = lazy<ComponentType>(() => load().then((m) => ({ default: m[name] })));
+  function Page() { const [ready] = useState(() => Ready !== null); return ready && Ready ? <Ready /> : <Later />; }
+  return Object.assign(Page, { fetch });
+}
 const Control = page(() => import('./screens/Control.tsx'), 'Control');
 const Trips = page(() => import('./screens/Trips.tsx'), 'Trips');
 const TripPage = page(() => import('./screens/TripPage.tsx'), 'TripPage');
@@ -31,6 +39,36 @@ const Audit = page(() => import('./screens/Audit.tsx'), 'Audit');
 const PhoneView = page(() => import('./screens/PhoneView.tsx'), 'PhoneView');
 const Account = page(() => import('./screens/account/Account.tsx'), 'Account');
 const SettingsPage = page(() => import('./screens/settings/SettingsPage.tsx'), 'SettingsPage');
+
+/** A qué pantalla lleva una dirección. Los filtros, los apartados y pasar de un viaje a otro no cambian de pantalla. */
+const screenOf = (path: string) => { const [, a = '', b] = path.split('/'); return b && a !== 'ajustes' ? `${a}/x` : a; };
+const SCREENS: Record<string, { fetch: () => Promise<unknown> }[]> = { '': [Control], viajes: [Trips], 'viajes/x': [TripPage], reportes: [Reports], pagos: [Settlements], 'pagos/x': [SettlementPage], alertas: [Alerts], auditoria: [Audit], 'vista-movil': [PhoneView], ajustes: [SettingsPage, Account] };
+const fetched = new Map<string, Promise<unknown>>();
+function bring(path: string): Promise<unknown> {
+  const key = screenOf(path), had = fetched.get(key);
+  if (had) return had;
+  const p = Promise.all((SCREENS[key] ?? []).map((s) => s.fetch()));
+  fetched.set(key, p); p.catch(() => fetched.delete(key));
+  return p;
+}
+/** Con la primera pantalla ya quieta trae las demás, de a una. Al apuntar un enlace, esa va primero. */
+function useAhead(paths: string) {
+  useEffect(() => {
+    let on = true;
+    const start = setTimeout(() => { void (async () => { for (const p of paths.split(' ')) { if (!on) return; await new Promise((r) => { if ('requestIdleCallback' in window) requestIdleCallback(r, { timeout: 4_000 }); else setTimeout(r, 300); }); await bring(p).catch(() => {}); } })(); }, 3_500);
+    const point = (e: Event) => { const a = (e.target as Element | null)?.closest?.('a[href^="/"]'); if (a) void bring((a.getAttribute('href') ?? '').split('?')[0]!).catch(() => {}); };
+    addEventListener('pointerover', point, { passive: true }); addEventListener('focusin', point);
+    return () => { on = false; clearTimeout(start); removeEventListener('pointerover', point); removeEventListener('focusin', point); };
+  }, [paths]);
+}
+/** La dirección que se ve: al cambiar de pantalla, la anterior se despide mientras se trae la nueva. */
+function useTurn() {
+  const now = useLocation(), [shown, setShown] = useState(now), same = screenOf(shown.pathname) === screenOf(now.pathname);
+  // Sigue a la dirección mientras es la misma pantalla: al irse tiene que quedar la última, no la de entrada.
+  if (same && shown !== now) setShown(now);
+  useLayoutEffect(() => (same ? undefined : turnPage(document.querySelector('main > *'), bring(now.pathname), () => setShown(now))), [same, now]);
+  return same ? now : shown;
+}
 
 const newClient = () => new QueryClient({
   defaultOptions: {
@@ -72,17 +110,18 @@ class Boundary extends Component<{ children: ReactNode; at: string }, { failed: 
 }
 
 function Screens() {
-  const me = useMe(), { pathname } = useLocation();
+  const me = useMe(), at = useTurn(), { pathname } = at;
+  useAhead(MENU.filter((m) => me.can(m.need)).map((m) => m.to).join(' '));
   useEffect(() => { void refreshMe(); }, []);
   useEffect(() => { document.querySelector('main')?.scrollTo(0, 0); }, [pathname]);
   if (homeFor(me.role) === '/sin-acceso') return (
     <main className="grid h-dvh place-items-center p-4"><div className="card max-w-md"><Empty title="Usá la app del teléfono"><div className="flex gap-2"><a href={DOWNLOAD} download className={buttonClass('primary')}>Descargar</a><Button onClick={() => { void logout(); }}>Cerrar sesión</Button></div></Empty></div></main>
   );
   return (
-    <Shell>
+    <Shell onMap={pathname === '/'}>
       <Boundary at={pathname}>
         <Suspense fallback={<div className="card mx-8 angosto:mx-4"><Loading /></div>}>
-          <Routes>
+          <Routes location={at}>
             <Route path="/" element={<Guard need="live.view"><Control /></Guard>} />
             <Route path="/viajes" element={<Guard need="trips.view"><Trips /></Guard>} />
             <Route path="/viajes/:id" element={<Guard need="trips.view"><TripPage /></Guard>} />

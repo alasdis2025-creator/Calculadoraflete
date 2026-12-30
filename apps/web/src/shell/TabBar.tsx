@@ -1,5 +1,5 @@
 // Menú de abajo del teléfono. El botón del medio lo pone el mapa; en las demás pantallas lleva a iniciar.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { LayoutGrid, LogOut, MessageCircle, Navigation, Play, type LucideIcon } from 'lucide-react';
 import { closeChat, openChat, useChats, useChatView } from '../lib/chat.ts';
@@ -10,7 +10,7 @@ import { useMe } from '../lib/session.tsx';
 import { useTracker } from '../lib/tracker.ts';
 import { Dialog } from '../ui/dialog.tsx';
 import { buttonClass, cx } from '../ui/kit.tsx';
-import { gsap, reduced, useGSAP } from '../ui/motion.tsx';
+import { EASE, gsap, reduced, useGSAP } from '../ui/motion.tsx';
 import { ACTION, tap } from '../ui/phone.ts';
 import { MENU, signOut, type Section } from './menu.ts';
 
@@ -40,7 +40,7 @@ function More({ items, alerts, onClose }: { items: Section[]; alerts: number; on
   );
 }
 
-export function TabBar() {
+export function TabBar({ onMap }: { onMap: boolean }) {
   const me = useMe(), { pathname } = useLocation(), chat = useChatView().open, unread = useChats().data?.reduce((s, c) => s + c.unread, 0) ?? 0, alerts = useDashboard(me.can('alerts.view')).data?.openAlerts ?? 0, trip = useTracker().trip;
   const [more, setMore] = useState(false), box = useRef<HTMLElement>(null), mark = useRef<HTMLElement>(null), placed = useRef(false);
   const all = MENU.filter((m) => me.can(m.need)), talks = me.can('chat.use'), own = me.can('own.edit'), slots = 4 - (talks ? 1 : 0);
@@ -57,14 +57,19 @@ export function TabBar() {
   const move = (glide: boolean) => {
     const on = box.current?.querySelector<HTMLElement>('[data-on]'), el = mark.current;
     if (!el) return;
-    if (!on) { gsap.to(el, { autoAlpha: 0, duration: 0.2 }); return; }
-    const x = on.offsetLeft + on.offsetWidth / 2 - 28;
-    if (!glide || !placed.current || reduced()) gsap.set(el, { x, scaleX: 1, scaleY: 1, autoAlpha: 1, overwrite: true });
+    if (!on) { el.style.visibility = 'hidden'; placed.current = false; return; }
+    const x = on.offsetLeft + on.offsetWidth / 2 - 28, from = el.getBoundingClientRect(), middle = from.left + from.width / 2;
+    for (const a of el.getAnimations()) a.cancel();
+    el.style.visibility = 'visible'; el.style.translate = `${x}px 0`;
     // Se estira al salir y se acomoda al llegar.
-    else { gsap.to(el, { x, autoAlpha: 1, duration: 0.5, ease: 'back.out(1.25)', overwrite: true }); gsap.fromTo(el, { scaleX: 1.35, scaleY: 0.8 }, { scaleX: 1, scaleY: 1, duration: 0.55, ease: 'elastic.out(1,.6)' }); }
+    if (glide && placed.current && !reduced()) {
+      const to = el.getBoundingClientRect();
+      el.animate([{ translate: `${x + middle - to.left - to.width / 2}px 0` }, { translate: `${x}px 0` }], { duration: 460, easing: EASE.spring });
+      el.animate([{ scale: '1 1' }, { scale: '1.4 .78', offset: 0.28 }, { scale: '.96 1.05', offset: 0.72 }, { scale: '1 1' }], { duration: 520, easing: 'ease-out' });
+    }
     placed.current = true;
   };
-  useGSAP(() => move(true), { dependencies: [at] });
+  useLayoutEffect(() => move(true), [at]);
   // Al girar el teléfono cambian los anchos.
   const place = useRef(move); useEffect(() => { place.current = move; });
   useEffect(() => { let w = box.current?.offsetWidth ?? 0; const ro = new ResizeObserver(() => { const n = box.current?.offsetWidth ?? 0; if (n !== w) { w = n; place.current(false); } }); if (box.current) ro.observe(box.current); return () => ro.disconnect(); }, []);
@@ -74,7 +79,7 @@ export function TabBar() {
         <i ref={mark} aria-hidden className="pestana-marca invisible absolute left-0 h-8 w-14 rounded-full bg-brand-600/12" />
         {tabs.slice(0, half)}
         {acts && <div id={ACTION} className="relative">
-          {pathname !== '/' && <Link to={trip ? '/' : '/?iniciar=1'} onClick={() => { tap(); closeChat(); }} className="accion" data-tone={trip ? 'red' : 'brand'}><span className="accion-cara">{trip ? <Navigation size={25} fill="currentColor" aria-hidden /> : <Play size={26} fill="currentColor" aria-hidden className="ml-0.5" />}</span><span className="accion-texto">{trip ? 'En viaje' : 'Iniciar'}</span></Link>}
+          {!onMap && <Link to={trip ? '/' : '/?iniciar=1'} onClick={() => { tap(); closeChat(); }} className="accion" data-tone={trip ? 'red' : 'brand'}><span className="accion-cara">{trip ? <Navigation size={25} fill="currentColor" aria-hidden /> : <Play size={26} fill="currentColor" aria-hidden className="ml-0.5" />}</span><span className="accion-texto">{trip ? 'En viaje' : 'Iniciar'}</span></Link>}
         </div>}
         {tabs.slice(half)}
       </nav>

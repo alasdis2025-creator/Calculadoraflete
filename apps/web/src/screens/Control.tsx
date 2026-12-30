@@ -113,7 +113,10 @@ function TruckList({ trucks: list, selected, onSelect, now, oneProvider }: { one
 /** Hora del último dato: discreta si todo anda, destacada si hay demora o se cortó la conexión. */
 function DataStatus({ connected, failed, lastData, updatedAt, inTrip }: { connected: boolean; failed: boolean; lastData: string | null; updatedAt: number | null; inTrip: boolean }) {
   const now = useNow(1_000), limit = (useDashboard().data?.offlineAfterMin ?? 5) * 60_000, late = inTrip && !!lastData && now - Date.parse(lastData) > limit;
-  const problem = failed ? 'Sin conexión' : late ? 'Sin datos nuevos' : !connected && updatedAt ? 'Reconectando' : null;
+  // Al entrar al mapa siempre se conecta de nuevo: solo se avisa si tarda.
+  const [slow, setSlow] = useState(false), off = !connected && !!updatedAt;
+  useEffect(() => { if (!off) { setSlow(false); return; } const t = setTimeout(() => setSlow(true), 3_000); return () => clearTimeout(t); }, [off]);
+  const problem = failed ? 'Sin conexión' : late ? 'Sin datos nuevos' : off && slow ? 'Reconectando' : null;
   // Si todo anda, no hace falta decirlo.
   if (!problem) return <span role="status" />;
   return <p className={cx('rounded-lg px-2 py-1 text-caption font-semibold tabular-nums', failed ? 'bg-red-700 text-white' : 'bg-amber-100 text-amber-900')}>

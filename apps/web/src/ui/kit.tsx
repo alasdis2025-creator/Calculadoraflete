@@ -118,7 +118,7 @@ export function Block({ title, right, children }: { title?: ReactNode; right?: R
 /** `scroll`: la página crece con su contenido; si no, llena la ventana y se desplaza la tabla de adentro. */
 export function Page({ title, right, children, back, scroll }: { title: ReactNode; right?: ReactNode; children: ReactNode; back?: ReactNode; scroll?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
-  useAppear(box, { from: { y: 18 }, each: 0.07 });
+  useAppear(box, { from: { y: 14 }, each: 0.045 });
   return (
     <div ref={box} className={cx('mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-8 pb-8 angosto:px-4 angosto:pb-4', scroll ? 'min-h-full' : 'h-full min-h-[420px]')}>
       <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2"><div className="flex min-w-0 items-center gap-1.5">{back}<h1 className="title flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 text-[28px] leading-tight">{title}</h1></div>{right && <div className="flex flex-wrap items-center gap-2">{right}</div>}</header>

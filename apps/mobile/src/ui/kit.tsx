@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
-import type { TextInputProps } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, Easing, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
+import type { PressableProps, StyleProp, TextInputProps, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppError } from '../data/error.ts';
 import type { Runtime } from '../platform/runtime.ts';
@@ -53,6 +53,21 @@ export const confirm = (title: string, message: string, yes: string): Promise<bo
   Alert.alert(title, message, [{ text: 'Volver', style: 'cancel', onPress: () => r(false) }, { text: yes, onPress: () => r(true) }], { cancelable: true, onDismiss: () => r(false) });
 });
 
+let still = false;
+AccessibilityInfo.isReduceMotionEnabled().then((v) => { still = v; }, () => {});
+AccessibilityInfo.addEventListener('reduceMotionChanged', (v) => { still = v; });
+/** Una pantalla que entra: desde la derecha al avanzar, desde la izquierda al volver. Lo mueve el teléfono, sin pasar por la app. */
+export function Enter({ from, children }: { from: number; children: ReactNode }) {
+  const v = useRef(new Animated.Value(still || !from ? 1 : 0)).current;
+  useEffect(() => { Animated.timing(v, { toValue: 1, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [v]);
+  return <Animated.View style={{ flex: 1, opacity: v, transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [36 * from, 0] }) }] }}>{children}</Animated.View>;
+}
+/** Se hunde un poco mientras se lo toca. */
+export function Touch({ style, children, depth = 0.97, ...p }: Omit<PressableProps, 'style' | 'children'> & { style?: StyleProp<ViewStyle>; children: ReactNode; depth?: number }) {
+  const v = useRef(new Animated.Value(1)).current, to = (toValue: number) => { if (!still) Animated.spring(v, { toValue, useNativeDriver: true, speed: 40, bounciness: toValue === 1 ? 8 : 0 }).start(); };
+  return <Pressable {...p} onPressIn={() => to(depth)} onPressOut={() => to(1)}><Animated.View style={[style, { transform: [{ scale: v }] }]}>{children}</Animated.View></Pressable>;
+}
+
 export function Page({ title, children, footer, back = true }: { title: string; children: ReactNode; footer?: ReactNode; back?: boolean }) {
   const c = useTheme(), i = useSafeAreaInsets(), app = useContext(Ctx);
   return (
@@ -71,17 +86,17 @@ export function Button({ label, onPress, kind = 'primary', busy, disabled }: { l
   const c = useTheme(), off = busy || disabled;
   const bg = kind === 'primary' ? c.primary : kind === 'danger' ? '#A61B1B' : 'transparent', fg = kind === 'plain' ? c.link : '#FFFFFF';
   return (
-    <Pressable onPress={onPress} disabled={off} accessibilityRole="button" accessibilityState={{ disabled: !!off, busy: !!busy }}
-      style={({ pressed }) => [s.button, { backgroundColor: bg, borderColor: kind === 'plain' ? c.link : bg, opacity: off ? 0.55 : pressed ? 0.8 : 1 }]}>
+    <Touch onPress={onPress} disabled={off} accessibilityRole="button" accessibilityState={{ disabled: !!off, busy: !!busy }}
+      style={[s.button, { backgroundColor: bg, borderColor: kind === 'plain' ? c.link : bg, opacity: off ? 0.55 : 1 }]}>
       {busy ? <ActivityIndicator color={fg} /> : null}
       <Text style={{ color: fg, fontSize: 19, fontWeight: '700', textAlign: 'center', flexShrink: 1 }}>{label}</Text>
-    </Pressable>
+    </Touch>
   );
 }
 
 export function Card({ children, onPress, selected }: { children: ReactNode; onPress?: () => void; selected?: boolean }) {
   const c = useTheme(), style = [s.card, { backgroundColor: c.card, borderColor: selected ? c.link : c.line, borderWidth: selected ? 3 : 1 }];
-  return onPress ? <Pressable onPress={onPress} style={style} accessibilityRole="button" accessibilityState={{ selected: !!selected }}>{children}</Pressable> : <View style={style}>{children}</View>;
+  return onPress ? <Touch depth={0.985} onPress={onPress} style={style} accessibilityRole="button" accessibilityState={{ selected: !!selected }}>{children}</Touch> : <View style={style}>{children}</View>;
 }
 export function T({ children, soft, big, bold, tone }: { children: ReactNode; soft?: boolean; big?: boolean; bold?: boolean; tone?: Tone }) {
   const c = useTheme();

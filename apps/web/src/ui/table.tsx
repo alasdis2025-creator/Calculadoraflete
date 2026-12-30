@@ -1,7 +1,7 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { cx, Empty, ErrorState, Loading } from './kit.tsx';
-import { useAppear } from './motion.tsx';
+import { useAppear, useLeave } from './motion.tsx';
 
 export interface Column<T> { key: string; head: string; cell: (row: T) => ReactNode; /** Ancho de la columna en CSS grid. */ w: string; right?: boolean }
 interface Props<T> {
@@ -10,7 +10,8 @@ interface Props<T> {
 }
 /** Tabla virtualizada: solo existen en la página las filas visibles, haya diez viajes o diez mil. */
 export function DataTable<T>({ label, rows, columns, rowKey, error, retry, empty, onRow, hasMore = false, loadMore, loadingMore = false, rowHeight = 52, className, foot, minHeight = 0, dim }: Props<T>) {
-  const scroller = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null), frame = useRef<HTMLDivElement>(null);
+  useLeave(frame);
   // Las filas entran en cascada al llegar los datos; al desplazarse, no.
   useAppear(scroller, { select: '[role=rowgroup] > [role=row]', inside: true, from: { y: 10 }, each: 0.028, during: 600, key: rows !== undefined });
   const count = rows?.length ?? 0;
@@ -22,7 +23,7 @@ export function DataTable<T>({ label, rows, columns, rowKey, error, retry, empty
   const grid = { gridTemplateColumns: columns.map((c) => c.w).join(' '), minWidth };
   const click = (r: T) => (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('a,button,input,select') && !getSelection()?.toString()) onRow?.(r); };
   return (
-    <div className={cx('card flex flex-1 flex-col overflow-hidden', className)} style={{ minHeight }}>
+    <div ref={frame} className={cx('card flex flex-1 flex-col overflow-hidden', className)} style={{ minHeight }}>
       {rows === undefined ? (error ? <ErrorState error={error} retry={retry} /> : <Loading rows={9} />) : (
         <div ref={scroller} tabIndex={0} role="table" aria-label={label} aria-rowcount={hasMore ? -1 : count + 1} className="min-h-0 flex-1 overflow-auto">
           <div role="row" aria-rowindex={1} className="label sticky top-0 z-[1] grid items-center gap-4 border-b border-ink-100 bg-ink-50 px-6 py-2.5 !font-semibold" style={grid}>{columns.map((c) => <span key={c.key} role="columnheader" className={cx('truncate', c.right && 'text-right')}>{c.head}</span>)}</div>

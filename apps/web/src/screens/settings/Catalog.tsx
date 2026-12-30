@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Search, X, type LucideIcon } from 'lucide-react';
 import { buildBody, fieldsFor, parsePoint, pointText, toValues, validate, type FieldDef } from '../../lib/form.ts';
@@ -10,7 +10,7 @@ import { useKeep } from '../../lib/pending.ts';
 import { api, useMe } from '../../lib/session.tsx';
 import type { Place } from '../../map/types.ts';
 import { Button, cx, Empty, Field, IconButton, Input, Select, StateBadge, Switch, Textarea } from '../../ui/kit.tsx';
-import { gsap, reduced, useGSAP } from '../../ui/motion.tsx';
+import { EASE, glide, reduced, useLeave } from '../../ui/motion.tsx';
 import { FormDialog } from '../../ui/dialog.tsx';
 import { SizePicker } from '../../ui/SizePicker.tsx';
 import { MapView } from '../../ui/MapView.tsx';
@@ -55,7 +55,8 @@ export const activeColumn = <T extends { active: boolean }>(): Column<T> => ({ k
 /** Una sección entra desde el lado hacia el que se avanzó en el menú. */
 export function Slide({ children, label, from }: { children: ReactNode; label: string; from: number }) {
   const ref = useRef<HTMLElement>(null);
-  useGSAP(() => { if (ref.current && from && !reduced()) gsap.from(ref.current, { y: from * 26, opacity: 0, duration: 0.5, ease: 'expo.out', clearProps: 'opacity,transform' }); }, []);
+  useLayoutEffect(() => { if (ref.current && from && !reduced()) glide(ref.current, { y: from * 26 }, { ease: EASE.out }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLeave(ref);
   return <section ref={ref} aria-label={label} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3.5">{children}</section>;
 }
 
