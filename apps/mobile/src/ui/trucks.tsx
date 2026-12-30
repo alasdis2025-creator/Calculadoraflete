@@ -50,7 +50,7 @@ export function TruckStrip({ trucks, value, onPick, onAll, wide }: { trucks: Tru
   // Uno elegido desde la búsqueda puede estar lejos: se lo trae a la vista.
   useEffect(() => { const n = trucks.findIndex((k) => k.id === value); if (n > 0 && trucks.length > 2) list.current?.scrollTo({ x: Math.max(0, n * (w + 10) - 30), animated: true }); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <ScrollView ref={list} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" accessibilityRole="radiogroup" style={{ marginHorizontal: -18 }} contentContainerStyle={{ gap: 10, paddingHorizontal: 18 }}>
+    <ScrollView ref={list} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" accessibilityRole="radiogroup" style={{ flexGrow: 0, marginHorizontal: -18 }} contentContainerStyle={{ gap: 10, paddingHorizontal: 18 }}>
       {trucks.length > FEW ? <Touch onPress={onAll} accessibilityRole="button" accessibilityLabel="Buscar camión" style={{ width: 76, minHeight: 138, flexGrow: 1, borderRadius: 22, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center', gap: 8 }}><Icon name="buscar" size={24} color={c.link} /><Text maxFontSizeMultiplier={1.2} style={{ color: c.link, fontSize: 14, fontWeight: '600' }}>Buscar</Text></Touch> : null}
       {trucks.map((k, n) => <Rise key={k.id} at={n} by={12}><TruckCard k={k} on={k.id === value} onPress={() => onPick(k)} width={w} /></Rise>)}
     </ScrollView>

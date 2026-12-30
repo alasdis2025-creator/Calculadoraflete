@@ -12,9 +12,12 @@ import type { Destination } from './destination.tsx';
 import { Rise, Touch } from './motion.tsx';
 
 /** La misma gama lavanda de la web. Bien se dice en azul; ámbar y rojo quedan para lo que hay que atender. */
-const light = { bg: '#E3E9F6', card: '#FFFFFF', tint: '#EEF2FB', text: '#132437', soft: '#4A5B6C', line: '#CBD5EA', primary: '#0D5B83', link: '#0D5B83', onPrimary: '#FFFFFF', danger: '#B42318', ok: '#0D5B83', warn: '#8A4B00', bad: '#A61B1B', okBg: '#DDE9F6', warnBg: '#FCEFD8', badBg: '#FBE4E4', shadow: '0px 8px 24px rgba(38, 64, 112, 0.14)' };
-const dark: typeof light = { bg: '#14263F', card: '#1C3252', tint: '#243D62', text: '#EDF3FB', soft: '#B3C2D8', line: '#36507A', primary: '#1C76A6', link: '#7CC0E6', onPrimary: '#FFFFFF', danger: '#C2372B', ok: '#7CC0E6', warn: '#FFC47A', bad: '#FFA3A3', okBg: '#21466B', warnBg: '#453619', badBg: '#4B2530', shadow: '0px 8px 24px rgba(4, 10, 22, 0.45)' };
+const light = { bg: '#E3E9F6', card: '#FFFFFF', tint: '#EEF2FB', text: '#132437', soft: '#4A5B6C', line: '#CBD5EA', primary: '#0D5B83', link: '#0D5B83', onPrimary: '#FFFFFF', danger: '#B42318', glow: '#1A7DAE', dangerGlow: '#D2402F', ok: '#0D5B83', warn: '#8A4B00', bad: '#A61B1B', okBg: '#DDE9F6', warnBg: '#FCEFD8', badBg: '#FBE4E4', shadow: '0px 8px 24px rgba(38, 64, 112, 0.14)' };
+const dark: typeof light = { bg: '#14263F', card: '#1C3252', tint: '#243D62', text: '#EDF3FB', soft: '#B3C2D8', line: '#36507A', primary: '#1C76A6', link: '#7CC0E6', onPrimary: '#FFFFFF', danger: '#C2372B', glow: '#2484B5', dangerGlow: '#D9574A', ok: '#7CC0E6', warn: '#FFC47A', bad: '#FFA3A3', okBg: '#21466B', warnBg: '#453619', badBg: '#4B2530', shadow: '0px 8px 24px rgba(4, 10, 22, 0.45)' };
 export type Theme = typeof light;
+/** Relleno de los botones que mandan: el mismo color, con luz arriba. */
+export const fill = (c: Theme, danger = false): ViewStyle => ({ backgroundColor: danger ? c.danger : c.primary, backgroundImage: `linear-gradient(180deg, ${danger ? c.dangerGlow : c.glow} 0%, ${danger ? c.danger : c.primary} 100%)` });
+const lift = (danger = false) => ({ boxShadow: danger ? '0 8px 18px rgba(180,35,24,.26)' : '0 8px 18px rgba(13,91,131,.26)' });
 export type Tone = 'ok' | 'warn' | 'bad' | 'none';
 export const useTheme = (): Theme => (useColorScheme() === 'dark' ? dark : light);
 
@@ -100,9 +103,9 @@ export function Page({ title, children, footer, back = true, tab = false }: { ti
 
 export function Button({ label, onPress, kind = 'primary', busy, disabled, icon, style }: { label: string; onPress: () => void; kind?: 'primary' | 'plain' | 'danger'; busy?: boolean; disabled?: boolean; icon?: IconName; style?: StyleProp<ViewStyle> }) {
   const c = useTheme(), off = busy || disabled;
-  const bg = kind === 'primary' ? c.primary : kind === 'danger' ? c.danger : c.tint, fg = kind === 'plain' ? c.link : c.onPrimary;
+  const fg = kind === 'plain' ? c.link : c.onPrimary;
   return (
-    <Touch onPress={onPress} disabled={off} accessibilityRole="button" accessibilityState={{ disabled: !!off, busy: !!busy }} style={[s.button, { backgroundColor: bg, opacity: disabled && !busy ? 0.5 : 1 }, style]}>
+    <Touch onPress={onPress} disabled={off} accessibilityRole="button" accessibilityState={{ disabled: !!off, busy: !!busy }} style={[s.button, kind === 'plain' ? { backgroundColor: c.tint } : [fill(c, kind === 'danger'), off ? null : lift(kind === 'danger')], { opacity: disabled && !busy ? 0.5 : 1 }, style]}>
       {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={23} color={fg} /> : null}
       <Text maxFontSizeMultiplier={1.4} style={{ color: fg, fontSize: 18, fontWeight: '600', textAlign: 'center', flexShrink: 1 }}>{label}</Text>
     </Touch>

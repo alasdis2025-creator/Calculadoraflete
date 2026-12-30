@@ -15,7 +15,7 @@ export function Chip({ icon: Icon, tone = 'ok', spin, onClick, children }: { ico
   const body = <><Icon size={17} aria-hidden className={cx('shrink-0', spin && 'animate-spin')} /><span className="truncate">{children}</span></>, face = cx('flex h-[38px] max-w-full items-center gap-[7px] rounded-full bg-(--m-card) px-[13px] text-sm font-semibold shadow-(--m-sombra)', INK[tone]);
   return <Appear from={{ scale: 0.7 }} origin="50% 50%" className="max-w-full">{onClick ? <button type="button" className={cx('m-toque', face)} onClick={() => { tap(); onClick(); }}>{body}</button> : <span role="status" className={face}>{body}</span>}</Appear>;
 }
-const KINDS = { primary: 'bg-(--m-primary) text-white', danger: 'bg-(--m-danger) text-white', plain: 'bg-(--m-tint) text-(--m-link)' };
+const KINDS = { primary: 'bg-linear-to-b from-(--m-glow) to-(--m-primary) text-white enabled:shadow-[0_8px_18px_rgba(13,91,131,.26)]', danger: 'bg-linear-to-b from-(--m-danger-glow) to-(--m-danger) text-white enabled:shadow-[0_8px_18px_rgba(180,35,24,.26)]', plain: 'bg-(--m-tint) text-(--m-link)' };
 export function Big({ kind = 'primary', icon: Icon, busy, disabled, onClick, children, className }: { kind?: keyof typeof KINDS; icon?: LucideIcon | undefined; busy?: boolean | undefined; disabled?: boolean | undefined; onClick: () => void; children: ReactNode; className?: string }) {
   return <button type="button" disabled={disabled || busy} aria-busy={busy || undefined} onClick={() => { tap(); onClick(); }} className={cx('m-toque flex min-h-[58px] w-full items-center justify-center gap-2.5 rounded-[22px] px-5 text-[17px] font-semibold transition-opacity', KINDS[kind], disabled && !busy && 'opacity-45', className)}>{busy ? <LoaderCircle size={21} aria-hidden className="animate-spin" /> : Icon && <Icon size={21} aria-hidden />}{children}</button>;
 }
@@ -60,7 +60,7 @@ export function Card({ label, id, onHeight, onSwipe, hidden, children }: { label
     return () => { ro.disconnect(); document.documentElement.style.removeProperty('--asoma'); };
   }, []);
   return (
-    <section ref={box} data-in="up" aria-label={label} inert={hidden} className={cx('m-hoja absolute inset-x-0 bottom-(--barra) z-20 rounded-t-[28px] bg-(--m-card) px-[18px] pb-[26px] pt-[18px] transition-opacity duration-200', hidden && 'opacity-0')}>
+    <section ref={box} data-in="up" aria-label={label} inert={hidden} className={cx('m-hoja absolute inset-x-0 bottom-(--barra) z-20 rounded-t-[28px] bg-(--m-card) px-[18px] pb-9 pt-[18px] transition-opacity duration-200', hidden && 'opacity-0')}>
       {onSwipe && <button type="button" aria-label="Más o menos datos" className="absolute left-1/2 top-0 z-10 grid h-6 w-24 -translate-x-1/2 touch-none place-items-center"
         onPointerDown={(e) => { y.current = e.clientY; slid.current = false; e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => { if (y.current === null || Math.abs(e.clientY - y.current) < 24) return; slid.current = true; onSwipe(e.clientY < y.current); y.current = null; }}

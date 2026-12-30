@@ -39,6 +39,33 @@ export function Pop({ on = true, delay = 0, style, children }: { on?: boolean; d
   return <Animated.View style={[style, { opacity: v.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' }), transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }] }]}>{children}</Animated.View>;
 }
 
+/** Entra de costado, corto: el camión que se acaba de elegir. */
+export function Slide({ by = -34, style, children }: { by?: number; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  const v = useRef(new Animated.Value(still ? 1 : 0)).current;
+  useEffect(() => { if (!still) Animated.spring(v, { toValue: 1, useNativeDriver: true, speed: 9, bounciness: 6 }).start(); }, [v]);
+  return <Animated.View style={[style, { opacity: v.interpolate({ inputRange: [0, 0.6], outputRange: [0, 1], extrapolate: 'clamp' }), transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [by, 0] }) }] }]}>{children}</Animated.View>;
+}
+
+/** Entra girando: el ícono de un botón que cambia de función. */
+export function Turn({ children }: { children: ReactNode }) {
+  const v = useRef(new Animated.Value(still ? 1 : 0)).current;
+  useEffect(() => { if (!still) Animated.spring(v, { toValue: 1, useNativeDriver: true, speed: 13, bounciness: 10 }).start(); }, [v]);
+  return <Animated.View style={{ opacity: v.interpolate({ inputRange: [0, 0.4], outputRange: [0, 1], extrapolate: 'clamp' }), transform: [{ rotate: v.interpolate({ inputRange: [0, 1], outputRange: ['-90deg', '0deg'] }) }, { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }) }] }}>{children}</Animated.View>;
+}
+
+/** Salta una vez cuando pasa a estar elegido. */
+export function Hop({ on, children }: { on: boolean; children: ReactNode }) {
+  const v = useRef(new Animated.Value(0)).current, first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    if (!on || still) return;
+    v.setValue(0);
+    const a = Animated.sequence([Animated.timing(v, { toValue: 1, duration: 150, easing: Easing.out(Easing.quad), useNativeDriver: true }), Animated.spring(v, { toValue: 0, useNativeDriver: true, speed: 16, bounciness: 14 })]);
+    a.start(); return () => { a.stop(); v.setValue(0); };
+  }, [on, v]);
+  return <Animated.View style={{ transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, -6] }) }, { scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, 1.14] }) }] }}>{children}</Animated.View>;
+}
+
 /** Se hunde un poco mientras se lo toca. */
 export function Touch({ style, children, depth = 0.97, ...p }: Omit<PressableProps, 'style' | 'children'> & { style?: StyleProp<ViewStyle>; children: ReactNode; depth?: number }) {
   const v = useRef(new Animated.Value(1)).current, to = (toValue: number) => { if (!still) Animated.spring(v, { toValue, useNativeDriver: true, speed: 40, bounciness: toValue === 1 ? 8 : 0 }).start(); };

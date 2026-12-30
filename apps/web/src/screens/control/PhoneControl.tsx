@@ -146,11 +146,11 @@ function DoneBody({ trip }: { trip: TripDetail }) {
 function Peek({ trucks, office, onOpen }: { trucks: LiveTruck[]; office: boolean; onOpen: () => void }) {
   const d = useDashboard().data, active = trucks.filter((t) => t.tripId).length, amount = d && (d.estimatedMinor.PYG ?? '0'), all = `${int(trucks.length)} ${trucks.length === 1 ? 'camión' : 'camiones'}`;
   return (
-    <button type="button" onClick={() => { tap(); onOpen(); }} className="m-toque-fila -mb-3 -mt-1 flex min-h-12 w-full items-center gap-3 text-left">
+    <button type="button" onClick={() => { tap(); onOpen(); }} className="m-toque-fila -mb-2 -mt-1 flex min-h-12 w-full items-center gap-3 text-left">
       <span aria-hidden className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-(--m-tint) text-(--m-link)"><TruckIcon size={22} /></span>
       <span className="min-w-0 flex-1"><b className="block truncate text-[17px] font-semibold leading-6 text-(--m-text)">{office || active ? <><Num value={active} format={int} /> en viaje</> : 'Elegí tu camión'}</b><span className="block text-sm leading-5 text-(--m-soft)">{all}</span></span>
       {amount && <span className="shrink-0 text-right"><span className="block text-[13px] leading-5 text-(--m-soft)">Estimado a pagar</span><b className="block text-[15px] font-semibold tabular-nums leading-5 text-(--m-text)">{money(amount, 'PYG')}</b></span>}
-      <ChevronUp size={20} aria-hidden className="shrink-0 text-(--m-soft)" />
+      <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-(--m-tint) text-(--m-link)"><ChevronUp size={19} /></span>
     </button>
   );
 }

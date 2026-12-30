@@ -30,9 +30,9 @@ import { DriveMap } from '../drive-map.tsx';
 import type { Spot } from '../drive-map.tsx';
 import { GpsGate } from '../gps-gate.tsx';
 import { GuidePill, keepGuide, PREVIEW, useGuide } from '../guide.tsx';
-import { Badge, Button, confirm, Field, Icon, Notice, Round, Row, Stat, T, useAction, useApp, useNow, useTheme } from '../kit.tsx';
+import { Badge, Button, confirm, Field, Icon, Notice, Round, Row, Stat, T, useAction, useApp, useNow, useTheme, fill } from '../kit.tsx';
 import type { Tone } from '../kit.tsx';
-import { Pop, Rise, Touch, useCount, Waves } from '../motion.tsx';
+import { Pop, Rise, Slide, Touch, Waves, useCount } from '../motion.tsx';
 import { Ready } from '../ready.tsx';
 import { Setup } from '../setup.tsx';
 import { BAR } from '../tabs.tsx';
@@ -159,7 +159,7 @@ export function Drive({ shown }: { /** Nada la tapa. */ shown: boolean }) {
             </View>
             {guide ? <View style={{ paddingBottom: 12 }}><GuidePill guide={guide} onPress={() => { setFollow(false); setOverview((n) => n + 1); }} /></View> : null}
             <View onLayout={(e) => setBottom(Math.round(e.nativeEvent.layout.height) + base + (guide ? 72 : 0))}>
-              <Rise key={trip ? 'viaje' : sheet ? 'salida' : 'asoma'} by={trip || sheet ? 60 : 24} style={{ backgroundColor: c.card, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingHorizontal: 18, paddingTop: 16, paddingBottom: trip || sheet ? 26 : 16, gap: 14, boxShadow: c.shadow }}>
+              <Rise key={trip ? 'viaje' : sheet ? 'salida' : 'asoma'} by={trip || sheet ? 60 : 24} style={{ backgroundColor: c.card, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingHorizontal: 18, paddingTop: 16, paddingBottom: trip || sheet ? 36 : 28, gap: 14, boxShadow: c.shadow }}>
                 {trip ? <TripSheet trip={trip} last={last} now={now} moving={moving} onTo={() => setPanel('destino')} />
                   : !sheet ? <Peek truck={truck} count={trucks.length} planned={rt.bootstrap()?.plannedTrips.length ?? 0} onPress={() => setWide(true)} />
                   : <StartSheet trucks={trucks} truck={truck} onTruck={(k) => { setTruck(k.id); if (planned && planned.truckId !== k.id) setPlanned(null); }} onAll={() => setPanel('camion')} to={to} onTo={() => setPanel('destino')} onClear={() => setTo(NOWHERE)} onMove={() => mark(goalName, seen)}
@@ -200,32 +200,37 @@ function PhoneChips() {
 function Where({ goal, onPress, onClear }: { goal: string | null; onPress: () => void; onClear: (() => void) | null }) {
   const c = useTheme();
   return (
-    <Rise by={-20} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: 20, padding: 6, boxShadow: c.shadow }}>
+    <Rise by={-20} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: 22, padding: 6, boxShadow: c.shadow }}>
       <Pressable onPress={onPress} accessibilityRole="search" accessibilityLabel={goal ? `Destino: ${goal}` : '¿A dónde vas?'} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 46 }}>
-        <View style={{ width: 46, height: 46, borderRadius: 15, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' }}><Image source={require('../../../assets/marca.png')} style={{ width: 29, height: 23 }} tintColor="#FFFFFF" resizeMode="contain" fadeDuration={0} /></View>
+        <View style={{ width: 46, height: 46, borderRadius: 16, ...fill(c), alignItems: 'center', justifyContent: 'center' }}><Image source={require('../../../assets/marca.png')} style={{ width: 29, height: 23 }} tintColor="#FFFFFF" resizeMode="contain" fadeDuration={0} /></View>
         <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={{ flex: 1, color: goal ? c.text : c.soft, fontSize: 17, fontWeight: goal ? '600' : '400' }}>{goal || '¿A dónde vas?'}</Text>
+        {goal ? null : <View style={{ width: 46, height: 46, alignItems: 'center', justifyContent: 'center' }}><Icon name="buscar" size={21} color={c.link} /></View>}
       </Pressable>
       {goal && onClear ? <Pressable onPress={onClear} hitSlop={8} accessibilityRole="button" accessibilityLabel="Quitar destino" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Icon name="cerrar" size={20} color={c.link} /></Pressable> : null}
     </Rise>
   );
 }
-/** Debajo del buscador: sus camiones y cómo está el teléfono, de un vistazo. Lo que falta se toca y se resuelve. */
+const LIGHT = { ok: ['#1F9D55', 'rgba(31,157,85,.2)'], warn: ['#F59E0B', 'rgba(245,158,11,.24)'], bad: ['#D92D20', 'rgba(217,45,32,.2)'] } as const;
+/** Debajo del buscador y del mismo ancho: sus camiones, el GPS y la conexión. Siempre una línea, nunca más de tres. Lo que falta se toca y se resuelve. */
 function Strip({ trucks, onTrucks }: { trucks: number; onTrucks: () => void }) {
-  const { rt, refresh, go } = useApp(), c = useTheme(), [, run] = useAction(), p = rt.recorder.phone, need = nextNeed(p), job = useJob(), pending = rt.store.pendingCount(rt.session?.user.driverId ?? ''), rejected = rt.store.rejected(1).length > 0;
-  const items: { key: string; label: string; tone: Exclude<Tone, 'none'>; onPress?: () => void }[] = [];
-  if (need) items.push({ key: 'falta', label: need.action, tone: need.tone, onPress: () => run(async () => { await resolveNeed(need.id); await rt.refreshPhone(true); await ensureTracking(rt); refresh(); }) });
-  else if (p.servicesOn && p.permission) items.push({ key: 'gps', label: 'GPS activo', tone: 'ok' });
-  if (rejected) items.push({ key: 'rechazo', label: 'Envíos rechazados', tone: 'bad', onPress: () => go({ name: 'problemas' }) });
-  if (job?.state === 'BAJANDO') items.push({ key: 'mapa', label: `Mapa ${Math.floor(job.pct)}%`, tone: 'ok' });
-  if (pending) items.push({ key: 'enviar', label: `${pending} sin enviar`, tone: 'warn', onPress: () => run(async () => { await rt.sync({ force: true }); refresh(); }) });
-  if (p.online !== null) items.push({ key: 'red', label: p.online ? 'En línea' : 'Sin internet', tone: p.online ? 'ok' : 'warn' });
-  const ink = { ok: '#1F9D55', warn: '#F59E0B', bad: '#D92D20' };
+  const { rt, refresh, go } = useApp(), c = useTheme(), [, run] = useAction(), p = rt.recorder.phone, need = nextNeed(p), job = useJob(), pending = rt.store.pendingCount(rt.session?.user.driverId ?? ''), rejected = rt.store.rejected(1).length > 0, { width, fontScale } = useWindowDimensions();
+  type Item = { key: string; label: string; tone: Exclude<Tone, 'none'>; onPress?: () => void };
+  const gps: Item | null = need ? { key: 'falta', label: need.action, tone: need.tone, onPress: () => run(async () => { await resolveNeed(need.id); await rt.refreshPhone(true); await ensureTracking(rt); refresh(); }) }
+    : p.servicesOn && p.permission ? { key: 'gps', label: width < 390 || fontScale > 1.05 ? 'GPS' : 'GPS activo', tone: 'ok' } : null;
+  const link: Item | null = rejected ? { key: 'rechazo', label: 'Rechazados', tone: 'bad', onPress: () => go({ name: 'problemas' }) }
+    : p.online === false ? { key: 'red', label: 'Sin internet', tone: 'warn' }
+    : pending ? { key: 'enviar', label: `${pending} sin enviar`, tone: 'warn', onPress: () => run(async () => { await rt.sync({ force: true }); refresh(); }) }
+    : job?.state === 'BAJANDO' ? { key: 'mapa', label: `Mapa ${Math.floor(job.pct)}%`, tone: 'ok' }
+    // Con algo por resolver, el lugar es para eso.
+    : p.online && !need ? { key: 'red', label: 'En línea', tone: 'ok' } : null;
   return (
-    <Rise at={1} by={-14} style={{ alignSelf: 'flex-start', maxWidth: '100%', backgroundColor: c.card, borderRadius: 18, boxShadow: c.shadow }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 5, gap: 2 }}>
-        <Touch onPress={onTrucks} depth={0.95} accessibilityRole="button" accessibilityLabel={`${trucks} camiones. Ver la lista`} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 40, borderRadius: 14, paddingHorizontal: 13, backgroundColor: c.primary }}><Text maxFontSizeMultiplier={1.2} style={{ color: c.onPrimary, fontSize: 16, fontWeight: '600' }}>{trucks}</Text><Text maxFontSizeMultiplier={1.2} style={{ color: c.onPrimary, fontSize: 14, fontWeight: '500' }}>{trucks === 1 ? 'Camión' : 'Camiones'}</Text></Touch>
-        {items.map((x) => <Touch key={x.key} onPress={x.onPress} disabled={!x.onPress} depth={0.95} accessibilityRole={x.onPress ? 'button' : 'text'} accessibilityLabel={x.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, borderRadius: 14, paddingHorizontal: 12, backgroundColor: x.onPress ? c[`${x.tone}Bg`] : 'transparent' }}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: ink[x.tone] }} /><Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ color: x.onPress ? c[x.tone] : c.text, fontSize: 14, fontWeight: '600' }}>{x.label}</Text></Touch>)}
-      </ScrollView>
+    <Rise at={1} by={-14} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 5, backgroundColor: c.card, borderRadius: 20, boxShadow: c.shadow }}>
+      <Touch onPress={onTrucks} depth={0.94} accessibilityRole="button" accessibilityLabel={`${trucks} ${trucks === 1 ? 'camión' : 'camiones'}. Ver la lista`} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, height: 42, borderRadius: 15, paddingHorizontal: 12, ...fill(c) }}>
+        <Icon name="camion" size={19} color={c.onPrimary} /><Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={{ color: c.onPrimary, fontSize: 14, fontWeight: '600' }}>{trucks} {trucks === 1 ? 'camión' : 'camiones'}</Text>
+      </Touch>
+      {[gps, link].map((x) => x && <View key={x.key} style={{ flexGrow: 1, flexShrink: 1 }}><Touch onPress={x.onPress} disabled={!x.onPress} depth={0.94} accessibilityRole={x.onPress ? 'button' : 'text'} accessibilityLabel={x.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 42, borderRadius: 15, paddingHorizontal: 7, backgroundColor: x.onPress ? c[`${x.tone}Bg`] : 'transparent' }}>
+        <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: LIGHT[x.tone][1], alignItems: 'center', justifyContent: 'center' }}><Pop key={x.tone}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: LIGHT[x.tone][0] }} /></Pop></View>
+        <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={{ flexShrink: 1, color: x.onPress ? c[x.tone] : c.text, fontSize: 14, fontWeight: '600' }}>{x.label}</Text></Touch></View>)}
     </Rise>
   );
 }
@@ -235,9 +240,9 @@ function Peek({ truck, count, planned, onPress }: { truck: Truck | undefined; co
   return <>
     <View pointerEvents="none" style={{ alignSelf: 'center', marginTop: -6, marginBottom: -4, width: 44, height: 5, borderRadius: 3, backgroundColor: c.line }} />
     <Touch onPress={onPress} depth={0.98} accessibilityRole="button" accessibilityLabel={truck ? `Tu camión: ${truckTitle(truck)}. Preparar la salida` : 'Elegí tu camión'} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 52 }}>
-      {truck ? <Image source={TRUCK_ART[sizeOf(truck)]} style={{ width: 84, height: 42 }} resizeMode="contain" fadeDuration={0} /> : <Badge name="camion" size={48} />}
+      {truck ? <View style={{ width: 88, height: 54, borderRadius: 18, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}><Slide key={truck.id}><Image source={TRUCK_ART[sizeOf(truck)]} style={{ width: 78, height: 39 }} resizeMode="contain" fadeDuration={0} /></Slide></View> : <Badge name="camion" size={50} />}
       <View style={{ flex: 1 }}><T bold>{truck ? truckTitle(truck) : 'Elegí tu camión'}</T><T soft>{planned ? `${planned} ${planned === 1 ? 'viaje programado' : 'viajes programados'}` : truck ? (truckTitle(truck) === truck.plate ? 'Tu camión' : plateText(truck.plate)) : `${count} ${count === 1 ? 'camión' : 'camiones'}`}</T></View>
-      <View style={{ transform: [{ rotate: '-90deg' }] }}><Icon name="derecha" size={22} color={c.soft} /></View>
+      <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-90deg' }] }}><Icon name="derecha" size={20} color={c.link} /></View>
     </Touch>
   </>;
 }
