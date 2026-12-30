@@ -1,19 +1,19 @@
 import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { BatteryMedium, ChevronDown, ChevronLeft, ChevronRight, CirclePause, MessageCircle, Clock3, Gauge, MapPin, Satellite, TriangleAlert, UserRound, Wifi, type LucideIcon } from 'lucide-react';
+import { BatteryMedium, ChevronLeft, ChevronRight, CirclePause, MessageCircle, Clock3, Gauge, MapPin, Satellite, TriangleAlert, UserRound, Wifi, type LucideIcon } from 'lucide-react';
 import { openChat } from '../../lib/chat.ts';
 import { sizeOf } from '../../lib/fleet.ts';
 import { ago, dateTime, dec, duration, int, km, money, NO_DATA, price, speed, timeS } from '../../lib/format.ts';
 import { GPS_STATE, LINK_STATE, type Tone } from '../../lib/labels.ts';
 import { estimateTrip } from '../../lib/estimate.ts';
-import { useCatalog, useSaveSize } from '../../lib/queries.ts';
+import { useCatalog } from '../../lib/queries.ts';
 import { useMe } from '../../lib/session.tsx';
 import type { LiveTruck, TripDetail } from '../../lib/types.ts';
 import { statusText, TRUCK_STATUS, truckStatus } from '../../map/truck-status.ts';
 import { TruckLive } from '../../map/TruckPreview.tsx';
 import { buttonClass, cx, Dot, ErrorState, Fact, useNow } from '../../ui/kit.tsx';
 import { Num } from '../../ui/motion.tsx';
-import { SIZE, SizePicker } from '../../ui/SizePicker.tsx';
+import { SIZE } from '../../ui/SizePicker.tsx';
 import { TruckGlyph } from '../../ui/TruckGlyph.tsx';
 
 const PILL = { EN_MOVIMIENTO: 'bg-emerald-50 text-emerald-800', DETENIDO: 'bg-amber-50 text-amber-900', SIN_SENAL_GPS: 'bg-red-50 text-red-700', SIN_CONEXION: 'bg-ink-100 text-ink-700' } as const;
@@ -50,11 +50,6 @@ const Person = ({ icon: Icon, label, children }: { icon: LucideIcon; label: stri
 function Signal({ icon: Icon, title, meta, when, now }: { icon: LucideIcon; title: string; meta: { label: string; tone: Tone }; when: string | null; now: number }) {
   return <div data-a title={when ? `${title}: último dato ${timeS(when)}` : title} className="min-w-0 flex-1 rounded-xl px-3 py-2 ring-1 ring-inset ring-ink-200"><p className="flex items-center gap-1.5 text-meta font-semibold text-ink-800"><Icon size={14} aria-hidden className="text-ink-500" />{title}<span className="ml-auto"><Dot tone={meta.tone} /></span></p><p className="truncate text-caption tabular-nums text-ink-500">{meta.label}{when && ` · ${ago(when, now)}`}</p></div>;
 }
-function ModelControl({ t }: { t: LiveTruck }) {
-  const save = useSaveSize();
-  return <details className="group mt-3 border-t border-ink-100 pt-2"><summary className="flex min-h-8 cursor-pointer list-none items-center justify-between text-body font-medium text-ink-600 hover:text-brand-700 [&::-webkit-details-marker]:hidden">Modelo en el mapa<ChevronDown size={15} aria-hidden className="transition-transform group-open:rotate-180" /></summary>
-    <div className="space-y-2 pb-2 pt-1"><SizePicker value={sizeOf(t)} onChange={(size) => save.mutate({ id: t.truckId, size })} />{save.error && <ErrorState compact error={save.error} />}</div></details>;
-}
 
 /** Ficha en vivo del camión elegido. `trip`: undefined mientras no llegó su detalle. */
 export function TruckCard({ t, trip, now, open, fold, onBack, bare }: { /** Sin encabezado: en el teléfono ya está en lo que asoma de la hoja. */ bare?: boolean; t: LiveTruck; trip: TripDetail | undefined; now: number; open: boolean; fold: ReactNode; onBack: () => void }) {
@@ -83,7 +78,6 @@ export function TruckCard({ t, trip, now, open, fold, onBack, bare }: { /** Sin 
         {!t.tripId && <dl className="mt-4 space-y-2.5"><Person icon={UserRound} label="Conductor">{t.driverName ?? NO_DATA}</Person><Person icon={MapPin} label="Última posición">{dateTime(t.gpsTime)}</Person></dl>}
         {t.tripId && <div className="mt-4 flex gap-2"><Signal icon={Satellite} title="GPS" meta={GPS_STATE[t.gpsState]} when={t.gpsTime} now={now} /><Signal icon={Wifi} title="Internet" meta={LINK_STATE[t.linkState]} when={t.lastContact} now={now} /></div>}
         {t.pendingCount > 0 && <p className="mt-3 flex gap-2 text-meta text-amber-800"><TriangleAlert size={15} aria-hidden className="mt-px shrink-0" />{int(t.pendingCount)} {t.pendingCount === 1 ? 'dato' : 'datos'} por llegar</p>}
-        {me.can('catalog.edit') && <ModelControl key={t.truckId} t={t} />}
         {/* Siempre a la vista, aunque la ficha no entre entera. */}
         {t.tripId && me.can('trips.view') && <div className="sticky -bottom-5 -mx-5 -mb-5 flex gap-2 bg-linear-to-t from-white from-70% to-transparent px-5 pb-5 pt-3"><Link to={`/viajes/${t.tripId}`} className={cx(buttonClass('primary'), 'flex-1')}>Ver viaje<ChevronRight size={15} aria-hidden /></Link>{me.can('alerts.view') && <button type="button" aria-label="Escribir al proveedor" title="Mensaje" onClick={() => openChat(t.providerId)} className={cx(buttonClass(), '!px-3')}><MessageCircle size={17} aria-hidden /></button>}</div>}
       </div>

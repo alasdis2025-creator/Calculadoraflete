@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
-import { useInfiniteQuery, useMutation, useMutationState, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api, useMe } from './session.tsx';
 import { ApiError, type Params } from './api.ts';
 import { deviceId } from './tracker.ts';
-import type { Dashboard, DeviceRow, Driver, LiveTruck, Page, PlaceRow, Provider, RouteRow, Settings, StartOptions, TariffRow, Trail, Truck, TruckSize, UserRow } from './types.ts';
+import type { Dashboard, DeviceRow, Driver, LiveTruck, Page, PlaceRow, Provider, RouteRow, Settings, StartOptions, TariffRow, Trail, Truck, UserRow } from './types.ts';
 
 interface Catalogs { providers: Provider; trucks: Truck; drivers: Driver; places: PlaceRow; routes: RouteRow; tariffs: TariffRow; users: UserRow; devices: DeviceRow }
 export type CatalogName = keyof Catalogs;
@@ -28,23 +28,6 @@ export function useTrails() {
     queryFn: ({ signal }) => api.get<{ items: Trail[] }>('/live/tracks', undefined, signal).then((r) => r.items).catch((e: unknown) => { if (e instanceof ApiError && e.status === 404) return []; throw e; }),
   });
 }
-
-interface SizeChange { id: string; size: TruckSize }
-const SIZE_KEY = ['truck-size'];
-/** Cambia el tamaño de un camión. Los cambios van de a uno: gana el último que se tocó. */
-export function useSaveSize() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationKey: SIZE_KEY, scope: { id: 'truck-size' }, mutationFn: ({ id, size }: SizeChange) => api.patch(`/trucks/${id}`, { size }),
-    onSuccess: async (_, { id, size }) => {
-      // Una consulta que salió antes del cambio traería el tamaño viejo.
-      await qc.cancelQueries({ queryKey: ['live'] });
-      qc.setQueryData<LiveTruck[]>(['live'], (old) => old?.map((t) => (t.truckId === id ? { ...t, size } : t)));
-      void refresh(qc, 'live', 'catalog');
-    },
-  });
-}
-export const useSavingSizes = () => useMutationState({ filters: { mutationKey: SIZE_KEY, status: 'pending' }, select: (m) => m.state.variables as SizeChange });
 
 /** Lista por páginas; `rows` junta lo ya traído. Se refresca sola mientras no se haya bajado mucho: refrescar pide todas las páginas. */
 export function usePaged<T extends { id: string | number }>(path: string, params: Params, opts: { refetchMs?: number; enabled?: boolean } = {}) {

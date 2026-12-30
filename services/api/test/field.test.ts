@@ -111,6 +111,32 @@ test('la oficina inicia y un teléfono del proveedor lo toma; con otro activo no
   assert.equal(closed.status, 'EN_REVISION'); assert.ok(closed.reviewReasons.includes('CERRADO_DESDE_LA_OFICINA'));
 });
 
+test('la oficina puede ir en el camión: su equipo manda la ubicación y cierra como un teléfono', async () => {
+  e.advance(60);
+  await fails(e.call('admin', 'POST', '/trips/start', { truckId: e.a.truck.id, driverId: e.a.driver.id, here: true }), 400, 'EQUIPO');
+  const { trip } = await e.ok('admin', 'POST', '/trips/start', { ...go('celular-jefe', e.a.truck.id, e.a.driver.id), here: true });
+  const live = (await e.ok('admin', 'GET', '/live')).items.find((t: any) => t.truckId === e.a.truck.id);
+  assert.deepEqual([live.tripId, live.lat, live.lon, live.gpsState], [trip.id, -25.3, -57.5, 'OK']);
+  const pts = web(trip.id, e.a.truck.id, e.clock.t, 3); e.clock.t = Date.parse(pts.at(-1)!.deviceTime) + 1000;
+  await fails(e.call('oper', 'POST', `/trips/${trip.id}/points`, { deviceId: 'otro-equipo', points: pts }), 409, 'OTRO_EQUIPO');
+  assert.equal((await e.ok('admin', 'POST', `/trips/${trip.id}/points`, { deviceId: 'celular-jefe', points: pts })).following, true);
+  const done = await e.ok('admin', 'POST', `/trips/${trip.id}/finish`, { deviceId: 'celular-jefe', finishedAt: new Date(e.clock.t).toISOString() });
+  assert.ok(Math.abs(done.gpsM - 3000) < 60, String(done.gpsM)); assert.ok(!done.reviewReasons.includes('CERRADO_DESDE_LA_OFICINA'));
+});
+
+test('el destino marcado en el mapa viaja con el viaje, y sin marcar sigue siendo opcional', async () => {
+  e.advance(60);
+  const end = (id: string) => e.ok('admin', 'POST', `/trips/${id}/finish`, { finishedAt: new Date(e.clock.t).toISOString() });
+  const marked = (await e.ok('admin', 'POST', '/trips/start', { truckId: e.a.truck.id, driverId: e.a.driver.id, destinationText: 'Cerca de Caacupé', destinationLat: -25.386, destinationLon: -57.14 })).trip;
+  assert.deepEqual([marked.destinationName, marked.destinationLat, marked.destinationLon], ['Cerca de Caacupé', -25.386, -57.14]);
+  const live = (await e.ok('admin', 'GET', '/live')).items.find((t: any) => t.truckId === e.a.truck.id);
+  assert.deepEqual([live.destinationLat, live.destinationLon], [-25.386, -57.14]);
+  await end(marked.id); e.advance(60);
+  const bare = (await e.ok('admin', 'POST', '/trips/start', { truckId: e.a.truck.id, driverId: e.a.driver.id })).trip;
+  assert.deepEqual([bare.destinationName, bare.destinationLat], [null, null]);
+  await end(bare.id); await fails(e.call('admin', 'POST', '/trips/start', { truckId: e.a.truck.id, driverId: e.a.driver.id, destinationText: 'x', destinationLat: 95, destinationLon: 0 }), 400);
+});
+
 test('el viaje de la app del conductor ocupa el camión y no se le puede quitar', async () => {
   e.advance(60);
   const s = start(e.a, e.clock.t, 2000); await e.ok('chofer', 'POST', '/sync', batch({ starts: [s] }));

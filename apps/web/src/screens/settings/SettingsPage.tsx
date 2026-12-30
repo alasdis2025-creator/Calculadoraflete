@@ -1,39 +1,28 @@
 import { useLayoutEffect, useMemo, useRef, type ComponentType } from 'react';
 import { Navigate, NavLink, useParams } from 'react-router';
-import { Bell, Building2, Database, Factory, IdCard, MapPin, PackageCheck, PackageOpen, Route as RouteIcon, SatelliteDish, Server as ServerIcon, SlidersHorizontal, Smartphone, Tag, Truck as TruckIcon, Users, Warehouse, type LucideIcon } from 'lucide-react';
+import { Bell, Building2, Database, Factory, MapPin, PackageCheck, PackageOpen, Route as RouteIcon, SatelliteDish, Server as ServerIcon, SlidersHorizontal, Smartphone, Tag, Users, Warehouse, type LucideIcon } from 'lucide-react';
 import { ago, km, meters } from '../../lib/format.ts';
-import { options, PLACE_KIND, ROLE, ROLE_NOTE } from '../../lib/labels.ts';
+import { options, PLACE_KIND } from '../../lib/labels.ts';
 import type { Action } from '../../lib/perms.ts';
 import { useCatalog, useOptions } from '../../lib/queries.ts';
 import { useMe } from '../../lib/session.tsx';
-import type { DeviceRow, Driver, PlaceRow, RouteRow, UserRow } from '../../lib/types.ts';
+import type { DeviceRow, PlaceRow, RouteRow } from '../../lib/types.ts';
 import { ChatAvatar } from '../../chat/ChatAvatar.tsx';
 import { cx, NoData, Page, useNow, Val } from '../../ui/kit.tsx';
 import { useMarker } from '../../ui/motion.tsx';
-import { RoleGlyph, RoleIcon } from '../../ui/RoleIcon.tsx';
 import type { Column } from '../../ui/table.tsx';
 import { activeColumn, CatalogScreen, Mark, Slide, Who } from './Catalog.tsx';
 import { AppRelease } from './AppRelease.tsx';
 import { DataTools } from './Data.tsx';
-import { activeField, driverFields } from './fields.ts';
+import { activeField } from './fields.ts';
 import { Fleet } from './Fleet.tsx';
 import { Notifications } from './Notifications.tsx';
 import { Params } from './Params.tsx';
 import { Server } from './Server.tsx';
 import { Tariffs } from './Tariffs.tsx';
-import { Trucks } from './Trucks.tsx';
+import { UsersPanels } from './UsersPanels.tsx';
 
 const inactive = (r: { active: boolean }) => !r.active;
-
-function Drivers() {
-  const me = useMe(), providers = useOptions(useCatalog('providers').data?.filter((p) => p.active), (p) => p.legalName), users = useCatalog('users', me.can('users.view')).data;
-  const accounts = useOptions(users?.filter((u) => u.role === 'CONDUCTOR'), (u) => `${u.fullName} (${u.username})`);
-  const columns: Column<Driver & { username?: string | null }>[] = [
-    { key: 'n', head: 'Conductor', w: 'minmax(200px,1.4fr)', cell: (d) => <Who icon={<Mark icon={IdCard} />} name={d.fullName} /> }, { key: 'p', head: 'Proveedor', w: 'minmax(170px,1.4fr)', cell: (d) => <Val>{d.providerName}</Val> }, { key: 't', head: 'Teléfono', w: '136px', cell: (d) => <Val>{d.phone}</Val> },
-    { key: 'u', head: 'Usuario de la app', w: 'minmax(130px,1fr)', cell: (d) => (d.userId ? d.username ?? 'Sí' : <span className="text-amber-800">Sin usuario</span>) }, activeColumn(),
-  ];
-  return <CatalogScreen<Driver & { username?: string | null }> name="drivers" icon={IdCard} title="Conductores" one="conductor" columns={columns} nameOf={(d) => d.fullName} search={(d) => [d.fullName, d.providerName, d.phone]} dim={inactive} fields={driverFields(providers, accounts)} />;
-}
 
 const PLACE_ICON: Record<PlaceRow['kind'], LucideIcon> = { CENTRAL: Warehouse, DEPOSITO: Warehouse, SUCURSAL: Building2, CLIENTE: Factory, CARGA: PackageOpen, DESCARGA: PackageCheck, POI: MapPin };
 function Places() {
@@ -57,19 +46,6 @@ function RoutesSection() {
     { key: 'name', label: 'Nombre', type: 'text', required: true, wide: true }, { key: 'originPlaceId', label: 'Origen', type: 'select', required: true, options: list }, { key: 'destinationPlaceId', label: 'Destino', type: 'select', required: true, options: list }, { ...activeField, label: 'Activa' }]} />;
 }
 
-const ROLES = (['ADMIN', 'OPERADOR', 'PROVEEDOR', 'CONDUCTOR', 'FINANZAS'] as const).map((r) => ({ value: r, label: ROLE[r], note: ROLE_NOTE[r], icon: <RoleGlyph role={r} />, old: r === 'FINANZAS' }));
-function UsersSection() {
-  const providers = useOptions(useCatalog('providers').data?.filter((p) => p.active), (p) => p.legalName), names = new Map(providers.map((p) => [p.value, p.label]));
-  const password = (v: string) => (v.length >= 10 ? null : 'Mínimo 10 caracteres.');
-  const columns: Column<UserRow>[] = [
-    { key: 'n', head: 'Usuario', w: 'minmax(220px,1.5fr)', cell: (u) => <Who icon={<RoleIcon role={u.role} />} name={u.fullName} note={u.username} /> }, { key: 'r', head: 'Rol', w: 'minmax(132px,1fr)', cell: (u) => (u.role === 'PROVEEDOR' ? `Proveedor · ${names.get(u.providerId ?? '') ?? ''}` : ROLE[u.role]) }, activeColumn(),
-  ];
-  return <CatalogScreen<UserRow> name="users" icon={Users} title="Usuarios" one="usuario" columns={columns} nameOf={(u) => u.fullName} search={(u) => [u.fullName, u.username, ROLE[u.role]]} dim={inactive} fields={[
-    { key: 'fullName', label: 'Nombre completo', type: 'text', required: true, wide: true }, { key: 'username', label: 'Usuario', type: 'text', required: true, only: 'create', max: 40, tip: 'Después no se cambia' }, { key: 'role', label: 'Rol', type: 'select', required: true, options: ROLES },
-    { key: 'providerId', label: 'Proveedor', type: 'select', required: true, when: (v) => v['role'] === 'PROVEEDOR', options: providers, tip: 'Sus choferes comparten este usuario' },
-    { key: 'password', label: 'Contraseña', type: 'password', required: true, only: 'create', check: password, tip: 'Mínimo 10 caracteres' }, { key: 'password', label: 'Nueva contraseña', type: 'password', only: 'edit', check: password, tip: 'Vacía: no cambia. Al cambiarla se cierran sus sesiones' }, activeField]} />;
-}
-
 function Devices() {
   const now = useNow(30_000), trucks = useCatalog('trucks').data, list = useOptions(trucks, (t) => t.plate), plates = useMemo(() => new Map(trucks?.map((t) => [t.id, t.plate])), [trucks]);
   const columns: Column<DeviceRow>[] = [
@@ -81,14 +57,16 @@ function Devices() {
 }
 
 const SECTIONS: { id: string; label: string; need: Action; icon: typeof Tag; view: ComponentType }[] = [
-  { id: 'proveedores', label: 'Proveedores', need: 'catalog.view', icon: Building2, view: Fleet }, { id: 'camiones', label: 'Camiones', need: 'catalog.view', icon: TruckIcon, view: Trucks }, { id: 'conductores', label: 'Conductores', need: 'catalog.view', icon: IdCard, view: Drivers },
+  { id: 'proveedores', label: 'Proveedores', need: 'catalog.view', icon: Building2, view: Fleet },
   { id: 'lugares', label: 'Lugares', need: 'catalog.view', icon: MapPin, view: Places }, { id: 'rutas', label: 'Rutas', need: 'catalog.view', icon: RouteIcon, view: RoutesSection }, { id: 'tarifas', label: 'Tarifas', need: 'catalog.view', icon: Tag, view: Tariffs },
-  { id: 'usuarios', label: 'Usuarios', need: 'users.view', icon: Users, view: UsersSection }, { id: 'rastreadores', label: 'Rastreadores', need: 'devices.view', icon: SatelliteDish, view: Devices }, { id: 'parametros', label: 'Parámetros', need: 'params.view', icon: SlidersHorizontal, view: Params },
+  { id: 'usuarios', label: 'Usuarios', need: 'users.view', icon: Users, view: UsersPanels }, { id: 'rastreadores', label: 'Rastreadores', need: 'devices.view', icon: SatelliteDish, view: Devices }, { id: 'parametros', label: 'Parámetros', need: 'params.view', icon: SlidersHorizontal, view: Params },
   { id: 'notificaciones', label: 'Notificaciones', need: 'catalog.view', icon: Bell, view: Notifications }, { id: 'app', label: 'App', need: 'app.publish', icon: Smartphone, view: AppRelease }, { id: 'servidor', label: 'Servidor', need: 'server.manage', icon: ServerIcon, view: Server },
   { id: 'datos', label: 'Datos', need: 'data.reset', icon: Database, view: DataTools },
 ];
 export function SettingsPage() {
   const me = useMe(), { section } = useParams(), allowed = SECTIONS.filter((s) => me.can(s.need)), current = allowed.find((s) => s.id === section);
+  // Camiones y conductores se ven adentro de Proveedores: los enlaces de antes siguen llevando ahí.
+  if (section === 'camiones' || section === 'conductores') return <Navigate to={`/ajustes/proveedores?ver=${section}`} replace />;
   if (!current) return <Navigate to={`/ajustes/${allowed[0]?.id ?? ''}`} replace />;
   return <Settings key="ajustes" allowed={allowed} current={current} />;
 }

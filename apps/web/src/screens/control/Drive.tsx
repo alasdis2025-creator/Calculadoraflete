@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { FileText, CalendarPlus, Check, Flag, LoaderCircle, MapPin, Play, X } from 'lucide-react';
+import { CalendarPlus, Check, Flag, LoaderCircle, MapPin, Play, Route as RouteIcon, X } from 'lucide-react';
 import { haversineM } from '@alas/core/gps';
 import { dateTime, duration, int, km } from '../../lib/format.ts';
 import { refresh, useCatalog, useStartOptions } from '../../lib/queries.ts';
-import { useTripSheet } from '../../lib/report.ts';
 import { api, useMe } from '../../lib/session.tsx';
-import type { GpsNeed } from '../../lib/gps-ready.ts';
+import type { Guide } from '../../lib/guide.ts';
+import { isDesk, type GpsNeed } from '../../lib/gps-ready.ts';
 import { locate, tracker, useTracker, type Fix, type GpsPhase } from '../../lib/tracker.ts';
 import type { LiveTruck, StartTruck, TripDetail } from '../../lib/types.ts';
 import { TruckLive } from '../../map/TruckPreview.tsx';
@@ -19,7 +19,9 @@ import { IDLE, TruckGlyph } from '../../ui/TruckGlyph.tsx';
 import { NextDeparture } from '../../shell/Departures.tsx';
 import { ACTION, tap, usePhone } from '../../ui/phone.ts';
 import { GpsGate } from './GpsGate.tsx';
+import { GpsRow, useGpsNow } from './GpsRow.tsx';
 import { ScheduleTrip } from './ScheduleTrip.tsx';
+import { DestinationPicker, type Spot } from './Destination.tsx';
 
 const LAST = 'alas-fleet-ultimo-camion', OTHER = 'otro';
 const lastTruck = () => { try { return localStorage.getItem(LAST); } catch { return null; } };
@@ -51,15 +53,20 @@ function TruckOption({ t, on, onPick, onTake }: { t: StartTruck; on: boolean; on
 }
 
 /** Elegir camión y salir. Lo más probable ya viene puesto; un camión en viaje no se puede elegir hasta que se libere. */
-function StartSheet({ hint, onClose, onStarted, onSchedule }: { hint: string | null; onClose: () => void; onStarted: (truckId: string) => void; onSchedule: (() => void) | null }) {
-  const me = useMe(), drives = me.can('trips.drive'), qc = useQueryClient(), q = useStartOptions(true), places = useCatalog('places').data?.filter((p) => p.active);
-  const [f, setF] = useState({ truckId: '', driverId: '', planned: '', place: '', text: '', odo: '' }), [find, setFind] = useState(''), [phase, setPhase] = useState<string | null>(null), [error, setError] = useState<unknown>(null), [gate, setGate] = useState<{ need: GpsNeed; go: (anyway: boolean) => void } | null>(null), going = useRef(false), box = useRef<HTMLDivElement>(null);
+function StartSheet({ hint, hidden, onMark, onPickOnMap, onClose, onStarted, onSchedule }: { hint: string | null; /** Se está tocando el mapa: la hoja deja el lugar sin perder lo elegido. */ hidden: boolean; onMark: (s: Spot | null) => void; onPickOnMap: (done: (s: Spot) => void) => void; onClose: () => void; onStarted: (truckId: string) => void; onSchedule: (() => void) | null }) {
+  const me = useMe(), always = me.can('trips.drive'), qc = useQueryClient(), q = useStartOptions(true), places = useCatalog('places').data?.filter((p) => p.active);
+  const [f, setF] = useState({ truckId: '', driverId: '', planned: '', place: '', text: '', spot: null as Spot | null, odo: '' }), [find, setFind] = useState(''), [phase, setPhase] = useState<string | null>(null), [error, setError] = useState<unknown>(null), [gate, setGate] = useState<{ need: GpsNeed; /** Se puede salir igual. */ skip: boolean; go: (anyway: boolean) => void } | null>(null), going = useRef(false), box = useRef<HTMLDivElement>(null);
   const d = q.data, truck = d?.trucks.find((t) => t.id === f.truckId), drivers = d?.drivers.filter((x) => x.providerId === truck?.providerId) ?? [], odo = odoValue(f.odo);
   const pick = (t: StartTruck) => {
     const free = d!.drivers.filter((x) => x.providerId === t.providerId && !x.busyPlate), plan = d!.planned.find((p) => p.truckId === t.id), driver = [plan?.driverId, t.driverId].find((id) => free.some((x) => x.id === id)) ?? (free.length === 1 ? free[0]!.id : '');
     setError(null);
-    setF({ truckId: t.id, driverId: driver, planned: plan?.id ?? '', place: plan ? plan.destinationPlaceId ?? (plan.destinationName ? OTHER : '') : t.lastDestinationId ?? '', text: plan && !plan.destinationPlaceId ? plan.destinationName ?? '' : '', odo: '' });
+    setF({ truckId: t.id, driverId: driver, planned: plan?.id ?? '', place: plan ? plan.destinationPlaceId ?? (plan.destinationName ? OTHER : '') : t.lastDestinationId ?? '', text: plan && !plan.destinationPlaceId ? plan.destinationName ?? '' : '', spot: null, odo: '' });
   };
+  const [gps, checkGps] = useGpsNow();
+  /** Pide el permiso o muestra dónde se enciende; al volver con el GPS prendido sigue en la hoja. */
+  const activate = async () => { const need = await checkGps(); if (need) setGate({ need, skip: false, go: () => { setGate(null); void activate(); } }); };
+  const spot = f.place === OTHER ? f.spot : null;
+  useEffect(() => { onMark(spot); return () => onMark(null); }, [spot, onMark]);
   // Una vez, al llegar los datos: el que se está mirando, el último que usó este teléfono o el único libre.
   const ready = !!d, first = useRef(true);
   useEffect(() => {
@@ -69,48 +76,49 @@ function StartSheet({ hint, onClose, onStarted, onSchedule }: { hint: string | n
     if (t) pick(t);
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useCascade(box, ready, { y: 10 });
-  const done = async (truckId: string) => { try { localStorage.setItem(LAST, truckId); } catch { /* sin almacenamiento */ } void refresh(qc, 'live', 'live-tracks', 'start-options', '/trips', 'dashboard'); onStarted(truckId); };
+  const done = (truckId: string) => { try { localStorage.setItem(LAST, truckId); } catch { /* sin almacenamiento */ } void refresh(qc, 'live', 'live-tracks', 'start-options', '/trips', 'dashboard'); onStarted(truckId); };
   /** Sin GPS no sale: muestra qué falta y, resuelto, sigue solo con lo que se había tocado. */
-  const run = async (work: (fix: Fix | null) => Promise<{ trip: TripDetail; lastSeq: number }>, anyway = false) => {
+  const run = async (work: (fix: Fix | null, here: boolean) => Promise<{ trip: TripDetail; lastSeq: number }>, anyway = false) => {
     if (going.current) return;
     going.current = true; setError(null); setGate(null);
     try {
-      let fix: Fix | null = null;
-      if (drives) {
-        setPhase('Revisando GPS');
-        const gps = await locate();
-        if (gps.need && !(anyway && gps.need === 'SENAL')) { setPhase(null); setGate({ need: gps.need, go: (skip) => { void run(work, skip); } }); return; }
-        fix = gps.fix;
-      }
+      setPhase('Revisando GPS');
+      const gps = await locate(), fix = gps.fix, blind = !always && isDesk(navigator.userAgent) && (gps.need === 'PRECISA' || gps.need === 'SENAL');
+      // Desde una computadora sin GPS la oficina igual puede sacar el viaje: la ubicación la pone después el celular del conductor.
+      const here = !blind;
+      if (gps.need && !(anyway && (gps.need === 'SENAL' || blind))) { setPhase(null); setGate({ need: gps.need, skip: gps.need === 'SENAL' || blind, go: (skip) => { void run(work, skip); } }); return; }
       setPhase('Iniciando');
-      const r = await work(fix);
-      if (drives) tracker.begin(r.trip, r.lastSeq, fix); else toast('Viaje iniciado. El GPS lo pone el celular del chofer');
-      await done(r.trip.truckId);
+      const r = await work(fix, here);
+      // La misma posición que ya recibió el servidor: si no, la cámara iría primero a donde quedó el viaje anterior.
+      if (fix) { const at = fix; qc.setQueryData<LiveTruck[]>(['live'], (all) => all?.map((t) => (t.truckId === r.trip.truckId ? { ...t, lat: at.lat, lon: at.lon, headingDeg: at.headingDeg, gpsTime: new Date(api.now()).toISOString() } : t))); }
+      if (here) tracker.begin(r.trip, r.lastSeq, fix); else toast('Viaje iniciado. Falta que el conductor conecte su GPS');
+      done(r.trip.truckId);
     } catch (e) { setError(e); setPhase(null); void q.refetch(); } finally { going.current = false; }
   };
   const busy = !!truck?.tripId, can = !!truck && !busy && !!f.driverId && odo !== undefined && !phase;
-  const start = () => run((fix) => api.post('/trips/start', { truckId: f.truckId, driverId: f.driverId, plannedTripId: f.planned || null, destinationPlaceId: f.place && f.place !== OTHER ? f.place : null, destinationText: f.place === OTHER ? f.text.trim() || null : null, odometerStartKm: odo ?? null, lat: fix?.lat ?? null, lon: fix?.lon ?? null, ...(drives ? { deviceId: tracker.device() } : {}) }));
+  const start = () => run((fix, here) => api.post('/trips/start', { truckId: f.truckId, driverId: f.driverId, plannedTripId: f.planned || null, destinationPlaceId: f.place && f.place !== OTHER ? f.place : null, destinationText: f.place === OTHER ? f.text.trim() || null : null, ...(spot ? { destinationLat: spot.lat, destinationLon: spot.lon } : {}), odometerStartKm: odo ?? null, lat: fix?.lat ?? null, lon: fix?.lon ?? null, ...(here ? { deviceId: tracker.device(), ...(always ? {} : { here: true }) } : {}) }));
   const list = d?.trucks.filter((t) => `${t.plate} ${t.providerName}`.toLowerCase().includes(find.trim().toLowerCase())), plan = d?.planned.find((p) => p.id === f.planned);
   return (
-    <Appear as="section" from={{ y: 60, scale: 0.7 }} origin="50% 100%" role="dialog" aria-label="Iniciar viaje" className="panel flex max-h-full w-[400px] max-w-full flex-col overflow-hidden max-md:w-full max-md:!rounded-[24px]">
+    <Appear as="section" from={{ y: 60, scale: 0.7 }} origin="50% 100%" role="dialog" aria-label="Iniciar viaje" className={cx('panel flex max-h-full w-[400px] max-w-full flex-col overflow-hidden max-md:w-full max-md:!rounded-[24px]', hidden && '!hidden')}>
       <header className="flex items-center justify-between py-2.5 pl-5 pr-2.5"><h2 className="title text-xl">Iniciar viaje</h2><IconButton label="Cerrar" disabled={!!phase} onClick={onClose}><X size={18} aria-hidden /></IconButton></header>
       {phase && truck ? <div role="status" className="px-5 pb-6 text-center"><TruckLive size={truck.size} speedMps={16} off={false} className="mx-auto h-[120px] w-auto" /><p className="mt-2 flex items-center justify-center gap-1.5 text-sm font-semibold text-brand-700">{phase}<span aria-hidden className="alas-dots"><i /><i /><i /></span></p></div>
-        : gate ? <GpsGate need={gate.need} onRetry={() => gate.go(false)} onAnyway={() => gate.go(true)} />
+        : gate ? <GpsGate need={gate.need} onRetry={() => gate.go(false)} onAnyway={gate.skip ? () => gate.go(true) : null} />
         : !d ? (q.error ? <ErrorState error={q.error} retry={q.refetch} /> : <Loading rows={4} />) : !d.trucks.length ? <Empty title="Sin camiones" /> : <>
           <div ref={box} className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 pb-3">
             {d.trucks.length > 6 && <input type="search" aria-label="Buscar camión" placeholder="Chapa o proveedor" className="control" value={find} onChange={(e) => setFind(e.target.value)} />}
-            <ul aria-label="Camiones" className="-mx-1.5 max-h-[212px] space-y-0.5 overflow-y-auto px-1.5 py-0.5">{list!.map((t) => <TruckOption key={t.id} t={t} on={t.id === f.truckId} onPick={() => pick(t)} onTake={drives && t.fromMap ? () => { setF((x) => ({ ...x, truckId: t.id })); void run(() => api.post(`/trips/${t.tripId}/take`, { deviceId: tracker.device() })); } : null} />)}</ul>
+            <ul aria-label="Camiones" className="-mx-1.5 max-h-[212px] space-y-0.5 overflow-y-auto px-1.5 py-0.5">{list!.map((t) => <TruckOption key={t.id} t={t} on={t.id === f.truckId} onPick={() => pick(t)} onTake={always && t.fromMap ? () => { setF((x) => ({ ...x, truckId: t.id })); void run(() => api.post(`/trips/${t.tripId}/take`, { deviceId: tracker.device() })); } : null} />)}</ul>
             {truck && !busy && <>
               {plan && <Notice tone="brand"><b>Programado</b>{plan.scheduledFor && ` para el ${dateTime(plan.scheduledFor)}`}{plan.destinationName && `, a ${plan.destinationName}`}</Notice>}
               <Field label="Conductor" required error={!drivers.length ? 'Este proveedor no tiene conductores cargados.' : null}><Select placeholder="¿Quién maneja?" value={f.driverId} onChange={(e) => setF({ ...f, driverId: e.target.value })} options={drivers.filter((x) => !x.busyPlate).map((x) => ({ value: x.id, label: x.fullName }))} /></Field>
               <div className={cx('grid gap-3', me.odometer && 'grid-cols-2')}>
-                <Field label="Destino"><Select placeholder="Sin destino" value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} options={[...(places ?? []).map((p) => ({ value: p.id, label: p.name })), { value: OTHER, label: 'Otro' }]} /></Field>
+                <Field label="Destino"><Select placeholder="Sin destino" value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} options={[...(places ?? []).map((p) => ({ value: p.id, label: p.name })), { value: OTHER, label: 'Buscar o marcar en el mapa' }]} /></Field>
                 {me.odometer && <Field label="Odómetro" tip="Con el odómetro al salir y al llegar, los km se confirman solos" error={odo === undefined ? 'Solo números.' : null}><Input inputMode="decimal" placeholder={truck.odometerKm !== null ? int(truck.odometerKm) : 'km'} value={f.odo} onChange={(e) => setF({ ...f, odo: e.target.value })} /></Field>}
               </div>
-              {f.place === OTHER && <Input aria-label="Otro destino" placeholder="Ciudad o cliente" maxLength={200} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} />}
+              {f.place === OTHER && <DestinationPicker text={f.text} spot={f.spot} onChange={(text, at) => setF((x) => ({ ...x, text, spot: at }))} onPickOnMap={onPickOnMap} />}
             </>}
-            {error !== null && <ErrorState compact error={error} />}
           </div>
+          <GpsRow now={gps} onActivate={() => { void activate(); }} />
+          {error !== null && <div className="px-5 pb-3"><ErrorState compact error={error} /></div>}
           <footer className="flex gap-2 border-t border-ink-100 p-3.5">{onSchedule && <Button icon={<CalendarPlus size={15} aria-hidden />} onClick={onSchedule}>Programar</Button>}<Button kind="primary" className="min-h-11 flex-1" icon={<Play size={16} aria-hidden />} disabled={!can} onClick={() => { void start(); }}>Iniciar</Button></footer>
         </>}
     </Appear>
@@ -163,6 +171,15 @@ export function FollowButton({ on, onClick }: { on: boolean; onClick: () => void
 
 const Chip = ({ children, tone }: { children: ReactNode; tone: 'amber' | 'green' | 'red' }) => <Appear from={{ y: 12, scale: 0.9 }} origin="50% 100%" role="status" className={cx('rounded-full px-3.5 py-1.5 text-meta font-semibold shadow-e2', { amber: 'bg-amber-100 text-amber-900', green: 'bg-emerald-600 text-white', red: 'bg-red-700 text-white' }[tone])}>{children}</Appear>;
 
+const mins = (v: number) => duration(Math.max(60, Math.round(v / 60) * 60));
+/** Lo que falta para llegar. El tiempo es estimado: no conoce el tránsito. Al tocarlo se ve el trayecto entero. */
+function GuidePill({ g, onClick }: { g: Guide; onClick: () => void }) {
+  return <Appear from={{ y: 18, scale: 0.9 }} origin="50% 100%"><button type="button" onClick={() => { tap(); onClick(); }} aria-label="Ver el trayecto entero" title="Estimado, sin tránsito" className="panel flex h-12 items-center gap-3 !rounded-full pl-1.5 pr-5 transition-[scale] duration-200 hover:scale-[1.03] active:scale-95">
+    <span aria-hidden className="grid h-9 w-9 place-items-center rounded-full bg-linear-to-b from-brand-500 to-brand-700 text-white"><RouteIcon size={17} /></span>
+    <b className="text-[17px] font-semibold tabular-nums tracking-[-.01em] text-brand-700"><Num intro value={g.leftM} format={km} /></b><i aria-hidden className="h-4 w-px bg-ink-200" /><span className="text-body font-medium tabular-nums text-ink-700"><Num intro value={g.leftS} format={(v) => mins(v ?? 0)} /></span>
+  </button></Appear>;
+}
+
 /** Sin ubicación el viaje no suma km: se ve siempre, con el botón que lo resuelve. */
 function GpsNotice({ phase }: { phase: GpsPhase }) {
   const bad = phase !== 'BUSCANDO';
@@ -173,7 +190,7 @@ function GpsNotice({ phase }: { phase: GpsPhase }) {
 }
 
 function Done({ trip }: { trip: TripDetail }) {
-  const sheet = useTripSheet(), box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   useCascade(box, trip.id);
   return (
     <Appear as="section" from={{ y: 50, scale: 0.8 }} origin="50% 100%" role="dialog" aria-label="Viaje terminado" className="panel w-[320px] max-w-full p-6 text-center max-md:w-full max-md:!rounded-[24px]"><div ref={box}>
@@ -181,14 +198,13 @@ function Done({ trip }: { trip: TripDetail }) {
       <p data-a className="mt-3 text-sm font-semibold text-ink-800">Viaje terminado</p>
       <p data-a className="figure mt-1 text-[44px]"><Num intro value={trip.recognizedM ?? trip.gpsM} format={km} /></p>
       <p data-a className="mt-1 text-meta text-ink-500">{trip.plate} · {duration(trip.durationS)}{trip.status === 'EN_REVISION' && ' · En revisión'}</p>
-      <div className="mt-5 flex gap-2"><Button kind="primary" className="flex-1" icon={<FileText size={15} aria-hidden />} busy={!!sheet.busy} onClick={() => { void sheet.run(trip); }}>Reporte PDF</Button><Button className="flex-1" onClick={tracker.dismiss}>Listo</Button></div>
-      {!!sheet.error && <div className="mt-3 text-left"><ErrorState compact error={sheet.error} /></div>}
+      <Button kind="primary" className="mt-5 w-full" onClick={tracker.dismiss}>Listo</Button>
     </div></Appear>
   );
 }
 
 /** Lo que se maneja en el mapa: iniciar, seguir y finalizar. */
-export function Drive({ trucks, selected, open, onOpen, onFollowTrip, follow, onFollow, covered }: { /** La hoja del teléfono está abierta. */ covered: boolean; trucks: LiveTruck[]; selected: LiveTruck | null; open: boolean; onOpen: (v: boolean) => void; /** Lleva la cámara al camión que acaba de salir. */ onFollowTrip: (truckId: string) => void; follow: boolean; onFollow: (v: boolean) => void }) {
+export function Drive({ guide, onGuide, picking, onMark, onPickOnMap, onCancelPick, trucks, selected, open, onOpen, onFollowTrip, follow, onFollow, covered }: { guide: Guide | null; /** Ver el trayecto entero. */ onGuide: () => void; /** Se está eligiendo el destino tocando el mapa. */ picking: boolean; onMark: (s: Spot | null) => void; onPickOnMap: (done: (s: Spot) => void) => void; onCancelPick: () => void; /** La hoja del teléfono está abierta. */ covered: boolean; trucks: LiveTruck[]; selected: LiveTruck | null; open: boolean; onOpen: (v: boolean) => void; /** Lleva la cámara al camión que acaba de salir. */ onFollowTrip: (truckId: string) => void; follow: boolean; onFollow: (v: boolean) => void }) {
   const me = useMe(), phone = usePhone(), s = useTracker(), [finishing, setFinishing] = useState(false), [scheduling, setScheduling] = useState(false);
   const mine = s.trip ? trucks.find((t) => t.truckId === s.trip!.truckId && t.tripId === s.trip!.id) ?? null : null;
   const target = mine ?? (!s.trip && !me.can('trips.drive') && selected?.tripId ? selected : null);
@@ -198,9 +214,10 @@ export function Drive({ trucks, selected, open, onOpen, onFollowTrip, follow, on
   return (
     <div className={cx('pointer-events-none absolute inset-x-4 bottom-[92px] z-30 flex flex-col items-center justify-end gap-3 [&>*]:pointer-events-auto', open ? 'top-[84px] max-md:top-3 max-md:bottom-[calc(var(--barra)+28px)]' : s.done ? 'max-md:bottom-[calc(var(--barra)+28px)]' : 'sobre-hoja max-md:right-20 max-md:items-start max-md:transition-opacity max-md:duration-300', phone && covered && !open && !s.done && 'opacity-0 [&>*]:!pointer-events-none')}>
       {s.lost && <Appear from={{ y: 20 }} role="alert" className="panel flex items-center gap-3 py-2 pl-4 pr-2 text-body text-ink-800">{s.lost}<IconButton label="Cerrar aviso" onClick={tracker.dismiss}><X size={16} aria-hidden /></IconButton></Appear>}
-      {s.done ? <Done trip={s.done} /> : open ? <StartSheet hint={selected?.tripId ? null : selected?.truckId ?? null} onClose={() => onOpen(false)} onStarted={(id) => { onOpen(false); onFollowTrip(id); }} onSchedule={me.can('trips.create') ? () => { onOpen(false); setScheduling(true); } : null} /> : <>
+      {s.done ? <Done trip={s.done} /> : open ? <>{picking && <Appear from={{ y: 16, scale: 0.94 }} origin="50% 100%" role="status" className="flex items-center gap-3 rounded-full bg-brand-700 py-1.5 pl-4 pr-1.5 text-body font-semibold text-white shadow-e3"><MapPin size={16} aria-hidden />Tocá el destino en el mapa<Button small className="!rounded-full" onClick={onCancelPick}>Cancelar</Button></Appear>}<StartSheet hidden={picking} onMark={onMark} onPickOnMap={onPickOnMap} hint={selected?.tripId ? null : selected?.truckId ?? null} onClose={() => onOpen(false)} onStarted={(id) => { onOpen(false); onFollowTrip(id); }} onSchedule={me.can('trips.create') ? () => { onOpen(false); setScheduling(true); } : null} /></> : <>
         {s.trip && !s.ending && s.gps !== 'OK' && <GpsNotice phase={s.gps} />}
         {s.ending ? <Chip tone="amber">Se envía al volver la señal</Chip> : s.pending > 12 && <Chip tone="amber">{int(s.pending)} puntos por enviar</Chip>}
+        {guide && !arrived && <GuidePill g={guide} onClick={onGuide} />}
         {arrived && !s.ending && <Chip tone="green"><MapPin size={14} aria-hidden className="mr-1 inline align-[-2px]" />Llegó a {target.destinationName}</Chip>}
         {!target && !s.trip && <NextDeparture onStart={(id) => { onFollowTrip(id); onOpen(true); }} />}
         {!phone && <>
@@ -212,7 +229,7 @@ export function Drive({ trucks, selected, open, onOpen, onFollowTrip, follow, on
         </div></>}
       </>}
       {/* Uno solo para todo: iniciar, cerrar y finalizar. */}
-      {phone && (open || s.done ? <ActionButton tone="plain" label="Cerrar" icon={<X size={26} aria-hidden />} onClick={() => (open ? onOpen(false) : tracker.dismiss())} />
+      {phone && (open || s.done ? <ActionButton tone="plain" label="Cerrar" icon={<X size={26} aria-hidden />} onClick={() => (picking ? onCancelPick() : open ? onOpen(false) : tracker.dismiss())} />
         : target ? <ActionButton tone="red" label="Finalizar" icon={<Flag size={24} fill="currentColor" aria-hidden />} busy={s.ending} urgent={arrived} onClick={() => setFinishing(true)} />
         : <ActionButton tone="brand" label={s.trip ? 'Iniciando' : 'Iniciar'} busy={!!s.trip} icon={<Play size={26} fill="currentColor" aria-hidden className="ml-0.5" />} onClick={() => onOpen(true)} />)}
       {finishing && target && <FinishTrip t={target} own={target === mine} onClose={() => setFinishing(false)} onDone={() => setFinishing(false)} />}

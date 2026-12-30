@@ -14,7 +14,7 @@ import type { StopProps, TrackLine } from './features.ts';
 import { approxMeters, boundsOf, metersPerPixel } from './geo.ts';
 import type { LatLon } from './geo.ts';
 import { addTruckIcons } from './icons.ts';
-import { LAYER, ONLY_ICONS, ONLY_MODELS, SOURCE, TRAIL, glowOpacity, lineWidthAt, overlayLayers, overlaySources } from './overlay.ts';
+import { guideColor, LAYER, ONLY_ICONS, ONLY_MODELS, SOURCE, TRAIL, glowOpacity, lineWidthAt, overlayLayers, overlaySources } from './overlay.ts';
 import type { SourceId } from './overlay.ts';
 import { addBaseIcons, poiFeatures, showPoiArt } from './pois.ts';
 import { addPlaceIcons, describePlace } from './place-icons.ts';
@@ -44,6 +44,8 @@ const PARAGUAY: [number, number, number, number] = [-62.65, -27.61, -54.25, -19.
 const STYLE_TIMEOUT_MS = 15_000;
 /** Al seguir un camión se ve la calle por la que va. */
 const FOLLOW_ZOOM = 15.5;
+/** Más lejos que esto en pantalla, la cámara vuela en vez de arrastrarse por el mapa. */
+const FLY_PX = 1500;
 /** Con camiones en movimiento se dibuja en cada cuadro. Si la placa no da ni con menos nitidez, uno de cada dos (quality.ts). */
 const CALM_FRAME_MS = 30;
 /** Chapas, marcas y reparto de fichas: van por el worker. Se rehacen cuando un camión a 90 km/h avanza un píxel. */
@@ -51,9 +53,9 @@ const LABEL_MS = { min: 100, max: 1000 };
 const labelMs = (mpp: number) => Math.min(LABEL_MS.max, Math.max(LABEL_MS.min, (mpp / 25) * 1000));
 const VIEW_MS = 100;
 /** Recorridos: van debajo de los lugares y de los nombres. */
-const UNDER_POIS: ReadonlySet<string> = new Set([SOURCE.trails, SOURCE.track, SOURCE.progress]);
+const UNDER_POIS: ReadonlySet<string> = new Set([SOURCE.trails, SOURCE.track, SOURCE.progress, SOURCE.guide]);
 /** Vacías la mayor parte del tiempo. El mapa pide y procesa teselas de cada fuente a la vista, tenga datos o no: sin datos se esconden. */
-const OFTEN_EMPTY: ReadonlySet<string> = new Set([SOURCE.stops, SOURCE.track, SOURCE.progress, SOURCE.ends, SOURCE.accuracy, SOURCE.pois]);
+const OFTEN_EMPTY: ReadonlySet<string> = new Set([SOURCE.stops, SOURCE.track, SOURCE.progress, SOURCE.ends, SOURCE.accuracy, SOURCE.pois, SOURCE.guide]);
 const VOLUMES = [BUILDINGS_3D, HOUSES_3D];
 const PITCH_3D = 55;
 /** Siguiendo a un camión se mira más hacia adelante. */
@@ -235,6 +237,7 @@ export class FleetMapEngine implements FleetMapHandle {
     if (prev.follow && prev.selectedTruckId !== null && (!next.follow || next.selectedTruckId === null)) this.#straighten(next.selectedTruckId === prev.selectedTruckId);
     if (next.trucks !== prev.trucks) this.#drawFlow();
     if (next.pois !== prev.pois) { this.#set(SOURCE.pois, () => poiFeatures(next.pois ?? [])); void this.#solidPois(); this.#fadePois(); }
+    if (next.guide !== prev.guide) this.#receiveGuide(prev.guide?.key ?? null);
     if (next.pin?.lat !== prev.pin?.lat || next.pin?.lon !== prev.pin?.lon) this.#drawPin();
     if (next.places !== prev.places) { this.#set(SOURCE.places, () => placeFeatures(next.places)); void this.#drawHome(); }
     if (next.stops !== prev.stops) { this.#popup.remove(); this.#set(SOURCE.stops, () => stopFeatures(next.stops)); }
@@ -308,6 +311,7 @@ export class FleetMapEngine implements FleetMapHandle {
     clearTimeout(this.#pointTimer);
     clearTimeout(this.#viewTimer);
     this.#poiFade?.kill();
+    this.#guideTween?.kill();
     this.#ready = false;
     this.#popup.remove();
     this.#tags.destroy();
@@ -404,6 +408,7 @@ export class FleetMapEngine implements FleetMapHandle {
     this.#addModels();
     this.#drawn = '';
     this.#drawTrails();
+    this.#guideTween?.kill(); this.#guide.k = this.#props.guide ? 1 : 0; this.#guide.o = 1; this.#setGuide(); this.#paintGuide();
     if (this.#light.revealing) this.#hideTrack();
     this.#set(SOURCE.pois, () => poiFeatures(this.#props.pois ?? []));
     void this.#solidPois();
@@ -646,6 +651,36 @@ export class FleetMapEngine implements FleetMapHandle {
       this.#map.setPaintProperty(LAYER.poi, 'icon-opacity', ['interpolate', ['linear'], ['zoom'], 8, 0, 8.6, Math.min(1, o.k * 1.6)]);
       this.#map.setPaintProperty(LAYER.poi, 'icon-translate', [0, -22 * (1 - o.k)]);
     } });
+  }
+
+  // ───────── Trayecto hasta el destino ─────────
+
+  /** Cuánto está dibujado y cuánto se ve. */
+  readonly #guide = { k: 0, o: 1 };
+  #guideTween: gsap.core.Timeline | null = null;
+  #paintGuide = (): void => {
+    if (!this.#ready) return;
+    for (const [id, edge] of [[LAYER.guideCase, true], [LAYER.guide, false]] as const) { this.#map.setPaintProperty(id, 'line-gradient', guideColor(this.#guide.k, this.#night, edge)); this.#map.setPaintProperty(id, 'line-opacity', this.#guide.o); }
+  };
+  #setGuide(): void { const { guide } = this.#props; this.#set(SOURCE.guide, () => (guide && guide.line.length > 1 ? collection([{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: guide.line } }]) : EMPTY)); }
+  /** Uno nuevo se dibuja desde el camión hasta el destino: despacio en las primeras cuadras, que es lo que se ve de cerca. Si reemplaza a otro, el anterior primero se desvanece. */
+  #receiveGuide(before: string | null): void {
+    const key = this.#props.guide?.key ?? null, g = this.#guide;
+    if (key === before) { if (!this.#guideTween?.isActive() || g.o === 1) this.#setGuide(); return; }
+    this.#guideTween?.kill();
+    if (this.#reducedMotion.matches || document.hidden || !this.#ready) { g.k = key ? 1 : 0; g.o = 1; this.#setGuide(); this.#paintGuide(); return; }
+    const t = this.#guideTween = gsap.timeline({ onUpdate: this.#paintGuide });
+    if (before) t.to(g, { o: 0, duration: 0.3, ease: 'power1.in' });
+    t.call(() => { g.k = 0; g.o = 1; this.#setGuide(); this.#paintGuide(); });
+    if (key) t.to(g, { k: 1, duration: 1.8, ease: 'expo.in' }, before ? '>' : '>0.15');
+  }
+  /** Aleja para ver entero lo que falta. */
+  showGuide(): void {
+    const box = this.#props.guide && boundsOf(this.#props.guide.line.map(([lon, lat]) => ({ lat, lon })));
+    if (!box) return;
+    // Es un movimiento pedido: soltar al camión no tiene que devolver la cámara.
+    this.#dragged = true;
+    this.#lookAhead(false); this.#camera().fitBounds(box, { padding: 60, maxZoom: 16, bearing: 0, pitch: 0, duration: this.#reducedMotion.matches ? 0 : 1300 });
   }
 
   #drawPin(): void {
@@ -908,10 +943,10 @@ export class FleetMapEngine implements FleetMapHandle {
     this.#headUp = true;
     this.#dragged = false;
     this.#lookAhead(true);
-    this.#camera().easeTo({
-      center: [p.lon, p.lat], zoom: Math.max(this.#map.getZoom(), FOLLOW_ZOOM), bearing: p.facing ?? this.#map.getBearing(), pitch: this.#props.threeD ? PITCH_FOLLOW : 0,
-      duration: this.#reducedMotion.matches ? 0 : 1400,
-    });
+    const to = { center: [p.lon, p.lat] as Pt, zoom: Math.max(this.#map.getZoom(), FOLLOW_ZOOM), bearing: p.facing ?? this.#map.getBearing(), pitch: this.#props.threeD ? PITCH_FOLLOW : 0 };
+    // De lejos vuela y baja hasta quedar detrás; de cerca alcanza con correrse.
+    const far = to.zoom - this.#map.getZoom() > 2 || !this.#map.getBounds().contains(to.center);
+    if (this.#reducedMotion.matches) this.#camera().jumpTo(to); else if (far) this.#camera().flyTo({ ...to, duration: 2600, essential: true }); else this.#camera().easeTo({ ...to, duration: 1400 });
     this.#chase();
   }
 
@@ -948,6 +983,9 @@ export class FleetMapEngine implements FleetMapHandle {
     else {
       const center = this.#map.project(this.#map.getCenter()), at = this.#map.project([p.lon, p.lat]);
       off = Math.hypot(at.x - center.x, at.y - center.y);
+      // Apareció en otro lado, como al conectar el GPS: se va hasta ahí de una vez. En metros: inclinado, lo que queda atrás no tiene lugar en pantalla.
+      const c = this.#map.getCenter();
+      if (approxMeters({ lat: c.lat, lon: c.lng }, p) > FLY_PX * metersPerPixel(p.lat, this.#map.getZoom())) { this.#closeIn(); return; }
       const ease = (ms: number) => (this.#reducedMotion.matches ? 1 : 1 - Math.exp(-dt / ms)), k = ease(320), from = this.#map.getBearing();
       // El giro va más lento que el avance: en las curvas acompaña sin marear.
       if (this.#headUp && p.facing !== null) turn = ((((p.facing - from) % 360) + 540) % 360) - 180;

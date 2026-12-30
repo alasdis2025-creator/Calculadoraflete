@@ -55,3 +55,7 @@ test('la API busca solo para la oficina y sin base de lugares lo avisa', async (
   assert.equal((await load())!.pois.COMBUSTIBLE.length, 1, 'al aparecer el archivo no hace falta reiniciar');
   await rm(dir, { recursive: true });
 });
+test('nombra lo más cerca de un punto marcado, y lejos de todo no inventa', () => {
+  assert.equal(g.nearest(-25.391, -57.531)?.name, 'Petropar Ñemby');
+  assert.equal(g.nearest(-22, -60), null);
+});

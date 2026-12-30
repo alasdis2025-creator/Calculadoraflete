@@ -3,14 +3,14 @@ import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Building2, ChevronDown, ChevronUp, House, Minus, Plus, RotateCcw, RotateCw, Route as RouteIcon, Satellite, SatelliteDish, Truck as TruckIcon, Wallet, Wifi, WifiOff, X } from 'lucide-react';
-import { byProvider, matches, sizeOf, withSizes, type Filter } from '../lib/fleet.ts';
+import { byProvider, matches, sizeOf, type Filter } from '../lib/fleet.ts';
 import { providerRows } from '../lib/providers.ts';
 import { usePois, zoomFor } from '../lib/geo.ts';
 import { useMapPref } from '../lib/mapview.ts';
 import { ago, dateTime, int, money, timeS } from '../lib/format.ts';
 import { GPS_STATE, LINK_STATE, type Tone } from '../lib/labels.ts';
 import { useLive } from '../lib/live.ts';
-import { useCatalog, useDashboard, useSavingSizes, useTrails } from '../lib/queries.ts';
+import { useCatalog, useDashboard, useTrails } from '../lib/queries.ts';
 import { api, useMe } from '../lib/session.tsx';
 import type { LiveTruck, Track, TripDetail } from '../lib/types.ts';
 // De sus archivos y no del índice: el índice arrastra la librería del mapa.
@@ -23,6 +23,8 @@ import { entering, settled, uncover } from '../ui/entry.ts';
 import { ALAS, ARRIVE_ZOOM } from '../ui/paraguay-map.ts';
 import { Appear, useAppear, useCascade, useIntro } from '../ui/motion.tsx';
 import { ProviderList } from './control/Providers.tsx';
+import { useGuide } from '../lib/guide.ts';
+import type { Spot } from './control/Destination.tsx';
 import { Drive } from './control/Drive.tsx';
 import { MapButtons, Peek } from './control/PhoneMap.tsx';
 import { Sheet } from '../ui/Sheet.tsx';
@@ -133,7 +135,7 @@ export function Control() {
   const live = useLive(), now = useNow(), places = useCatalog('places').data, wide = useMedia('(min-width: 1100px)'), phone = usePhone();
   const [selected, setSelected] = useState<string | null>(null), [filter, setFilter] = useState<Filter>('TODOS'), [provider, setProvider] = useState<{ id: string; name: string } | null>(null), [found, setFound] = useState<Found | null>(null), [searching, setSearching] = useState(false), [panel, setPanel] = useState<Panel>(null), [unfolded, setUnfolded] = useState(false), [tab, setTab] = useState<Tab>('camiones');
   const map = useRef<FleetMapHandle>(null), [mapReady, setMapReady] = useState(false), framed = useRef(false), sink = useRef<((v: MapViewState) => void) | null>(null), card = useRef<HTMLDivElement>(null), listButton = useRef<HTMLDivElement>(null);
-  const saving = useSavingSizes(), trails = useTrails().data ?? NONE, trucks = useMemo(() => withSizes(live.trucks ?? NONE, saving), [live.trucks, saving]), truck = trucks.find((t) => t.truckId === selected) ?? null, tripId = truck?.tripId ?? null;
+  const trails = useTrails().data ?? NONE, trucks = live.trucks ?? NONE, truck = trucks.find((t) => t.truckId === selected) ?? null, tripId = truck?.tripId ?? null;
   const track = useQuery({ queryKey: ['track', tripId], enabled: !!tripId, refetchInterval: 30_000, queryFn: ({ signal }) => api.get<Track>(`/trips/${tripId}/track`, undefined, signal) });
   const trip = useQuery({ queryKey: ['trip', tripId], enabled: !!tripId, refetchInterval: 30_000, queryFn: ({ signal }) => api.get<TripDetail>(`/trips/${tripId}`, undefined, signal) });
   const pref = useMapPref(), allPois = usePois(pref.pois.length > 0).data, pois = useMemo(() => allPois?.filter((p) => pref.pois.includes(p.kind)) ?? NONE, [allPois, pref.pois]);
@@ -179,9 +181,15 @@ export function Control() {
   const root = useRef<HTMLDivElement>(null);
   useIntro(root);
   // Seguir a un camión con la cámara. Arrastrar el mapa, o elegir otro, lo corta.
-  const [follow, setFollow] = useState(false), [starting, setStarting] = useState(false), { trip: driving, done } = useTracker(), own = driving?.truckId ?? null;
+  const [follow, setFollow] = useState(false), [starting, setStarting] = useState(false), { trip: driving, fix, done } = useTracker(), own = driving?.truckId ?? null;
   const followTruck = useCallback((id: string) => { setFound(null); setSelected(id); setFollow(true); setUnfolded(false); }, []);
   useEffect(() => { if (own) followTruck(own); }, [own, followTruck]);
+  // Destino: el que se está marcando para salir o el del viaje que se mira.
+  const [mark, setMark] = useState<Spot | null>(null), [picking, setPicking] = useState<{ done: (s: Spot) => void } | null>(null);
+  useEffect(() => { if (!starting) setPicking(null); }, [starting]);
+  const goal = useMemo(() => { const lat = truck?.tripId ? truck.destinationLat : null, lon = truck?.destinationLon; return lat != null && lon != null && !active.some((p) => Math.abs(p.lat - lat) < 0.0005 && Math.abs(p.lon - lon) < 0.0005) ? { lat, lon } : null; }, [truck?.tripId, truck?.destinationLat, truck?.destinationLon, active]);
+  const guide = useGuide(truck, own && truck?.truckId === own ? fix : null);
+  const pin = found ? (found.home ? null : found) : mark ?? goal;
   // Enlaces de otras pantallas: ver un camión en vivo o abrir la salida. Se usan una vez.
   const [params, setParams] = useSearchParams(), wanted = params.get('camion'), begin = params.get('iniciar'), point = params.get('punto');
   // El punto de un aviso: latitud, longitud y nombre. Espera al mapa para poder volar hasta ahí.
@@ -196,10 +204,10 @@ export function Control() {
     const key = (e: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return;
       if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e)) { e.preventDefault(); input.current?.focus(); }
-      if (e.key === 'Escape') { if (starting) setStarting(false); else if (found) setFound(null); else if (phone && unfolded) setUnfolded(false); else if (selected) setSelected(null); else if (provider) setProvider(null); else if (panel) closePanel(); }
+      if (e.key === 'Escape') { if (picking) setPicking(null); else if (starting) setStarting(false); else if (found) setFound(null); else if (phone && unfolded) setUnfolded(false); else if (selected) setSelected(null); else if (provider) setProvider(null); else if (panel) closePanel(); }
     };
     addEventListener('keydown', key); return () => removeEventListener('keydown', key);
-  }, [panel, found, selected, provider, starting, phone, unfolded]);
+  }, [panel, found, selected, provider, starting, picking, phone, unfolded]);
   // En el teléfono la ficha arranca plegada: lo que se quiere ver es el camión en el mapa.
   const select = (id: string | null) => { setSelected(id); setFollow(false); if (id || phone) setUnfolded(false); };
   const home = () => { setSelected(null); setFound(null); setFilter('TODOS'); setProvider(null); lastFilter.current = 'TODOS '; map.current?.home(); };
@@ -210,7 +218,7 @@ export function Control() {
   return (
     <div ref={root} className="glass h-full">
       <h1 className="sr-only">Centro de control</h1>
-      <MapView bare ref={attach} className="absolute inset-0" trucks={shown} selectedTruckId={selected} onSelectTruck={select} places={active} trails={lines} pois={pois} onPickPoi={setFound} pin={found?.home ? null : found} follow={follow} onFollowEnd={() => setFollow(false)} padding={padding} onView={onView} track={tripId ? track.data ?? null : null} stops={tripId ? trip.data?.stops ?? NONE : NONE} />
+      <MapView bare ref={attach} className="absolute inset-0" trucks={shown} selectedTruckId={selected} onSelectTruck={select} places={active} trails={lines} pois={pois} onPickPoi={setFound} pin={pin} guide={guide} onPickLocation={picking ? (lat, lon) => { const { done } = picking; setPicking(null); done({ lat, lon }); } : undefined} follow={follow} onFollowEnd={() => setFollow(false)} padding={padding} onView={onView} track={tripId ? track.data ?? null : null} stops={tripId ? trip.data?.stops ?? NONE : NONE} />
 
       {phone ? <>
         <Sheet label={truck ? `Camión ${truck.plate}` : 'Flota'} open={unfolded && !away} away={away} onOpen={setUnfolded} peek={<Peek trucks={live.trucks} truck={truck} open={unfolded} onToggle={() => setUnfolded((x) => !x)} onBack={() => { setSelected(null); setFollow(false); }} />}>
@@ -241,7 +249,7 @@ export function Control() {
         </Appear>}
       </div>
 
-      <Drive trucks={trucks} selected={truck} open={starting} onOpen={setStarting} onFollowTrip={followTruck} follow={follow} onFollow={setFollow} covered={unfolded || !!found || searching} />
+      <Drive guide={guide} onGuide={() => { setFollow(false); map.current?.showGuide(); }} picking={!!picking} onMark={setMark} onPickOnMap={(done) => setPicking({ done })} onCancelPick={() => setPicking(null)} trucks={trucks} selected={truck} open={starting} onOpen={setStarting} onFollowTrip={followTruck} follow={follow} onFollow={setFollow} covered={unfolded || !!found || searching} />
 
       {wide && <Mini sink={sink} trucks={trucks} selected={selected} onPick={flyTo} />}
       {!phone && <div className="pointer-events-none absolute inset-x-0 bottom-7 z-40 flex justify-center gap-2 px-2 [&>*]:pointer-events-auto">

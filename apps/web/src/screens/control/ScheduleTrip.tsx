@@ -30,7 +30,7 @@ export function ScheduleTrip({ onClose }: { onClose: () => void }) {
       if (!truck?.driverId || !iso || past) return false;
       await save({ method: 'post', path: '/trips', body: { truckId: truck.id, driverId: truck.driverId, scheduledFor: iso }, label: `Programar ${truck.plate}` }, `${truck.plate} programado`, '/trips', 'dashboard', 'start-options');
     }}>
-      {!ready ? (all.error ? <ErrorState compact error={all.error} retry={all.refetch} /> : <Loading rows={3} flush />) : !ready.length ? <Notice>Ningún camión tiene conductor. <Link to="/ajustes/camiones" className="font-semibold underline">Asignar</Link></Notice> : <>
+      {!ready ? (all.error ? <ErrorState compact error={all.error} retry={all.refetch} /> : <Loading rows={3} flush />) : !ready.length ? <Notice>Ningún camión tiene conductor. <Link to="/ajustes/proveedores" className="font-semibold underline">Asignar</Link></Notice> : <>
         <Field label="Proveedor" required error={tried && !providerId ? 'Elegí un proveedor.' : null}><Select placeholder="Elegí un proveedor" value={providerId} onChange={(e) => setF({ ...f, providerId: e.target.value, truckId: '' })} options={providers} /></Field>
         {providerId && <div data-field role="group" aria-label="Camión">
           <p className="mb-1 text-meta font-semibold text-ink-700">Camión</p>

@@ -11,12 +11,6 @@ export const matches = (t: LiveTruck, f: Filter) => f === 'TODOS' || (t.tripId !
 export const sizeFor = (v: VehicleType | string): TruckSize => (['CAMIONETA', 'FURGON', 'CAMION_LIVIANO'].includes(v) ? 'CHICO' : 'GRANDE');
 /** Una API anterior no lo informa: se dibuja grande. */
 export const sizeOf = (t: { size?: TruckSize | undefined }): TruckSize => t.size ?? 'GRANDE';
-/** Aplica los tamaños que se están guardando: se ven antes de que responda la API y, si falla, vuelven solos. */
-export function withSizes(trucks: LiveTruck[], saving: readonly { id: string; size: TruckSize }[]): LiveTruck[] {
-  if (!saving.length) return trucks;
-  const by = new Map(saving.map((s) => [s.id, s.size]));
-  return trucks.map((t) => { const size = by.get(t.truckId); return size ? { ...t, size } : t; });
-}
 
 /** Camiones en viaje y totales de cada proveedor, primero los que más tienen en viaje. */
 export function byProvider(trucks: LiveTruck[]) {

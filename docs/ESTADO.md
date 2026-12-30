@@ -25,6 +25,7 @@ Al 29/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado
 | Publicar y actualizar la app Android | Hecho en el panel y el servidor | Tests con APK armados a mano y navegador: subir, descargar, enviar, retirar. **Sin un APK real todavía**: el aviso "Actualizar" de la app no se probó en un teléfono |
 | Freno de GPS al iniciar viaje | Hecho | Web: navegador en tamaño teléfono con GPS simulado (apagado, sin señal, al prenderlo sigue solo). App: tests de la decisión. **Sin probar en teléfono** |
 | Tablero de proveedores y precio por km de cada camión | Hecho | Tests de permisos, fechas y todo o nada; navegador en computadora y teléfono |
+| Trayecto por las calles hasta el destino | Hecho | Tests con una red de prueba; rutas conocidas medidas (Asunción–Ciudad del Este 332 km); navegador con GPS simulado: se dibuja, avanza y recalcula al desviarse. **Sin probar en un camión** |
 | App en iPhone | Configurada | El código se empaqueta en esta PC. **Sin compilar**: hace falta cuenta de Apple y una Mac o la nube |
 | Ajuste a rutas (`packages/routing`) | Hecho | Tests con respuestas simuladas. **Sin motor real instalado** |
 | Rastreadores con SIM (Traccar) | Entrada de datos hecha | **Sin equipo ni servidor Traccar real** |

@@ -98,6 +98,16 @@ docker run -dt --name valhalla -p 127.0.0.1:8002:8002 -v $PWD/custom_files:/cust
 - El extracto termina en la frontera. Para viajes a Clorinda, Posadas o Foz hay que sumar los países vecinos.
 - Actualizar el extracto una vez por mes alcanza. Conservar la versión usada: cambia la distancia planificada.
 
+## Trayecto hasta el destino (en uso)
+
+`GET /geo/route` calcula el camino por las calles en el propio servidor, sin servicios externos ni costo. **Es una guía para el conductor: no suma km ni toca liquidaciones**, y está separado del motor de rutas de arriba.
+
+- Datos: OpenStreetMap, extracto de Paraguay de [Geofabrik](https://download.geofabrik.de/south-america/paraguay.html) (licencia ODbL; la atribución ya está en el mapa).
+- Para instalar o actualizar: bajar `paraguay-latest.osm.pbf` a `services/api/.data/roads/` y correr `node --max-old-space-size=1800 src/roads-build.ts` en `services/api` (unos 12 s). Reiniciar el servidor.
+- Sin ese archivo el sistema anda igual, sin trayecto. Si no hay camino, no se dibuja nada: nunca una recta.
+- Usa unos 200 MB mientras se consulta y los libera a los 20 minutos sin uso.
+- No conoce el tránsito, los cortes, los límites de peso o altura ni algunos giros prohibidos. El tiempo es estimado.
+
 ## Mapa propio con PMTiles **(sin probar)**
 
 Con [Planetiler](https://github.com/onthegomap/planetiler) (Apache 2.0). Pide RAM libre de al menos la mitad del tamaño del `.osm.pbf`, y de disco 1 GB más 5 a 10 veces ese tamaño. También descarga costas y datos de Natural Earth, que no están en esa cuenta.

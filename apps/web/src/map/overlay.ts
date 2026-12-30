@@ -3,13 +3,13 @@ import { collection } from './features.ts';
 
 export const SOURCE = {
   trucks: 'alas-camiones', selected: 'alas-elegido', accuracy: 'alas-precision', places: 'alas-lugares', stops: 'alas-paradas',
-  track: 'alas-recorrido', progress: 'alas-avance', ends: 'alas-extremos', playback: 'alas-reproduccion', trails: 'alas-estelas', pois: 'alas-puntos',
+  track: 'alas-recorrido', progress: 'alas-avance', ends: 'alas-extremos', playback: 'alas-reproduccion', trails: 'alas-estelas', pois: 'alas-puntos', guide: 'alas-trayecto',
 } as const;
 export type SourceId = (typeof SOURCE)[keyof typeof SOURCE];
 
 export const LAYER = {
   cluster: 'alas-grupo', truck: 'alas-camion', selected: 'alas-elegido-camion', stop: 'alas-parada', track: 'alas-recorrido-linea', playback: 'alas-reproduccion-punto',
-  trailOld: 'alas-estela-vieja', trail: 'alas-estela', trailSelected: 'alas-estela-elegida', trailEdge: 'alas-estela-borde', trailGlow: 'alas-estela-brillo', trailCase: 'alas-estela-elegida-borde', trackCase: 'alas-recorrido-borde', poi: 'alas-punto', home: 'alas-casa',
+  guide: 'alas-trayecto-linea', guideCase: 'alas-trayecto-borde', trailOld: 'alas-estela-vieja', trail: 'alas-estela', trailSelected: 'alas-estela-elegida', trailEdge: 'alas-estela-borde', trailGlow: 'alas-estela-brillo', trailCase: 'alas-estela-elegida-borde', trackCase: 'alas-recorrido-borde', poi: 'alas-punto', home: 'alas-casa',
 } as const;
 
 const empty = collection<never, never>([]);
@@ -20,7 +20,7 @@ export function overlaySources(): Record<SourceId, GeoJSONSourceSpecification> {
     [SOURCE.places]: plain(), [SOURCE.track]: plain(), [SOURCE.progress]: plain(), [SOURCE.ends]: plain(), [SOURCE.stops]: plain(),
     [SOURCE.accuracy]: plain(), [SOURCE.playback]: plain(), [SOURCE.selected]: plain(),
     [SOURCE.trucks]: plain(),
-    [SOURCE.trails]: plain(), [SOURCE.pois]: plain(),
+    [SOURCE.trails]: plain(), [SOURCE.pois]: plain(), [SOURCE.guide]: { ...plain(), lineMetrics: true },
   };
 }
 
@@ -82,6 +82,14 @@ function modelLabel(source: SourceId, id: string, text: LabelPaint, filter?: Fil
 /** Recorrido en vivo. La cola que dibuja la capa 3D usa el mismo color. Con un camión elegido, los demás se apagan. */
 export const TRAIL = { color: '#17729E', night: '#3A8DB5', width: 3.5, selected: '#0D5B83', selectedNight: '#45B0EC', selectedWidth: 6, opacity: 0.95, oldOpacity: 0.5, dimmed: 0.28 } as const;
 
+/** El trayecto dibujado hasta `k` (0 a 1), de más intenso en el camión a más claro en el destino. */
+export function guideColor(k: number, night: boolean, edge = false): ExpressionSpecification {
+  const [a, b] = edge ? (night ? ['11,24,48', '11,24,48'] : ['255,255,255', '255,255,255']) : night ? ['88,178,232', '142,206,240'] : ['58,143,196', '118,184,224'], at = (t: number, alpha: number) => { const [p, q] = [a!, b!].map((s) => s.split(',').map(Number)); return `rgba(${p!.map((v, i) => Math.round(v + (q![i]! - v) * t)).join(',')},${alpha})`; };
+  if (k >= 1) return ['interpolate', ['linear'], ['line-progress'], 0, at(0, 1), 1, at(1, 1)];
+  const tip = Math.min(0.998, Math.max(0.0002, k)), end = Math.min(0.9995, tip * 1.15 + 0.004);
+  return ['interpolate', ['linear'], ['line-progress'], 0, at(0, k > 0 ? 1 : 0), tip, at(tip, k > 0 ? 1 : 0), end, at(end, 0), 1, at(1, 0)];
+}
+
 /** Las líneas engordan al acercarse, como una calle. La cola 3D pide el mismo grosor con `lineWidthAt`. */
 const GROW: readonly [zoom: number, k: number][] = [[5, 0.5], [8, 0.72], [11, 1], [14, 1.4], [17, 2.1], [19, 2.8]];
 export function lineWidthAt(base: number, zoom: number): number {
@@ -110,6 +118,10 @@ export function overlayLayers(night = false): LayerSpecification[] {
     { id: 'alas-lugar-radio', type: 'fill', source: SOURCE.places, filter: isPolygon, paint: { 'fill-color': '#17729E', 'fill-opacity': 0.14 } },
     { id: 'alas-lugar-borde', type: 'line', source: SOURCE.places, filter: isPolygon, paint: { 'line-color': '#17729E', 'line-width': 1.5 } },
     { id: 'alas-precision-area', type: 'fill', source: SOURCE.accuracy, paint: { 'fill-color': '#17729E', 'fill-opacity': 0.12, 'fill-outline-color': '#17729E' } },
+
+    // Lo que falta para llegar: celeste, debajo de lo andado, que es azul oscuro.
+    { id: LAYER.guideCase, type: 'line', source: SOURCE.guide, layout: round, paint: { 'line-gradient': guideColor(0, night, true), 'line-width': lineWidth(TRAIL.selectedWidth, 4) } },
+    { id: LAYER.guide, type: 'line', source: SOURCE.guide, layout: round, paint: { 'line-gradient': guideColor(0, night), 'line-width': lineWidth(TRAIL.selectedWidth, 0.5) } },
 
     // Todo en azul: fino el de la flota, más oscuro el elegido. Los tramos anteriores a un hueco van más tenues.
     { id: LAYER.trailEdge, type: 'line', source: SOURCE.trails, layout: round, paint: { 'line-color': night ? '#0B1830' : '#ffffff', 'line-opacity': 0.75, 'line-width': lineWidth(TRAIL.width, 2.5) } },

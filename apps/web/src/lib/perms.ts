@@ -5,8 +5,8 @@ const AOP = ['ADMIN', 'OPERADOR', 'PROVEEDOR'], A = ['ADMIN'], AO = ['ADMIN', 'O
 /** Copia de la columna "Roles" de docs/CONTRATOS.md. Sirve para no ofrecer lo que la API va a rechazar; quien decide es la API. */
 const RULES = {
   'live.view': AOP, 'dashboard.view': AOF,
-  /** Iniciar y finalizar desde el mapa. */ 'trips.start': AOP, /** Este equipo va en el camión: manda la ubicación. */ 'trips.drive': ['PROVEEDOR'],
-  /** Viajes terminados y su PDF; el proveedor, solo los suyos. */ 'reports.view': ['ADMIN', 'OPERADOR', 'FINANZAS', 'PROVEEDOR'],
+  /** Iniciar y finalizar desde el mapa. */ 'trips.start': AOP, /** Este equipo va siempre en el camión: manda la ubicación. La oficina lo elige al iniciar. */ 'trips.drive': ['PROVEEDOR'],
+  /** Viajes terminados y su PDF, que se baja solo desde Reportes; el proveedor, solo los suyos. */ 'reports.view': ['ADMIN', 'OPERADOR', 'FINANZAS', 'PROVEEDOR'],
   'trips.view': AOF, 'trips.create': AO, 'trips.track': AO, 'trips.adjust': A, 'trips.approve': A, 'trips.void': AO, 'trips.close': AO, 'trips.notes': AO, 'trips.extras': AF,
   'settlements.view': AF, 'settlements.create': AF, 'settlements.approve': A, 'settlements.pay': AF, 'settlements.void': A,
   'alerts.view': AO, /** Conversación entre la oficina y el proveedor. */ 'chat.use': AOP, 'audit.view': A, /** Importes en el mapa. */ 'prices.view': A,

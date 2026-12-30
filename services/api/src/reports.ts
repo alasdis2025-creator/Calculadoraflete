@@ -50,7 +50,7 @@ export async function priceTrips(q: Q, ids: string[]): Promise<Map<string, { pri
   return out;
 }
 
-/** El operador no ve importes, igual que en el resto del sistema. El proveedor ve los de sus propios viajes. */
+/** El supervisor (OPERADOR) no ve importes, igual que en el resto del sistema. El proveedor ve los de sus propios viajes. */
 const seesPrices = (me: Me) => me.role !== 'OPERADOR';
 export async function tripReport(ctx: Ctx, me: Me, f: z.infer<typeof ReportQuery>) {
   const scope = scopeOf(me), all = { ...f, ...(scope ? { providerId: scope } : {}), limit: MAX, offset: 0 };

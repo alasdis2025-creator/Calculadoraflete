@@ -72,6 +72,12 @@ export class GeoIndex {
     }
     return kept.map(({ rank: _, ...c }) => c);
   }
+  /** Lo más cerca de un punto marcado en el mapa, para poder nombrarlo. */
+  nearest(lat: number, lon: number, maxM = 3_000): { name: string; meters: number } | null {
+    let best: { name: string; meters: number } | null = null;
+    for (const { row } of this.#rows) { if (Math.abs(row[3] - lat) > 0.03 || Math.abs(row[4] - lon) > 0.035) continue; const meters = metersApart(lat, lon, row[3], row[4]); if (meters <= maxM && (!best || meters < best.meters)) best = { name: row[0], meters: Math.round(meters) }; }
+    return best;
+  }
   /** Cada palabra tiene que ser el comienzo de una palabra del lugar. Entre parecidos, gana lo más importante y lo más cerca de `near`. */
   search(text: string, limit: number, near?: { lat: number; lon: number }): GeoPlace[] {
     const q = fold(text), words = q.split(' ').filter(Boolean);

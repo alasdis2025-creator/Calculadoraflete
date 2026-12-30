@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byProvider, matches, sizeFor, sizeOf, withSizes } from '../src/lib/fleet.ts';
+import { byProvider, matches, sizeFor, sizeOf } from '../src/lib/fleet.ts';
 import { styleFor } from '../src/lib/mapview.ts';
 import { isNight } from '../src/lib/sun.ts';
 import type { LiveTruck } from '../src/lib/types.ts';
@@ -21,11 +21,6 @@ describe('tarjeta de la flota', () => {
 
 describe('tamaño del camión', () => {
   it('sin elegir sale del tipo de vehículo, y si la API no lo informa es grande', () => { expect(['CAMIONETA', 'FURGON', 'CAMION_LIVIANO', 'CAMION_PESADO', ''].map(sizeFor)).toEqual(['CHICO', 'CHICO', 'CHICO', 'GRANDE', 'GRANDE']); expect(sizeOf(truck({}))).toBe('GRANDE'); });
-  it('mientras se guarda se ve el último elegido; al terminar o fallar vale el del servidor', () => {
-    const list = [truck({ size: 'GRANDE' }), truck({ truckId: 'b', size: 'GRANDE' })];
-    expect(withSizes(list, [{ id: 'a', size: 'GRANDE' }, { id: 'a', size: 'CHICO' }]).map(sizeOf)).toEqual(['CHICO', 'GRANDE']);
-    expect(withSizes(list, [])).toBe(list);
-  });
 });
 
 describe('estilo del mapa', () => {

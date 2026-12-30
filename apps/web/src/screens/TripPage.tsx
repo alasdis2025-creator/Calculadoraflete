@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, FileText, Map as MapIcon, MapPin, Pencil, Plus, TriangleAlert } from 'lucide-react';
+import { ChevronLeft, Map as MapIcon, MapPin, Pencil, Plus, TriangleAlert } from 'lucide-react';
 import type { Currency, ExtraKind } from '@alas/core/types';
 import { estimateTrip, type Estimate } from '../lib/estimate.ts';
 import { priceText } from '../lib/tariffs.ts';
@@ -11,7 +11,6 @@ import { useCascade } from '../ui/motion.tsx';
 import { sizeFor } from '../lib/fleet.ts';
 import { tripAllows } from '../lib/perms.ts';
 import { refresh, useCatalog } from '../lib/queries.ts';
-import { useTripSheet } from '../lib/report.ts';
 import { api, useMe } from '../lib/session.tsx';
 import type { Track, TripDetail, TripStop } from '../lib/types.ts';
 import { Block, Button, buttonClass, Card, cx, Empty, ErrorState, Fact, Field, IconButton, Input, Loading, NoData, Notice, Page, Segmented, Select, StateBadge, Textarea, Val } from '../ui/kit.tsx';
@@ -30,7 +29,7 @@ const gpsM = (t: TripDetail) => (t.gpsSource === null ? null : t.gpsM);
 /** Aire alrededor del recorrido: los rótulos de salida y último punto entran enteros. */
 const AROUND = { top: 40, right: 80, bottom: 40, left: 80 };
 export function TripPage() {
-  const { id = '' } = useParams(), me = useMe(), sheet = useTripSheet(), qc = useQueryClient();
+  const { id = '' } = useParams(), me = useMe(), qc = useQueryClient();
   const q = useQuery({ queryKey: ['trip', id], queryFn: ({ signal }) => api.get<TripDetail>(`/trips/${id}`, undefined, signal), refetchInterval: (x) => (x.state.data?.status === 'EN_CURSO' ? 30_000 : false) });
   const track = useQuery({ queryKey: ['track', id], enabled: me.can('trips.track'), staleTime: 60_000, queryFn: ({ signal }) => api.get<Track>(`/trips/${id}/track`, undefined, signal), refetchInterval: q.data?.status === 'EN_CURSO' ? 30_000 : false });
   const tariffs = useCatalog('tariffs'), trucks = useCatalog('trucks').data;
@@ -50,11 +49,9 @@ export function TripPage() {
       {me.can('trips.void') && tripAllows.void(t) && <Button kind="ghost" onClick={() => setAction('void')}>Anular</Button>}
       {me.can('trips.close') && tripAllows.close(t) && <Button onClick={() => setAction('close')}>Cerrar viaje</Button>}
       {canAdjust && <Button icon={<Pencil size={15} aria-hidden />} onClick={() => setAction('adjust')}>{t.recognizedM === null ? 'Reconocer km' : 'Ajustar km'}</Button>}
-      {t.finishedAt && t.status !== 'ANULADO' && <Button kind="primary" icon={<FileText size={15} aria-hidden />} busy={!!sheet.busy} onClick={() => { void sheet.run(t); }}>Reporte PDF</Button>}
       {me.can('trips.approve') && tripAllows.approve(t, fixed) && <Button kind="primary" onClick={() => setAction('approve')}>Aprobar viaje</Button>}
     </>}>
       {t.conflictWith && <Notice><TriangleAlert size={15} className="mr-1.5 inline align-[-2px]" aria-hidden />Se cruza con otro viaje. <Link className="font-semibold underline" to={`/viajes/${t.conflictWith}`}>Ver viaje</Link></Notice>}
-      {!!sheet.error && <ErrorState compact error={sheet.error} />}
       {t.voidReason && <Notice tone="red">Anulado: {t.voidReason}</Notice>}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-4">

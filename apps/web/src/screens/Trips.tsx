@@ -5,7 +5,6 @@ import { Building2, FileText, Play, Radio, Route as RouteIcon, Truck as TruckIco
 import { sizeOf } from '../lib/fleet.ts';
 import { ago, dateTime, duration, km } from '../lib/format.ts';
 import { useCatalog, useOptions, usePaged } from '../lib/queries.ts';
-import { useTripSheet } from '../lib/report.ts';
 import { api, useMe } from '../lib/session.tsx';
 import type { LiveTruck, Trip } from '../lib/types.ts';
 import { statusText, TRUCK_STATUS, truckStatus } from '../map/truck-status.ts';
@@ -55,7 +54,7 @@ const has = (word: string, ...texts: (string | null | undefined)[]) => !word || 
 
 /** Tablero: quién está parado, quién anda y qué terminó. */
 export function Trips() {
-  const me = useMe(), now = useNow(15_000), sheet = useTripSheet(), [detail, setDetail] = useState<Trip | null>(null), f = useFilters('todo'), { q, providerId, truckId, from, to, status } = f.values, seesLive = me.can('live.view'), starts = me.can('trips.start');
+  const me = useMe(), now = useNow(15_000), [detail, setDetail] = useState<Trip | null>(null), f = useFilters('todo'), { q, providerId, truckId, from, to, status } = f.values, seesLive = me.can('live.view'), starts = me.can('trips.start');
   const providers = useOptions(useCatalog('providers').data, (p) => p.legalName), catalog = useCatalog('trucks').data;
   const trucks = useMemo(() => (catalog ?? []).filter((t) => !providerId || t.providerId === providerId).map((t) => ({ value: t.id, label: t.plate })), [catalog, providerId]);
   const live = useQuery({ queryKey: ['live', 'tablero'], enabled: seesLive, refetchInterval: 15_000, queryFn: ({ signal }) => api.get<{ items: LiveTruck[] }>('/live', undefined, signal).then((r) => r.items) }), by = useMemo(() => new Map(live.data?.map((t) => [t.truckId, t])), [live.data]);
@@ -74,7 +73,6 @@ export function Trips() {
         <Pick label="Finalizados" all="Todos los finalizados" icon={FileText} value={status} options={DONE_OPTIONS} onChange={(v) => f.set({ estado: v })} />
         <PickPeriod f={f} initial="todo" />
       </FilterBar>
-      {!!sheet.error && <ErrorState compact error={sheet.error} />}
       <div className="-mx-1 flex min-h-0 flex-1 gap-3 overflow-x-auto px-1 pb-1">
         {seesLive && <Column title="Inactivos" color={COLOR.INACTIVO} count={n(idle)} error={live.data ? null : live.error} retry={live.refetch} loading={!idle} empty="Ninguno">
           {(idle ?? []).map((t) => { const plan = next.get(t.truckId); return <Tile key={t.truckId} {...(plan ? { to: `/viajes/${plan.id}` } : {})} label={plan ? `Viaje programado ${plan.code}` : t.plate} plate={t.plate} tint={COLOR.INACTIVO} glyph={<TruckGlyph size={sizeOf(t)} color={COLOR.INACTIVO} />} who={[t.driverName, t.providerName].filter(Boolean).join(' · ')}
@@ -86,7 +84,7 @@ export function Trips() {
         </Column>
         <Column title={status === 'ANULADO' ? 'Anulados' : 'Finalizados'} color={status === 'ANULADO' ? COLOR.ANULADO : COLOR.FINALIZADO} count={n(done.rows, done.hasMore)} error={done.rows ? null : done.error} retry={done.retry} loading={!done.rows} empty="Ninguno">
           {[...(done.rows ?? []).map((t) => { const state = t.status === 'ANULADO' ? 'ANULADO' as const : 'FINALIZADO' as const; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={t.plate} tint={COLOR[state]} glyph={<TruckGlyph color={COLOR[state]} />} state={t.status === 'EN_REVISION' && 'A revisar'} who={`${t.driverName} · ${t.providerName}`}
-            main={km(t.recognizedM ?? t.gpsM)} sub={<>{t.finishedAt && <span title={dateTime(t.finishedAt)}>{ago(t.finishedAt, now)}</span>}</>} action={state === 'FINALIZADO' && <>{seesLive && <Button small kind="primary" aria-label={`Ver recorrido de ${t.plate}`} icon={<RouteIcon size={14} aria-hidden />} onClick={() => setDetail(t)}>Ver recorrido</Button>}<Button small aria-label={`Reporte PDF del viaje ${t.code}`} icon={<FileText size={14} aria-hidden />} busy={sheet.busy === t.id} disabled={!!sheet.busy} onClick={() => { void sheet.run(t); }}>Reporte PDF</Button></>} />; }),
+            main={km(t.recognizedM ?? t.gpsM)} sub={<>{t.finishedAt && <span title={dateTime(t.finishedAt)}>{ago(t.finishedAt, now)}</span>}</>} action={state === 'FINALIZADO' && seesLive && <Button small kind="primary" aria-label={`Ver recorrido de ${t.plate}`} icon={<RouteIcon size={14} aria-hidden />} onClick={() => setDetail(t)}>Ver recorrido</Button>} />; }),
             ...(done.hasMore ? [<li key="mas" className="py-1 text-center"><Button small busy={done.loadingMore} onClick={() => { void done.loadMore(); }}>Ver más</Button></li>] : [])]}
         </Column>
       </div>

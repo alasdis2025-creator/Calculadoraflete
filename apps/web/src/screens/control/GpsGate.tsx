@@ -5,8 +5,8 @@ import { Button } from '../../ui/kit.tsx';
 import { gsap, reduced, useCascade, useGSAP } from '../../ui/motion.tsx';
 
 /** Antes de salir: sin GPS no arranca. Al volver de los ajustes del teléfono se revisa solo. */
-export function GpsGate({ need, onRetry, onAnyway }: { need: GpsNeed; onRetry: () => void; onAnyway: () => void }) {
-  const box = useRef<HTMLDivElement>(null), help = gpsHelp(need, navigator.userAgent), weak = need === 'SENAL', retry = useRef(onRetry);
+export function GpsGate({ need, onRetry, onAnyway }: { need: GpsNeed; onRetry: () => void; onAnyway: (() => void) | null }) {
+  const box = useRef<HTMLDivElement>(null), help = gpsHelp(need, navigator.userAgent), weak = onAnyway !== null, retry = useRef(onRetry);
   retry.current = onRetry;
   useCascade(box, need, { y: 12 });
   useGSAP(() => { if (!reduced()) gsap.fromTo('[data-onda]', { scale: 0.55, opacity: 0.5 }, { scale: 1.5, opacity: 0, duration: 1.8, stagger: 0.6, repeat: -1, ease: 'power2.out' }); }, { scope: box });

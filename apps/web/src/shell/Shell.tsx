@@ -61,7 +61,7 @@ function UserMenu() {
 }
 
 /** Sigue el viaje en todas las pantallas: ir a Reportes o a Ajustes no apaga el GPS. */
-function useDriving() { const me = useMe(), drives = me.can('trips.drive'); useEffect(() => { if (!drives) return; tracker.resume(me.id); return () => tracker.pause(); }, [drives, me.id]); }
+function useDriving() { const me = useMe(), drives = me.can('trips.start'); useEffect(() => { if (!drives) return; tracker.resume(me.id); return () => tracker.pause(); }, [drives, me.id]); }
 
 export function Shell({ children }: { children: ReactNode }) {
   const onMap = useLocation().pathname === '/', { dark, styleId } = useMapPref(), overDark = onMap && (dark || styleId === 'satelital'), phone = usePhone(), head = useRef<HTMLElement>(null);

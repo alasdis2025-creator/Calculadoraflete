@@ -33,7 +33,7 @@ export const ACTIVITY_KIND: Record<ActivityKind, string> = { INICIO: 'Inicios', 
 export const VEHICLE: Record<VehicleType, string> = { CAMIONETA: 'Camioneta', FURGON: 'Furgón', CAMION_LIVIANO: 'Camión liviano', CAMION_MEDIANO: 'Camión mediano', CAMION_PESADO: 'Camión pesado', TRACTO: 'Tractocamión' };
 export const PLACE_KIND: Record<PlaceKind, string> = { CENTRAL: 'Casa central', DEPOSITO: 'Depósito', SUCURSAL: 'Sucursal', CLIENTE: 'Cliente', CARGA: 'Punto de carga', DESCARGA: 'Punto de descarga', POI: 'Otro lugar' };
 export const EXTRA_KIND: Record<ExtraKind, string> = { VIATICO: 'Viático', PEAJE: 'Peaje', AJUSTE: 'Ajuste' };
-export const ROLE: Record<Role, string> = { ADMIN: 'Administrador', OPERADOR: 'Operador', FINANZAS: 'Finanzas', CONDUCTOR: 'Conductor', PROVEEDOR: 'Proveedor' };
+export const ROLE: Record<Role, string> = { ADMIN: 'Administrador', OPERADOR: 'Supervisor', FINANZAS: 'Finanzas', CONDUCTOR: 'Conductor', PROVEEDOR: 'Proveedor' };
 /** Qué hace cada uno, en una línea. */
 export const ROLE_NOTE: Record<Role, string> = { ADMIN: 'Ve y maneja todo, también pagos y usuarios', OPERADOR: 'Sigue el mapa, los viajes y las alertas', PROVEEDOR: 'Inicia sus viajes y ve sus camiones', CONDUCTOR: 'Maneja con la app del celular', FINANZAS: 'Ya no se usa' };
 export const CURRENCY: Record<Currency, string> = { PYG: 'Guaraníes', USD: 'Dólares' };

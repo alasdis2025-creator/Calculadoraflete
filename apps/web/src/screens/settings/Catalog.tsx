@@ -20,19 +20,20 @@ interface Props<T> {
   name: CatalogName; icon: LucideIcon; title: string; /** "proveedor", "ruta": para los títulos. */ one: string; /** Concordancia: nuevo o nueva. */ feminine?: boolean;
   columns: Column<T>[]; fields: FieldDef[]; search: (r: T) => (string | null | undefined)[]; nameOf: (r: T) => string;
   actions?: (r: T) => ReactNode; actionsWidth?: number; dim?: (r: T) => boolean; empty?: string;
+  /** Lo buscado, cuando el buscador y los botones los pone otra pantalla. */ find?: string;
 }
 /** Pantalla de un maestro: buscar, listar, agregar y editar. */
-export function CatalogScreen<T extends { id: string }>({ name, icon: Icon, title, one, feminine, columns, fields, search, nameOf, actions, actionsWidth = 0, dim, empty }: Props<T>) {
+export function CatalogScreen<T extends { id: string }>({ name, icon: Icon, title, one, feminine, columns, fields, search, nameOf, actions, actionsWidth = 0, dim, empty, find }: Props<T>) {
   const me = useMe(), q = useCatalog(name), rows = q.data as unknown as T[] | undefined, canEdit = me.can('catalog.edit');
-  const [text, setText] = useState(''), needle = useDeferredValue(text.trim().toLowerCase()), [editing, setEditing] = useState<T | 'new' | null>(null);
+  const [text, setText] = useState(''), needle = useDeferredValue((find ?? text).trim().toLowerCase()), [editing, setEditing] = useState<T | 'new' | null>(null);
   const shown = useMemo(() => (needle ? rows?.filter((r) => search(r).some((s) => s?.toLowerCase().includes(needle))) : rows), [rows, needle, search]);
   const add = <Button kind="primary" icon={<Plus size={16} aria-hidden />} onClick={() => setEditing('new')}>{feminine ? 'Nueva' : 'Nuevo'} {one}</Button>;
   const all: Column<T>[] = canEdit ? [...columns, { key: 'edit', head: '', w: `${44 + actionsWidth}px`, right: true, cell: (r) => <span className="flex items-center justify-end gap-1">{actions?.(r)}<IconButton label={`Editar ${nameOf(r)}`} onClick={() => setEditing(r)} className="group-hover/row:text-brand-700"><Pencil size={15} aria-hidden className="transition-transform duration-200 group-hover/row:-rotate-12 group-hover/row:scale-110" /></IconButton></span> }] : columns;
   return (
     <>
-      <SectionHead title={title} count={rows && (needle ? shown?.length : rows.length)} right={canEdit && add}><FindBox label={`Buscar en ${title.toLowerCase()}`} value={text} onChange={setText} /></SectionHead>
+      {find === undefined && <SectionHead title={title} count={rows && (needle ? shown?.length : rows.length)} right={canEdit && add}><FindBox label={`Buscar en ${title.toLowerCase()}`} value={text} onChange={setText} /></SectionHead>}
       <DataTable label={title} rowHeight={60} rows={shown} columns={all} rowKey={(r) => r.id} error={q.error} retry={q.refetch} onRow={canEdit ? setEditing : undefined} {...(dim ? { dim } : {})}
-        empty={<Empty icon={<Icon size={20} />} title={rows?.length ? 'Nada coincide' : empty ?? 'Sin datos cargados'}>{!rows?.length && canEdit && add}</Empty>} />
+        empty={<Empty icon={<Icon size={20} />} title={rows?.length ? 'Nada coincide' : empty ?? 'Sin datos cargados'}>{!rows?.length && canEdit && find === undefined && add}</Empty>} />
       {editing && <CatalogForm icon={editing === 'new' ? <Plus size={19} /> : <Icon size={19} />} name={name} fields={fields} row={editing === 'new' ? null : editing} title={editing === 'new' ? `${feminine ? 'Nueva' : 'Nuevo'} ${one}` : `Editar ${nameOf(editing)}`} onClose={() => setEditing(null)} />}
     </>
   );
@@ -40,7 +41,7 @@ export function CatalogScreen<T extends { id: string }>({ name, icon: Icon, titl
 export const SectionHead = ({ title, count, right, children }: { title: string; count?: number | undefined; right?: ReactNode; children?: ReactNode }) => (
   <header data-part className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-4 gap-y-2"><h2 className="flex items-center gap-2 text-lg font-medium text-ink-900">{title}{count !== undefined && <span className="rounded-full bg-white px-2 text-meta font-semibold tabular-nums text-ink-600 shadow-e1">{count}</span>}</h2>{children}<div className="ml-auto flex gap-2">{right}</div></header>
 );
-const FindBox = ({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) => (
+export const FindBox = ({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) => (
   <label className="group flex h-9 w-60 max-md:order-last max-md:h-11 max-md:w-full max-md:focus-within:w-full items-center gap-2 rounded-xl bg-white pl-3 pr-1 text-ink-500 shadow-e1 transition-[width,box-shadow] duration-300 focus-within:w-72 focus-within:shadow-[0_0_0_2px_#17729E]"><Search size={15} aria-hidden className="shrink-0 transition-colors group-focus-within:text-brand-600" /><input type="text" role="searchbox" aria-label={label} placeholder="Buscar" value={value} onChange={(e) => onChange(e.target.value)} className="min-w-0 flex-1 bg-transparent text-body max-md:text-base text-ink-900 outline-none placeholder:text-ink-500" />{value && <IconButton label="Borrar búsqueda" onClick={() => onChange('')} className="!h-7 !w-7"><X size={14} aria-hidden /></IconButton>}</label>
 );
 /** Primera columna: qué es, con su ícono, y un dato debajo. */

@@ -541,9 +541,13 @@ alter table trips add column processed_at timestamptz;
 -- Ninguna consulta lo usa y ocupaba casi la quinta parte de cada punto.
 drop index if exists gps_points_truck_id_device_time_idx;
 
+-- ── 014_destination_point.sql
+-- Destino marcado en el mapa o elegido en el buscador, sin ser un lugar de ALAS.
+alter table trips add column destination_lat double precision, add column destination_lon double precision;
+
 -- ── Qué migraciones ya están: la API no las repite.
 create table schema_migrations (name text primary key, applied_at timestamptz not null default now());
-insert into schema_migrations(name) values ('001_schema.sql'), ('002_fixed_price_and_office_close.sql'), ('003_provider_accounts.sql'), ('004_messages.sql'), ('005_push.sql'), ('006_access.sql'), ('007_home.sql'), ('008_open_truck.sql'), ('009_preview.sql'), ('010_app_releases.sql'), ('011_request_keys.sql'), ('012_gps_only.sql'), ('013_phones.sql');
+insert into schema_migrations(name) values ('001_schema.sql'), ('002_fixed_price_and_office_close.sql'), ('003_provider_accounts.sql'), ('004_messages.sql'), ('005_push.sql'), ('006_access.sql'), ('007_home.sql'), ('008_open_truck.sql'), ('009_preview.sql'), ('010_app_releases.sql'), ('011_request_keys.sql'), ('012_gps_only.sql'), ('013_phones.sql'), ('014_destination_point.sql');
 
 -- ── Cierra las tablas a la clave pública de Supabase.
 do $$ declare t record; r text; begin

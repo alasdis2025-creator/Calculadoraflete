@@ -38,7 +38,7 @@ export function MapView({ className, bare, ref, ...p }: Props) {
     <div className={className}><div className="relative h-full w-full overflow-hidden rounded-[inherit] bg-page">
       <Suspense fallback={<div role="status" className="late grid h-full place-items-center text-body text-ink-600">Cargando mapa…</div>}>
         <FleetMap ref={ref ?? own} trucks={p.trucks ?? NOTHING} selectedTruckId={p.selectedTruckId ?? null} onSelectTruck={p.onSelectTruck ?? ignore} places={p.places ?? NOTHING} track={p.track ?? null} stops={p.stops ?? NOTHING}
-          styleId={styleId} threeD={!!bare && threeD} playbackAt={p.playbackAt ?? null} onPickLocation={p.onPickLocation} tags={p.tags} padding={p.padding} onView={p.onView} trails={p.trails ?? NOTHING} pois={p.pois} onPickPoi={p.onPickPoi} pin={p.pin} follow={p.follow} onFollowEnd={p.onFollowEnd} playbackSize={p.playbackSize} className="absolute inset-0 h-full w-full" />
+          styleId={styleId} threeD={!!bare && threeD} playbackAt={p.playbackAt ?? null} onPickLocation={p.onPickLocation} tags={p.tags} padding={p.padding} onView={p.onView} trails={p.trails ?? NOTHING} pois={p.pois} onPickPoi={p.onPickPoi} pin={p.pin} guide={p.guide} follow={p.follow} onFollowEnd={p.onFollowEnd} playbackSize={p.playbackSize} className="absolute inset-0 h-full w-full" />
       </Suspense>
       {!bare && <div className="panel absolute bottom-9 left-3 z-10 flex items-center p-1">
         <BarButton label="Acercar" icon={<Plus size={18} aria-hidden />} onClick={() => own.current?.zoomIn()} /><BarButton label="Alejar" icon={<Minus size={18} aria-hidden />} onClick={() => own.current?.zoomOut()} />

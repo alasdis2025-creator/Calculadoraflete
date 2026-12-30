@@ -64,13 +64,14 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | GET `/live/tracks` | A O | `{ items: [{ truckId, tripId, lines: [lon,lat][][] }] }` de los viajes en curso; cada tramo entre huecos es una línea aparte |
 | GET `/geo/search?q=&limit=&lat=&lon=` | A O | `{ ready, items: [{ id, name, kind, detail, lat, lon }] }`. `lat`/`lon` acercan los resultados a esa zona. `ready: false` = falta la base de lugares |
 | GET `/geo/pois` | A O | `{ ready, items: { COMBUSTIBLE, TALLER, SALUD, POLICIA, COMIDA: [lon, lat, nombre, detalle][] } }` |
+| GET `/geo/route?from=lat,lon&to=lat,lon&heading=` | A O P | `{ ready, path: { distanceM, durationS, line: [lon, lat][] } \| null }`. Guía por las calles; no suma km. `ready: false` = falta la red de calles; `path: null` = no hay camino |
 | GET `/live/stream` | A O | Server-Sent Events, `event: truck`, dato `LiveTruck` (usar fetch con Bearer, no EventSource) |
 | GET `/trips` `?status&providerId&truckId&from&to&q` | A O F | |
 | POST `/trips` | A O | crea PROGRAMADO. Alcanza con camión, conductor y `scheduledFor`; origen, destino y ruta son opcionales |
 | GET `/trips/upcoming` | A O Proveedor | próximas salidas, con chapa, proveedor y conductor. Las notificaciones salen al programar, 30 min antes y a la hora |
 | GET `/trips/start-options` `?deviceId` | A O Proveedor | camiones, conductores y viajes programados para salir; cada camión dice si está en viaje |
-| POST `/trips/start` | A O Proveedor | inicia desde el mapa. Un camión o conductor en viaje no se puede usar hasta que se libere |
-| POST `/trips/:id/points` · POST `/trips/:id/take` | Proveedor | puntos GPS del teléfono que sigue el viaje, y pasar el seguimiento a otro teléfono. `/points` responde `{ ok, status, following }` y guarda también lo atrasado del teléfono anterior o de un viaje que cerró la oficina (menos los anulados). `following: false` = ese teléfono ya no sigue. Sin puntos sirve de señal de vida |
+| POST `/trips/start` | A O Proveedor | inicia desde el mapa. Con `here: true` la oficina avisa que ese mismo equipo (`deviceId`) va en el camión y manda la ubicación. Un camión o conductor en viaje no se puede usar hasta que se libere |
+| POST `/trips/:id/points` · POST `/trips/:id/take` | Proveedor; `/points` también A O, solo desde el equipo que sigue el viaje | puntos GPS del teléfono que sigue el viaje, y pasar el seguimiento a otro teléfono. `/points` responde `{ ok, status, following }` y guarda también lo atrasado del teléfono anterior o de un viaje que cerró la oficina (menos los anulados). `following: false` = ese teléfono ya no sigue. Sin puntos sirve de señal de vida |
 | POST `/trips/:id/finish` | A O Proveedor | finaliza el viaje |
 | GET `/trips/:id` | A O F | `Trip` + `stops[]`, `events[]`, `adjustments[]`, `extras[]`, `validation`. FINANZAS los recibe sin coordenadas ni lugares |
 | GET `/trips/:id/track` | A O | `{ points:[{id,lat,lon,t,speedMps,accuracyM,verdict,cumM}], gaps[] }`. Más de 2.000 puntos: manda los que dan forma, las puntas de cada hueco y uno por minuto; `cumM` se calcula con todos |

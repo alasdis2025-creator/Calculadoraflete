@@ -60,7 +60,7 @@ export async function startOptions(ctx: Ctx, me: Me, deviceId: string | null) {
 
 const lat = z.number().min(-90).max(90), lon = z.number().min(-180).max(180), num = z.number().nullable();
 const device = z.string().trim().min(8).max(100);
-export const StartBody = z.object({ truckId: uuid, driverId: uuid, plannedTripId: uuid.nullish(), destinationPlaceId: uuid.nullish(), destinationText: z.string().trim().max(200).nullish(), odometerStartKm: odo.nullish(), lat: lat.nullish(), lon: lon.nullish(), deviceId: device.nullish() });
+export const StartBody = z.object({ truckId: uuid, driverId: uuid, plannedTripId: uuid.nullish(), destinationPlaceId: uuid.nullish(), destinationText: z.string().trim().max(200).nullish(), /** Dónde queda ese texto, si se lo marcó. */ destinationLat: lat.nullish(), destinationLon: lon.nullish(), odometerStartKm: odo.nullish(), lat: lat.nullish(), lon: lon.nullish(), deviceId: device.nullish(), /** La oficina avisa que este mismo equipo va en el camión. */ here: z.boolean().optional() });
 export const PointsBody = z.object({
   deviceId: device, pending: z.int().min(0).default(0),
   points: z.array(z.object({ id: uuid, seq: z.int().min(1).max(2_147_483_647), lat, lon, deviceTime: z.iso.datetime({ offset: true }), accuracyM: num, speedMps: num, headingDeg: num, altitudeM: num, batteryPct: num })).max(500),
@@ -69,9 +69,9 @@ export const FinishBody = z.object({ deviceId: device.nullish(), finishedAt: z.i
 
 export async function startTrip(ctx: Ctx, me: Me, b: z.infer<typeof StartBody>) {
   const scope = scopeOf(me), now = ctx.now();
-  // La oficina inicia el viaje, pero la ubicación la pone el teléfono que va en el camión, no la computadora.
-  const deviceId = me.role === 'PROVEEDOR' ? b.deviceId ?? null : null;
-  if (me.role === 'PROVEEDOR' && !deviceId) throw bad('EQUIPO', 'No se pudo identificar este teléfono.');
+  // La oficina inicia el viaje, pero la ubicación la pone el teléfono que va en el camión, no la computadora. Salvo que diga que va con ese equipo.
+  const carries = me.role === 'PROVEEDOR' || b.here === true, deviceId = carries ? b.deviceId ?? null : null;
+  if (carries && !deviceId) throw bad('EQUIPO', 'No se pudo identificar este teléfono.');
   const id = await ctx.db.tx(async (q) => {
     // Mismo orden que la sincronización de la app (conductor y después camión): dos salidas a la vez hacen fila.
     const [d] = await q.query('select id, provider_id, active, full_name from drivers where id = $1 for no key update', [b.driverId]);
@@ -88,21 +88,22 @@ export async function startTrip(ctx: Ctx, me: Me, b: z.infer<typeof StartBody>) 
     if (deviceId && (await q.query(`select 1 from trips where device_id = $1 and status = 'EN_CURSO'`, [deviceId]))[0]) throw conflict('EQUIPO_EN_VIAJE', 'Este teléfono ya sigue otro viaje. Finalizalo primero.');
 
     const at = b.lat != null && b.lon != null ? { lat: b.lat, lon: b.lon } : null, origin = at && (await placeAt(q, at));
-    const vals = [d.id, b.destinationPlaceId ?? null, b.destinationPlaceId ? null : b.destinationText || null, now, at?.lat ?? null, at?.lon ?? null, b.odometerStartKm ?? null, me.id, deviceId, origin?.id ?? null];
+    const spot = !b.destinationPlaceId && b.destinationText && b.destinationLat != null && b.destinationLon != null ? { lat: b.destinationLat, lon: b.destinationLon } : null;
+    const vals = [d.id, b.destinationPlaceId ?? null, b.destinationPlaceId ? null : b.destinationText || null, now, at?.lat ?? null, at?.lon ?? null, b.odometerStartKm ?? null, me.id, deviceId, origin?.id ?? null, spot?.lat ?? null, spot?.lon ?? null];
     let tripId: string;
     if (b.plannedTripId) {
-      const [p] = await q.query(`update trips set status = 'EN_CURSO', driver_id = $1, destination_place_id = case when $3::text is null then coalesce($2::uuid, destination_place_id) end, destination_text = coalesce($3, destination_text), started_at = $4, start_lat = $5, start_lon = $6, odometer_start_km = $7, started_by = $8, device_id = $9,
-        origin_place_id = coalesce($10::uuid, origin_place_id), received_at = $4, dirty = true where id = $11 and status = 'PROGRAMADO' and truck_id = $12 returning id`, [...vals, b.plannedTripId, k.id]);
+      const [p] = await q.query(`update trips set status = 'EN_CURSO', driver_id = $1, destination_place_id = case when $3::text is null then coalesce($2::uuid, destination_place_id) end, destination_text = coalesce($3, destination_text), destination_lat = $11, destination_lon = $12, started_at = $4, start_lat = $5, start_lon = $6, odometer_start_km = $7, started_by = $8, device_id = $9,
+        origin_place_id = coalesce($10::uuid, origin_place_id), received_at = $4, dirty = true where id = $13 and status = 'PROGRAMADO' and truck_id = $14 returning id`, [...vals, b.plannedTripId, k.id]);
       if (!p) throw conflict('PROGRAMADO', 'Ese viaje programado ya no está disponible.');
       tripId = p.id;
     } else {
       tripId = randomUUID();
-      await q.query(`insert into trips(id, status, provider_id, truck_id, driver_id, destination_place_id, destination_text, started_at, start_lat, start_lon, odometer_start_km, started_by, device_id, origin_place_id, created_at, received_at, dirty)
-        values ($11,'EN_CURSO',$12,$13,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$4,$4,true)`, [...vals, tripId, k.provider_id, k.id]);
+      await q.query(`insert into trips(id, status, provider_id, truck_id, driver_id, destination_place_id, destination_text, started_at, start_lat, start_lon, odometer_start_km, started_by, device_id, origin_place_id, destination_lat, destination_lon, created_at, received_at, dirty)
+        values ($13,'EN_CURSO',$14,$15,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$4,$4,true)`, [...vals, tripId, k.provider_id, k.id]);
     }
     if (deviceId) await q.query('update trips set phones = array[$2] where id = $1', [tripId, deviceId]);
     await updateLive(q, { truckId: k.id, tripId, phone: deviceId ? { pending: 0 } : null, now, state: at ? 'OK' : 'DESCONOCIDO', last: at && { ...at, speedMps: null, headingDeg: null, accuracyM: null, batteryPct: null, deviceTime: now.toISOString() } });
-    await audit(q, me, 'INICIAR_VIAJE', 'trips', tripId, null, { truckId: k.id, driverId: d.id, plannedTripId: b.plannedTripId ?? null, odometerStartKm: b.odometerStartKm ?? null });
+    await audit(q, me, 'INICIAR_VIAJE', 'trips', tripId, null, { truckId: k.id, driverId: d.id, plannedTripId: b.plannedTripId ?? null, odometerStartKm: b.odometerStartKm ?? null, ...(b.here ? { here: true } : {}) });
     return tripId;
   });
   ctx.emitTruck(b.truckId);
@@ -171,8 +172,9 @@ export async function addPoints(ctx: Ctx, me: Me, id: string, b: z.infer<typeof 
 }
 
 export async function finishTrip(ctx: Ctx, me: Me, id: string, b: z.infer<typeof FinishBody>) {
-  // La oficina no va en el camión: su cierre queda siempre para revisar.
-  if (me.role !== 'PROVEEDOR') return closeTrip(ctx, me, id, { finishedAt: b.finishedAt, odometerEndKm: b.odometerEndKm ?? null, reason: 'Finalizado desde el mapa' });
+  // La oficina no va en el camión: su cierre queda siempre para revisar. Menos el del equipo que ella misma llevó.
+  const own = me.role !== 'PROVEEDOR' && b.deviceId ? (await ctx.db.query('select 1 from trips where id = $1 and device_id = $2 and started_by = $3', [id, b.deviceId, me.id]))[0] : null;
+  if (me.role !== 'PROVEEDOR' && !own) return closeTrip(ctx, me, id, { finishedAt: b.finishedAt, odometerEndKm: b.odometerEndKm ?? null, reason: 'Finalizado desde el mapa' });
   const truckId = await ctx.db.tx(async (q) => {
     const t = await mine(q, me, id), now = ctx.now(), at = Date.parse(b.finishedAt);
     if (!b.deviceId || t.device_id !== b.deviceId) throw OTHER();

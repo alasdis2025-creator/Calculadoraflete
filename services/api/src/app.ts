@@ -34,6 +34,7 @@ import type { PushSend } from './push.ts';
 import { DETAIL_DIR, DETAIL_ZOOM, detailTiles, inParaguay } from './detail.ts';
 import type { DetailSource } from './detail.ts';
 import { GEO_FILE, geoLoader } from './geo.ts';
+import { roadService } from './roads.ts';
 import { ONCE, onceHooks } from './once.ts';
 import { handleSync } from './sync.ts';
 import { ingestTraccar } from './telematics.ts';
@@ -46,12 +47,12 @@ declare module 'fastify' {
   interface FastifyRequest { me: Me }
   interface FastifyContextConfig { roles?: string[]; public?: boolean }
 }
-export interface AppOptions { db: Db; /** Segundos entre dos recálculos de un viaje en curso. */ recalcS?: number; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Casas y negocios que se suman al mapa: dónde se guardan y de dónde salen. */ detailDir?: string; detailSource?: DetailSource; /** Otras direcciones desde las que se abre el panel, como la de Vercel. */ webOrigins?: string[]; /** Dónde se guardan los APK. */ appDir?: string; /** Cargar la demostración y borrar datos desde Ajustes. */ demoTools?: boolean; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; /** Carpeta del panel ya compilado, para servirlo desde acá. */ webDir?: string | undefined; upkeep?: UpkeepOptions; }
+export interface AppOptions { db: Db; roadsFile?: string; /** Segundos entre dos recálculos de un viaje en curso. */ recalcS?: number; now?: () => Date; routing?: RoutingProvider; gatewayKey?: string | null; logger?: boolean; loginLimit?: number; geoFile?: string; /** Casas y negocios que se suman al mapa: dónde se guardan y de dónde salen. */ detailDir?: string; detailSource?: DetailSource; /** Otras direcciones desde las que se abre el panel, como la de Vercel. */ webOrigins?: string[]; /** Dónde se guardan los APK. */ appDir?: string; /** Cargar la demostración y borrar datos desde Ajustes. */ demoTools?: boolean; /** Para pruebas: reemplaza la entrega de notificaciones. */ pushSend?: PushSend; /** Carpeta del panel ya compilado, para servirlo desde acá. */ webDir?: string | undefined; upkeep?: UpkeepOptions; }
 
 export async function buildApp(o: AppOptions) {
   // Un recorrido de 500 puntos pesa ~200 KB. Detrás de un proxy, la IP real llega por X-Forwarded-For solo desde la propia máquina.
   const app = Fastify({ logger: o.logger ? { redact: ['req.headers.authorization', 'req.headers["x-gateway-key"]'] } : false, bodyLimit: 1024 * 1024, trustProxy: 'loopback' });
-  const geo = geoLoader(o.geoFile ?? GEO_FILE), detail = detailTiles(o.detailDir ?? DETAIL_DIR, o.detailSource, undefined, (e) => app.log.error(e, 'detalle del mapa'));
+  const roads = roadService(o.roadsFile), geo = geoLoader(o.geoFile ?? GEO_FILE), detail = detailTiles(o.detailDir ?? DETAIL_DIR, o.detailSource, undefined, (e) => app.log.error(e, 'detalle del mapa'));
   /** Paneles mirando el mapa. Los avisos de un cuarto de segundo se juntan: una consulta para todos. Con proveedor, el panel recibe solo sus camiones. */
   const panels = new Map<ServerResponse, string | undefined>(), moved = new Set<string>(); let timer: NodeJS.Timeout | null = null;
   const publish = async () => {
@@ -65,7 +66,7 @@ export async function buildApp(o: AppOptions) {
   const emitTruck = (id: string) => { if (!panels.size) return; moved.add(id); timer ??= setTimeout(publish, 250); };
   const ctx: Ctx = { db: o.db, now: o.now ?? (() => new Date()), routing: o.routing ?? unconfiguredProvider, gatewayKey: o.gatewayKey ?? null, emitTruck };
   const push = createPush(ctx, { send: o.pushSend, onError: (e) => app.log.error(e, 'notificación'), ...(o.pushSend ? { retryMs: 1 } : {}) });
-  app.addHook('onClose', async () => { if (timer) clearTimeout(timer); });
+  app.addHook('onClose', async () => { if (timer) clearTimeout(timer); await roads.close(); });
   // Los mapas abiertos no se cierran solos: sin esto, apagar el servidor quedaría esperando.
   app.addHook('preClose', async () => { for (const p of panels.keys()) p.end(); });
   await app.register(helmet);
@@ -157,6 +158,13 @@ export async function buildApp(o: AppOptions) {
       const f = z.object({ q: z.string().trim().max(100), limit: z.coerce.number().int().min(1).max(20).default(8), lat: coord(90), lon: coord(180) }).parse(rq.query), index = await geo();
       return { ready: index !== null, items: index?.search(f.q, f.limit, f.lat !== undefined && f.lon !== undefined ? { lat: f.lat, lon: f.lon } : undefined) ?? [] };
     });
+    // Trayecto sugerido. `ready: false` = falta la red de calles; `path: null` = no hay camino, y nunca se reemplaza por una recta.
+    r.get('/geo/route', roles(AOP), async (rq) => {
+      const at = z.string().regex(/^-?\d{1,3}(\.\d+)?,-?\d{1,3}(\.\d+)?$/).transform((s) => { const [lat, lon] = s.split(',').map(Number) as [number, number]; return { lat, lon }; }).refine((p) => Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180);
+      const f = z.object({ from: at, to: at, heading: z.coerce.number().min(0).max(360).optional() }).parse(rq.query), found = await roads.route(f.from, f.to, f.heading ?? null);
+      return found.ready ? found : { ready: false, path: null };
+    });
+    r.get('/geo/near', roles(AOP), async (rq) => { const p = z.object({ lat: z.coerce.number().min(-90).max(90), lon: z.coerce.number().min(-180).max(180) }).parse(rq.query); return { item: (await geo())?.nearest(p.lat, p.lon) ?? null }; });
     r.get('/geo/pois', roles(AOP), async () => { const index = await geo(); return { ready: index !== null, items: index?.pois ?? {} }; });
     r.get('/live/stream', roles(AOP), (rq, rp) => {
       const scope = F.scopeOf(rq.me);
@@ -187,7 +195,7 @@ export async function buildApp(o: AppOptions) {
     r.get('/trips/start-options', roles(AOP), async (rq) => F.startOptions(ctx, rq.me, z.object({ deviceId: z.string().max(100).optional() }).parse(rq.query).deviceId ?? null));
     r.post('/trips/start', roles(AOP), async (rq, rp) => { const out = await F.startTrip(ctx, rq.me, F.StartBody.parse(rq.body)); rp.code(201); return out; });
     r.post('/trips/:id/take', roles(P), async (rq) => F.takeTrip(ctx, rq.me, id(rq.params), z.object({ deviceId: z.string().trim().min(8).max(100) }).parse(rq.body).deviceId));
-    r.post('/trips/:id/points', roles(P), async (rq) => F.addPoints(ctx, rq.me, id(rq.params), F.PointsBody.parse(rq.body)));
+    r.post('/trips/:id/points', roles(AOP), async (rq) => F.addPoints(ctx, rq.me, id(rq.params), F.PointsBody.parse(rq.body)));
     r.post('/trips/:id/finish', roles(AOP), async (rq) => F.finishTrip(ctx, rq.me, id(rq.params), F.FinishBody.parse(rq.body)));
 
     r.get('/trips/:id', roles(AOFP), async (rq) => {

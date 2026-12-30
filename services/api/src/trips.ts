@@ -16,7 +16,7 @@ const TRIP = `select t.id, t.code, t.status, t.provider_id, p.legal_name as prov
   t.origin_place_id, t.destination_place_id, coalesce(po.name, t.origin_text) as origin_name, coalesce(pd.name, t.destination_text) as destination_name, t.scheduled_for, t.started_at, t.finished_at,
   extract(epoch from t.finished_at - t.started_at)::float8 as duration_s, t.odometer_start_km::float8 as odometer_start_km, t.odometer_end_km::float8 as odometer_end_km,
   t.gps_m, t.gps_source, t.coverage::float8 as coverage, t.route_m, t.recognized_m, t.recognized_source, (select count(*)::int from stops s where s.trip_id = t.id) as stop_count,
-  t.conflict_with, t.close_reason, (select u.full_name from users u where u.id = t.closed_by) as closed_by_name, pd.lat as destination_lat, pd.lon as destination_lon, t.review_reasons, t.notes, t.operator_notes, t.void_reason, t.validation, t.start_lat, t.start_lon, l.last_contact, l.pending_count
+  t.conflict_with, t.close_reason, (select u.full_name from users u where u.id = t.closed_by) as closed_by_name, coalesce(pd.lat, t.destination_lat) as destination_lat, coalesce(pd.lon, t.destination_lon) as destination_lon, t.review_reasons, t.notes, t.operator_notes, t.void_reason, t.validation, t.start_lat, t.start_lon, l.last_contact, l.pending_count
   from trips t join providers p on p.id = t.provider_id join trucks k on k.id = t.truck_id join drivers d on d.id = t.driver_id
   left join places po on po.id = t.origin_place_id left join places pd on pd.id = t.destination_place_id left join truck_live l on l.truck_id = t.truck_id and l.trip_id = t.id`;
 
@@ -196,7 +196,7 @@ export async function noteOn(ctx: Ctx, me: Me, table: 'trips' | 'stops', id: str
 export async function liveTrucks(ctx: Ctx, truckIds?: string[], providerId?: string) {
   const { alerts, tracking } = await loadSettings(ctx.db), now = ctx.now();
   const rows = await ctx.db.query(`select k.id as truck_id, k.plate, coalesce(k.size, case when k.vehicle_type in ('CAMIONETA','FURGON','CAMION_LIVIANO') then 'CHICO' else 'GRANDE' end) as size, k.provider_id, p.legal_name as provider_name, d.full_name as driver_name, t.id as trip_id, t.code as trip_code,
-      coalesce(po.name, t.origin_text) as origin_name, coalesce(pd.name, t.destination_text) as destination_name, pd.lat as destination_lat, pd.lon as destination_lon, l.lat, l.lon, l.heading_deg, l.speed_mps, l.accuracy_m, l.battery_pct,
+      coalesce(po.name, t.origin_text) as origin_name, coalesce(pd.name, t.destination_text) as destination_name, coalesce(pd.lat, t.destination_lat) as destination_lat, coalesce(pd.lon, t.destination_lon) as destination_lon, l.lat, l.lon, l.heading_deg, l.speed_mps, l.accuracy_m, l.battery_pct,
       coalesce(t.gps_m, 0) as distance_m, t.started_at, l.gps_time, l.last_contact, coalesce(l.pending_count, 0) as pending_count, coalesce(l.gps_state, 'DESCONOCIDO') as gps_state,
       h.started_at is not null as stopped, h.started_at as stopped_at
     from trucks k join providers p on p.id = k.provider_id left join truck_live l on l.truck_id = k.id left join trips t on t.id = l.trip_id and t.status = 'EN_CURSO'
