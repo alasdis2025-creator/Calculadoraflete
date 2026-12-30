@@ -106,4 +106,7 @@ export interface TripReportRow {
   startedAt: IsoTime | null; finishedAt: IsoTime | null; durationS: number | null; stopCount: number; gpsM: number; recognizedM: number | null;
   price: { currency: Currency; pricePerKm: string | null; fixedMinor: string | null; baseMinor: string; extrasMinor: string; totalMinor: string; final: boolean } | null; note: string | null;
 }
+export interface DailyItem { id: string; kind: AlertKind | 'REVISAR' | 'SIN_CERRAR'; detail: string | null; reasons: string[]; at: IsoTime; tripId: Uuid | null; tripCode: string | null; truckId: Uuid | null; plate: string | null; truckName: string | null; providerName: string | null }
+/** Un día de trabajo. `amountMinor` null = el rol no ve importes. */
+export interface DailySummary { day: string; today: boolean; trips: number; distanceM: number; trucks: number; onRoad: number; amountMinor: Record<Currency, string> | null; /** Terminados y revisados que no tienen tarifa. */ unpriced: number; week: { day: string; trips: number; distanceM: number }[]; attention: DailyItem[]; by: 'PROVEEDOR' | 'CAMION'; groups: { id: Uuid; name: string; plate: string | null; trips: number; distanceM: number; trucks: number; amountMinor: Record<Currency, string> | null }[] }
 export interface TripReport { items: TripReportRow[]; /** El rol ve importes. */ prices: boolean; more: boolean; /** Terminados que faltan revisar: no están en la lista. */ review: number; totals: { trips: number; distanceM: number; unpriced: number; amountMinor: Record<Currency, string> } }

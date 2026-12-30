@@ -98,6 +98,7 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | POST `/settlements/:id/void` `{reason}` | A | no si está PAGADA |
 | GET `/settlements/:id/export.xlsx`, `/settlements/:id/export.pdf` | A F | |
 | GET `/reports/monthly?month=YYYY-MM` | A F | por proveedor: viajes, km GPS, km odómetro, km reconocidos, importes, pendientes |
+| GET `/reports/daily?day=` | A O F Proveedor | el día en Paraguay: viajes terminados, km, camiones, estimado, la semana y lo que falta revisar. Sin viajes de prueba. El supervisor lo recibe sin importes; el proveedor, solo lo suyo. A la hora de `alerts.dailyHour` (null = apagado) sale una notificación |
 | GET `/reports/trips`, GET `/reports/trips.pdf` | A O F Proveedor | viajes finalizados con km confirmados y precio, y la lista en PDF; `review` cuenta los que faltan revisar. El proveedor solo recibe los suyos; el operador, sin importes |
 | POST `/reports/trips/:id/pdf` `{map}` | A O F Proveedor | ficha del viaje para imprimir. `map`: foto JPEG en base64 (máx. 4 MB); sin ella se dibuja solo el trazo. Finanzas la recibe sin mapa |
 | GET `/alerts` `?open&kind&q&providerId&truckId&from&to`, POST `/alerts/:id/resolve` `{resolution}` | A O | |

@@ -44,13 +44,12 @@ export async function renderPreviews(): Promise<Record<TruckSize, TruckArt>> {
     face.updateMatrixWorld();
     const facing = new Matrix4().multiplyMatrices(face.projectionMatrix, face.matrixWorldInverse);
     const view = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    body.uniforms['uSway']!.value = 0;
     body.uniforms['uLight']!.value = SIDE_LIGHT;
     ground.uniforms['uShadow']!.value = 0.22;
     const out = {} as Record<TruckSize, TruckArt>;
     for (const size of TRUCK_SIZES) {
       const { width, length } = TRUCK_DIMS[size];
-      const truck = one(truckGeometry(size).clone(), body, { iState: [0.4, 0] });
+      const truck = one(truckGeometry(size).clone(), body, { iState: [0.4, 0], iPose: [0, 0, 0, 0] });
       const shadow = one(groundGeometry(), ground, { iBase: [width / 2, length / 2, 0, 0.09], iFill: [0, 0, 0, 0], iRing: [0, 0, 0], iWave: [0, 0] });
       truck.renderOrder = 1;
       const uP = frame(view, truck.geometry);

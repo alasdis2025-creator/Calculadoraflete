@@ -31,10 +31,9 @@ function render(night: boolean): PoiArt {
     camera.lookAt(0, 0, 1);
     camera.updateMatrixWorld();
     const view = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), out = {} as PoiArt;
-    body.uniforms['uSway']!.value = 0;
     body.uniforms['uLight']!.value = new Vector3(0.72, -0.1, 0.68).normalize();
     for (const kind of POI_KINDS) {
-      const mesh = one(poiGeometry(kind), body, { iState: [0, 0] }), canvas = document.createElement('canvas');
+      const mesh = one(poiGeometry(kind), body, { iState: [0, 0], iPose: [0, 0, 0, 0] }), canvas = document.createElement('canvas');
       canvas.width = W; canvas.height = H;
       const c = canvas.getContext('2d', { willReadFrequently: true })!;
       body.uniforms['uP']!.value = frame(view, mesh.geometry, 0.94);

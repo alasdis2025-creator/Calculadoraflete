@@ -2,7 +2,7 @@ import type { Currency, DistanceIssue, DriverEventKind, ExtraKind, GpsState, Lin
 import type { ActivityKind, AlertKind, ReportKind, SettlementStatus } from './types.ts';
 
 export type Tone = 'slate' | 'brand' | 'green' | 'amber' | 'red' | 'violet';
-type Meta = { label: string; tone: Tone };
+export type Meta = { label: string; tone: Tone };
 
 export const TRIP_STATUS: Record<TripStatus, Meta> = {
   PROGRAMADO: { label: 'Programado', tone: 'slate' }, EN_CURSO: { label: 'En curso', tone: 'brand' }, FINALIZADO: { label: 'Finalizado', tone: 'violet' },

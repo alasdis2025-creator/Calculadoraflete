@@ -27,6 +27,7 @@ const GROUPS: Group[] = [
   { key: 'alerts', title: 'Alertas', fields: [
     { key: 'offlineMin', label: 'Sin conexión desde', unit: 'minutos' }, { key: 'syncLateMin', label: 'Sin datos desde', unit: 'minutos' }, { key: 'gpsLostMin', label: 'Sin GPS desde', unit: 'minutos' }, { key: 'maxTripHours', label: 'Viaje largo desde', unit: 'horas' },
     { key: 'noMovementHours', label: 'Sin movimiento desde', unit: 'horas' }, { key: 'finishPendingHours', label: 'Viaje sin cerrar', unit: 'horas', tip: 'Desde que llegó a destino' }, { key: 'routeDeviationM', label: 'Fuera de ruta', unit: 'metros' },
+    { key: 'dailyHour', label: 'Resumen del día', unit: 'h', integer: true, min: 0, max: 23, empty: 'Apagado', tip: 'A qué hora llega la notificación' },
   ] },
   { key: 'map', title: 'Mapa', fields: [{ key: 'satelliteToken', label: 'Clave del satélite', text: true, secret: true, empty: 'Sin satélite', tip: 'De ArcGIS Location Platform' }] },
   { key: 'retention', title: 'Conservación', warn: 'Los puntos GPS más viejos se borran para siempre.', fields: [{ key: 'gpsDays', label: 'Conservar puntos GPS', unit: 'días', integer: true, min: 30, max: 36_500, empty: 'Siempre' }] },

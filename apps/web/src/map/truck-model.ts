@@ -32,9 +32,9 @@ const C = {
 };
 type V3 = [number, number, number];
 type Point = [number, number];
-interface Part { color: string; glow?: number; /** Eje (y, z) sobre el que gira la rueda. */ axle?: [number, number]; }
+interface Part { color: string; glow?: number; /** Eje (y, z) sobre el que gira la rueda. */ axle?: [number, number]; /** A cuánto del medio está una rueda que dobla. */ steer?: number; }
 
-export function paint(source: BufferGeometry, { color, glow = 0, axle }: Part): BufferGeometry {
+export function paint(source: BufferGeometry, { color, glow = 0, axle, steer = 0 }: Part): BufferGeometry {
   const g = source.index ? source.toNonIndexed() : source;
   const n = g.getAttribute('position').count;
   const c = new Color(color).getRGB({ r: 0, g: 0, b: 0 }, 'srgb');
@@ -43,7 +43,7 @@ export function paint(source: BufferGeometry, { color, glow = 0, axle }: Part): 
   out.setAttribute('position', g.getAttribute('position'));
   out.setAttribute('normal', g.getAttribute('normal'));
   out.setAttribute('aColor', fill(c.r, c.g, c.b, glow));
-  out.setAttribute('aAxle', axle ? fill(axle[0], axle[1], 1) : fill(0, 0, 0));
+  out.setAttribute('aAxle', axle ? fill(axle[0], axle[1], 1 + steer) : fill(0, 0, 0));
   return out;
 }
 
@@ -69,22 +69,22 @@ export function profile(points: [number, number][], width: number, bevel: number
   return paint(g, part);
 }
 
-function wheel(x: number, y: number, r: number, w: number): BufferGeometry[] {
-  const axle: [number, number] = [y, r];
+function wheel(x: number, y: number, r: number, w: number, turns: boolean): BufferGeometry[] {
+  const axle: [number, number] = [y, r], steer = turns ? Math.abs(x) : 0;
   const side = Math.sign(x);
   const face = x + (side * w) / 2;
   return [
-    across([x, y, r], r, w, 16, { color: C.tire, axle }),
-    across([face, y, r], r * 0.62, 0.05, 12, { color: C.rim, axle }),
-    across([face + side * 0.03, y, r], r * 0.24, 0.06, 8, { color: C.hub, axle }),
+    across([x, y, r], r, w, 16, { color: C.tire, axle, steer }),
+    across([face, y, r], r * 0.62, 0.05, 12, { color: C.rim, axle, steer }),
+    across([face + side * 0.03, y, r], r * 0.24, 0.06, 8, { color: C.hub, axle, steer }),
     // Tuercas: sin ellas no se nota que la rueda gira.
     ...[0, 1, 2, 3, 4].map((k) => {
       const a = (k * 2 * Math.PI) / 5;
-      return box([face + side * 0.03, y + Math.cos(a) * r * 0.43, r + Math.sin(a) * r * 0.43], [0.03, r * 0.13, r * 0.13], { color: C.hub, axle });
+      return box([face + side * 0.03, y + Math.cos(a) * r * 0.43, r + Math.sin(a) * r * 0.43], [0.03, r * 0.13, r * 0.13], { color: C.hub, axle, steer });
     }),
   ];
 }
-const wheels = (xs: number, ys: number[], r: number, w: number) => ys.flatMap((y) => [-xs, xs].flatMap((x) => wheel(x, y, r, w)));
+const wheels = (xs: number, y: number, r: number, w: number, turns = false) => [-xs, xs].flatMap((x) => wheel(x, y, r, w, turns));
 
 /** Caja de carga: cuerpo, zócalo, marcos, parantes, puertas y luces. */
 function cargo(y0: number, y1: number, z0: number, z1: number, w: number, band: string, posts: number): BufferGeometry[] {
@@ -268,7 +268,7 @@ function build(size: TruckSize): BufferGeometry[] {
         box([s * 0.98, -2.5, 1.02], [0.5, 1.2, 0.05], { color: C.dark }),
       ]),
       box([0, -4.14, 0.64], [2.2, 0.1, 0.16], { color: C.dark }),
-      ...wheels(1.04, [2.95], 0.48, 0.34), ...wheels(0.96, [-2.5], 0.48, 0.54),
+      ...wheels(1.04, 2.95, 0.48, 0.34, true), ...wheels(0.96, -2.5, 0.48, 0.54),
     ];
   }
   if (size === 'CHICO') {
@@ -279,7 +279,7 @@ function build(size: TruckSize): BufferGeometry[] {
       box([0, -0.5, 0.72], [0.86, 4.6, 0.22], { color: C.chassis }),
       box([0.62, 0.15, 0.62], [0.4, 0.8, 0.36], { color: C.dark }),
       box([0, -2.96, 0.54], [1.9, 0.1, 0.14], { color: C.dark }),
-      ...wheels(0.87, [2.05], 0.39, 0.24), ...wheels(0.8, [-1.75], 0.39, 0.4),
+      ...wheels(0.87, 2.05, 0.39, 0.24, true), ...wheels(0.8, -1.75, 0.39, 0.4),
     ];
   }
   return [
@@ -292,7 +292,7 @@ function build(size: TruckSize): BufferGeometry[] {
       box([s * 1.02, -2.75, 1.1], [0.5, 1.3, 0.05], { color: C.dark }),
     ]),
     box([0, -4.74, 0.7], [2.3, 0.1, 0.16], { color: C.dark }),
-    ...wheels(1.06, [3.57], 0.52, 0.36), ...wheels(0.98, [-2.75], 0.52, 0.56),
+    ...wheels(1.06, 3.57, 0.52, 0.36, true), ...wheels(0.98, -2.75, 0.52, 0.56),
   ];
 }
 
@@ -309,13 +309,15 @@ export function truckMaterial(): ShaderMaterial {
   return new ShaderMaterial({
     // Es opaco, pero three dibuja lo opaco antes que lo transparente y la base va debajo del camión.
     side: DoubleSide, transparent: true,
-    uniforms: { uP: { value: null }, uLight: { value: new Vector3(-0.4, -0.5, 0.77) }, uNight: { value: 0 }, uSway: { value: 1 } },
+    uniforms: { uP: { value: null }, uLight: { value: new Vector3(-0.4, -0.5, 0.77) }, uNight: { value: 0 } },
     vertexShader: /* glsl */ `
-      uniform mat4 uP; uniform float uSway;
+      uniform mat4 uP;
       attribute vec4 aColor;
       attribute vec3 aAxle;
       /** giro de rueda, apagado (0 a 1) */
       attribute vec2 iState;
+      /** trompa arriba, inclinado a la derecha, metros que sube, ruedas a la derecha */
+      attribute vec4 iPose;
       varying vec4 vColor; varying vec3 vN; varying float vOff;
       void main() {
         vec3 p = position, n = normal;
@@ -324,9 +326,18 @@ export function truckMaterial(): ShaderMaterial {
           mat2 r = mat2(c, -s, s, c);
           p.yz = r * (p.yz - aAxle.xy) + aAxle.xy;
           n.yz = r * n.yz;
+          if (aAxle.z > 1.2) {
+            float a = cos(iPose.w), b = sin(iPose.w);
+            mat2 t = mat2(a, -b, b, a);
+            vec2 o = vec2(sign(p.x) * (aAxle.z - 1.), aAxle.x);
+            p.xy = t * (p.xy - o) + o;
+            n.xy = t * n.xy;
+          }
         } else {
-          // La suspensión: sube y baja apenas, solo mientras las ruedas giran.
-          p.z += uSway * .035 * sin(iState.x) * smoothstep(.3, 1.2, p.z);
+          // La suspensión mueve la carrocería; las ruedas quedan en el piso.
+          float k = smoothstep(.2, 1., p.z), rise = p.z - .7;
+          p += k * vec3(iPose.y * rise, -iPose.x * rise, iPose.x * p.y - iPose.y * p.x + iPose.z);
+          n += vec3(iPose.y * n.z, -iPose.x * n.z, iPose.x * n.y - iPose.y * n.x);
         }
         mat3 m = mat3(instanceMatrix);
         vec3 k = vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2]));

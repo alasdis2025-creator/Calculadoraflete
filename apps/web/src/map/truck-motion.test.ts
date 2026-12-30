@@ -15,7 +15,7 @@ describe('movimiento', () => {
     expect(m.isMoving(0)).toBe(false);
     m.receive([truck({ ...B, gpsTime: gps(10) })], 1000, yes);
     expect(m.position('t1', 1000)).toMatchObject(A);
-    expect(m.position('t1', 7000)!.lon).toBeCloseTo(-57.5995, 6);
+    expect(m.position('t1', 7000)!.lon).toBeCloseTo(-57.5995, 4);
     for (const now of [13_000, 20_000, 9e9]) expect(m.position('t1', now)).toMatchObject(B);
     // Sigue en marcha un poco después de los 10 s: el próximo dato lo encuentra andando.
     expect(m.isMoving(11_500)).toBe(true);
@@ -92,7 +92,8 @@ describe('movimiento', () => {
     m.receive([truck({ lat: -25.29, lon: -57.59, gpsTime: gps(20) })], 5000, yes);
     for (let now = 5000; now < 15_000; now += 50) {
       const p = m.position('t1', now)!;
-      expect(Math.abs(p.lat + 25.3) < 1e-9 || Math.abs(p.lon + 57.59) < 1e-9).toBe(true);
+      // Redondea la esquina apenas: menos que el error del GPS.
+      expect(Math.min(Math.abs(p.lat + 25.3), Math.abs(p.lon + 57.59)) * 111_320).toBeLessThan(4);
     }
   });
 
@@ -117,6 +118,26 @@ describe('movimiento', () => {
     m.receive([truck({ ...B, lat: -25.30001, headingDeg: 270, stopped: true, gpsTime: gps(20) })], 99_999, yes);
     expect(facing()).toBeCloseTo(90, 0);
     m.receive([truck({ ...A, headingDeg: 270, gpsTime: gps(30) })], 200_000, yes);
-    expect(facing()).toBe(270);
+    expect(facing()).toBeCloseTo(270, -1);
+  });
+
+  it('entre un dato y otro no pega tirones: ni de velocidad ni de rumbo, y frena antes de parar', () => {
+    const m = new TruckMotion(), step = 0.00125; // 125 m cada 10 s, unos 45 km/h
+    let last = null as { lat: number; lon: number; facing: number | null } | null, speed: number | null = null, n = 0;
+    const late = [0, 900, 200, 1500, 400, 0, 1100, 300];
+    for (let now = 0; now < 90_000; now += 16) {
+      if (n < 8 && now >= n * 10_000 + late[n]!) { m.receive([truck({ lat: -25.3, lon: -57.6 + step * Math.min(n, 6), headingDeg: 90 + (n % 2 ? 6 : -6), stopped: n >= 7, gpsTime: gps(n * 10) })], now, yes); n++; }
+      const p = m.position('t1', now)!;
+      if (last) {
+        const v = ((p.lon - last.lon) * 111_320 * Math.cos((25.3 * Math.PI) / 180)) / 0.016;
+        expect(v).toBeGreaterThanOrEqual(0);
+        if (speed !== null) expect(Math.abs(v - speed)).toBeLessThan(0.3);
+        if (now > 12_000 && last.facing !== null) expect(Math.abs(p.facing! - last.facing)).toBeLessThan(0.3);
+        speed = v;
+      }
+      last = p;
+    }
+    expect(speed).toBe(0);
+    expect(last!.lon).toBeCloseTo(-57.6 + 6 * step, 9);
   });
 });

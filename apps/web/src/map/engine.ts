@@ -44,6 +44,8 @@ const PARAGUAY: [number, number, number, number] = [-62.65, -27.61, -54.25, -19.
 const STYLE_TIMEOUT_MS = 15_000;
 /** Al seguir un camión se ve la calle por la que va. */
 const FOLLOW_ZOOM = 15.5;
+/** Con cuánta fuerza la cámara se endereza detrás del camión. */
+const TURN_PULL = 2.4;
 /** Más lejos que esto en pantalla, la cámara vuela en vez de arrastrarse por el mapa. */
 const FLY_PX = 1500;
 /** Con camiones en movimiento se dibuja en cada cuadro. Si la placa no da ni con menos nitidez, uno de cada dos (quality.ts). */
@@ -748,7 +750,8 @@ export class FleetMapEngine implements FleetMapHandle {
 
   /** Lo que la capa 3D dibuja en este cuadro. */
   #frame3d(): TruckFrame {
-    const now = performance.now();
+    // La misma hora que usa la cámara en este cuadro: con dos relojes, el camión tiembla al seguirlo.
+    const clock = document.timeline.currentTime, now = typeof clock === 'number' ? clock : performance.now();
     this.#now = now;
     const items = this.#cast.flatMap((t): TruckItem[] => {
       const p = this.#motion.position(t.id, now);
@@ -761,10 +764,10 @@ export class FleetMapEngine implements FleetMapHandle {
     if (point) {
       items.push({
         id: 'reproduccion', size: playbackSize, at: [point.lon, point.lat], facing: courseAt(this.#track!, playbackAt!), fill: '#1479AB', ring: '#0D5B83',
-        off: false, lit: true, stopped: false, selected: false, tail: [], tailColor: TRAIL.selected, tailPx: 0, tailEdge: '#ffffff', tailEdgePx: 0,
+        off: false, lit: true, stopped: false, selected: false, replay: true, tail: [], tailColor: TRAIL.selected, tailPx: 0, tailEdge: '#ffffff', tailEdgePx: 0,
       });
     }
-    return { items, night: this.#night, still: this.#reducedMotion.matches };
+    return { items, now, night: this.#night, still: this.#reducedMotion.matches };
   }
 
   /** Camión bajo el puntero. Los modelos no son una capa consultable: se compara contra su largo en pantalla. */
@@ -931,6 +934,8 @@ export class FleetMapEngine implements FleetMapHandle {
 
   /** Gira el mapa para que la ruta quede de frente. Si la persona lo gira a mano, se respeta. */
   #headUp = true;
+  /** Grados por segundo que viene girando la cámara. */
+  #spin = 0;
   #ahead = false;
   #dragged = false;
 
@@ -979,7 +984,7 @@ export class FleetMapEngine implements FleetMapHandle {
     this.#chaseAt = now;
     let off = 0, turn = 0;
     // Un acercamiento en curso, propio o de la persona, termina primero.
-    if (this.#map.isMoving()) off = Infinity;
+    if (this.#map.isMoving()) { off = Infinity; this.#spin = 0; }
     else {
       const center = this.#map.project(this.#map.getCenter()), at = this.#map.project([p.lon, p.lat]);
       off = Math.hypot(at.x - center.x, at.y - center.y);
@@ -987,12 +992,14 @@ export class FleetMapEngine implements FleetMapHandle {
       const c = this.#map.getCenter();
       if (approxMeters({ lat: c.lat, lon: c.lng }, p) > FLY_PX * metersPerPixel(p.lat, this.#map.getZoom())) { this.#closeIn(); return; }
       const ease = (ms: number) => (this.#reducedMotion.matches ? 1 : 1 - Math.exp(-dt / ms)), k = ease(320), from = this.#map.getBearing();
-      // El giro va más lento que el avance: en las curvas acompaña sin marear.
-      if (this.#headUp && p.facing !== null) turn = ((((p.facing - from) % 360) + 540) % 360) - 180;
-      if (Math.abs(turn) < 0.3) turn = 0;
-      if (off > 0.4 || turn) this.#camera().jumpTo({ center: this.#map.unproject([center.x + (at.x - center.x) * k, center.y + (at.y - center.y) * k]), bearing: from + turn * ease(800) });
+      // El giro va más lento que el avance, y empieza y termina de a poco: en las curvas acompaña sin marear.
+      if (this.#headUp && p.facing !== null) turn = ((((p.facing - from) % 360) + 540) % 360) - 180; else this.#spin = 0;
+      if (Math.abs(turn) < 0.05 && Math.abs(this.#spin) < 0.2) turn = this.#spin = 0;
+      const s = dt / 1000, reduced = this.#reducedMotion.matches;
+      if (turn) this.#spin += (TURN_PULL * TURN_PULL * turn - 2 * TURN_PULL * this.#spin) * s;
+      if (off > 0.08 || turn) this.#camera().jumpTo({ center: this.#map.unproject([center.x + (at.x - center.x) * k, center.y + (at.y - center.y) * k]), bearing: from + (reduced ? turn : this.#spin * s) });
     }
-    if (off > 0.4 || turn || this.#motion.isMoving(now)) this.#chaseFrame = requestAnimationFrame(this.#chaseStep);
+    if (off > 0.08 || turn || this.#motion.isMoving(now)) this.#chaseFrame = requestAnimationFrame(this.#chaseStep);
   };
 
   // ───────── Recorrido ─────────

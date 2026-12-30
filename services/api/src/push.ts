@@ -3,7 +3,9 @@ import * as webpush from 'web-push';
 import { z } from 'zod';
 import { ALLOWED, sha } from './auth.ts';
 import type { Me } from './auth.ts';
+import { loadSettings } from './context.ts';
 import type { Ctx } from './context.ts';
+import { daily, dailyLine, dayOf, hourOf } from './daily.ts';
 import type { Row } from './db.ts';
 import { REPORT } from './messages.ts';
 
@@ -69,6 +71,20 @@ export function createPush(ctx: Ctx, opts: { send?: PushSend | undefined; onErro
     fail(new Error('No se pudo entregar una notificación'));
   }
 
+  /** Hasta qué día ya se armó el resumen. Repetirlo no molesta a nadie, pero son cuentas de más; lo que evita el aviso doble es `push_log`. */
+  let told = '';
+  async function evening(now: Date, subs: Row[]): Promise<Event[]> {
+    const day = dayOf(now), hour = (await loadSettings(db)).alerts.dailyHour;
+    // Si a esa hora el servidor estaba apagado, sale cuando vuelve, el mismo día.
+    if (told === day || hour === null || hourOf(now) < hour) return [];
+    const at = new Date(now), out: Event[] = [];
+    for (const providerId of new Set(subs.map((s) => s.provider_id as string | null))) {
+      const d = await daily(ctx, { providerId: providerId ?? undefined, prices: false, alerts: !providerId }), body = dailyLine(d);
+      if (body) out.push({ key: `d:${day}:${providerId ?? ''}`, at, trip: false, providerId, note: { title: 'Resumen de hoy', body, tag: 'resumen', url: `/reportes?dia=${day}` } });
+    }
+    told = day;
+    return out;
+  }
   async function events(now: Date): Promise<Event[]> {
     const recent = new Date(+now - 30 * 60_000), out: Event[] = [];
     for (const m of await db.query(`select m.id, m.provider_id, m.from_office, m.kind, m.body, m.lat, m.lon, m.created_at, coalesce(nullif(k.model, ''), k.plate) as plate, p.legal_name as provider_name, d.full_name as driver_name
@@ -112,7 +128,7 @@ export function createPush(ctx: Ctx, opts: { send?: PushSend | undefined; onErro
   async function round() {
     const now = ctx.now(), subs = await listeners();
     if (!subs.length) return;
-    const all = await events(now);
+    const all = [...await events(now), ...await evening(now, subs)];
     if (!all.length) return;
     const claimed = new Set((await db.query('insert into push_log(key, at) select k, $2 from unnest($1::text[]) k on conflict (key) do nothing returning key', [all.map((e) => e.key), now])).map((r) => r.key as string));
     await Promise.all(all.filter((e) => claimed.has(e.key)).flatMap((e) => subs.filter((s) => s.provider_id === e.providerId && (s.trips || !e.trip) && +s.created_at < +e.at + 1).map((s) => push(s, e.note))));

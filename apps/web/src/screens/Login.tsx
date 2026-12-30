@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Eye, EyeOff, LoaderCircle, Plus, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, LoaderCircle, Plus, X } from 'lucide-react';
 import { initials } from '../lib/format.ts';
 import { openingView, opensDark } from '../lib/mapview.ts';
 import { homeFor } from '../lib/perms.ts';
-import { askToSave, dontAsk, findProfile, freeTone, readProfiles, removeProfile, saveProfile, TONES, type Profile } from '../lib/profiles.ts';
+import { askToSave, dontAsk, findProfile, freeTone, readProfiles, removeProfile, saveProfile, type Profile } from '../lib/profiles.ts';
 import { login, sessionExpired } from '../lib/session.tsx';
 import type { Session } from '../lib/types.ts';
 import { cx, ErrorState, IconButton, Notice } from '../ui/kit.tsx';
@@ -55,8 +55,7 @@ export function Login() {
   const [saved, setSaved] = useState(readProfiles), [step, setStep] = useState<Step>(() => (readProfiles().length ? 'perfiles' : 'ingreso')), [who, setWho] = useState<Profile | null>(null), [editing, setEditing] = useState(false);
   const [user, setUser] = useState(''), [password, setPassword] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>(null), [shown, setShown] = useState(false), [caps, setCaps] = useState(false);
   const root = useRef<HTMLElement>(null), canvas = useRef<HTMLCanvasElement>(null), card = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null), form = useRef<HTMLFormElement>(null), scene = useRef<Scene | null>(null), button = useRef<HTMLButtonElement>(null), going = useRef(false), center = useRef<() => void>(() => {});
-  const answer = useRef<((save: boolean) => void) | null>(null), before = useRef<{ height: number; face: DOMRect | null } | null>(null), tone = useRef(0);
-  tone.current = who?.tone ?? 0;
+  const answer = useRef<((save: boolean) => void) | null>(null), before = useRef<{ height: number; face: DOMRect | null } | null>(null);
 
   useEffect(() => { const n = (scene.current = startParaguay(canvas.current!, place, () => prepare().then(() => (reduced() ? undefined : scene.current?.ready(opensDark()))))); return () => { n.stop(); scene.current = null; }; }, []);
   useGSAP(() => {
@@ -127,9 +126,10 @@ export function Login() {
     const known = findProfile(me.username);
     if (known) saveProfile({ ...known, name: me.fullName });
     else if (askToSave(me.username)) {
-      setWho({ username: me.username, name: me.fullName, tone: freeTone() }); setBusy(false); scene.current?.hurry(false); go('guardar');
+      const profile: Profile = { username: me.username, name: me.fullName, tone: freeTone() };
+      setWho(profile); setBusy(false); scene.current?.hurry(false); go('guardar');
       const save = await new Promise<boolean>((done) => { answer.current = done; });
-      if (save) saveProfile({ username: me.username, name: me.fullName, tone: tone.current }); else dontAsk(me.username);
+      if (save) saveProfile(profile); else dontAsk(me.username);
     }
     ahead = null;
     const map = !reduced() && !document.hidden && location.pathname === '/' && homeFor(me.role) === '/';
@@ -148,6 +148,13 @@ export function Login() {
     if (innerWidth < 768) (document.activeElement as HTMLElement | null)?.blur();
     setBusy(true); setError(null); setShown(false); going.current = true; center.current(); scene.current?.hurry(true); if (!reduced()) void scene.current?.ready(opensDark());
     try { await login(user, password, ready); } catch (x) { setError(x); setPassword(''); setBusy(false); going.current = false; scene.current?.hurry(false); }
+  };
+  /** La tilde aparece sobre la cara y recién ahí entra. */
+  const keep = async () => {
+    if (!answer.current) return;
+    const mark = body.current?.querySelector('[data-listo]');
+    if (mark && !reduced() && !document.hidden) await Promise.race([gsap.fromTo(mark, { scale: 0, opacity: 1 }, { scale: 1, duration: 0.42, ease: 'back.out(2.2)', overwrite: true }).then(), new Promise((done) => setTimeout(done, 600))]);
+    reply(true);
   };
   const reply = (save: boolean) => { answer.current?.(save); answer.current = null; };
   const onKey = (e: KeyboardEvent) => setCaps(e.getModifierState('CapsLock'));
@@ -201,11 +208,15 @@ export function Login() {
             </>}
             {step === 'ingreso' && <><Title>{greeting()}</Title>{fields}</>}
             {step === 'guardar' && who && <section aria-label="Guardar usuario">
-              <div className="flex items-center gap-4"><Avatar data-cara="destino" name={who.name} tone={who.tone} className="perfil-chica" />
-                <div data-a role="radiogroup" aria-label="Color" className="flex">{Array.from({ length: TONES }, (_, i) => <button key={i} type="button" role="radio" aria-checked={who.tone === i} aria-label={`Color ${i + 1}`} onClick={() => setWho({ ...who, tone: i })} className="perfil-tono"><i data-tono={i} /></button>)}</div></div>
-              <h1 data-a className="title mt-5 text-[24px] leading-tight">¿Guardar tu usuario?</h1>
-              <p data-a className="mt-1.5 text-body text-ink-600">En este equipo. La contraseña no se guarda.</p>
-              <div data-a className="mt-7 flex gap-3"><button type="button" onClick={() => reply(false)} className="entrar entrar-suave">Ahora no</button><button type="button" data-foco="" onClick={() => reply(true)} className="entrar">Guardar</button></div>
+              <div className="flex items-center gap-5">
+                <span className="relative flex-none"><Avatar data-cara="destino" name={who.name} tone={who.tone} className="perfil-guardar" /><i data-listo aria-hidden className="perfil-listo"><Check size={15} strokeWidth={3} /></i></span>
+                <div data-a className="min-w-0"><p className="title truncate text-[24px] leading-tight">{who.name}</p><p className="mt-0.5 truncate text-meta text-ink-500">{who.username}</p></div>
+              </div>
+              <div data-a className="perfil-linea" />
+              <h1 data-a data-foco="" tabIndex={-1} className="text-[18px] font-medium leading-tight tracking-[-.01em] text-ink-800 outline-none">¿Guardar tu usuario?</h1>
+              <p data-a className="mt-1.5 text-body text-ink-600">La próxima vez solo ponés tu contraseña.</p>
+              <div data-a className="mt-7"><button type="button" onClick={() => { void keep(); }} className="entrar">Guardar en este equipo</button></div>
+              <div data-a className="mt-2"><button type="button" onClick={() => reply(false)} className="entrar entrar-luego">Ahora no</button></div>
             </section>}
           </div>
         </div>

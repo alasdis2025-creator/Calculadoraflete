@@ -2,6 +2,8 @@ import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap 
 import { BufferGeometry, Camera, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, Scene, Vector3, WebGLRenderTarget, WebGLRenderer } from 'three';
 import type { ShaderMaterial } from 'three';
 import { mercatorY } from './geo.ts';
+import { moveBody, newBody } from './truck-body.ts';
+import type { Body } from './truck-body.ts';
 import { TRUCK_DIMS, TRUCK_LAMPS, beamMaterial, copyMaterial, flareMaterial, groundGeometry, groundMaterial, tailGeometry, tailMaterial, truckGeometry, truckMaterial } from './truck-model.ts';
 import type { Pt } from './truck-path.ts';
 import { TRUCK_SIZES, leanRad, truckScale } from './truck-scale.ts';
@@ -15,9 +17,11 @@ export interface TruckItem {
   off: boolean; selected: boolean;
   /** En viaje y con datos: lleva las luces prendidas. Detenido, con el freno pisado. */
   lit: boolean; stopped: boolean;
+  /** Reproducción de un viaje: va más rápido que en la realidad, pero se mueve como un camión. */
+  replay?: boolean;
   tail: Pt[]; tailColor: string; tailPx: number; /** Borde, igual al de la línea del mapa. */ tailEdge: string; tailEdgePx: number;
 }
-export interface TruckFrame { items: TruckItem[]; night: boolean; /** Sin animaciones: los cambios son de golpe. */ still: boolean; }
+export interface TruckFrame { items: TruckItem[]; /** Hora de las posiciones: la del cuadro, la misma que usa la cámara. */ now: number; night: boolean; /** Sin animaciones: los cambios son de golpe. */ still: boolean; }
 
 export const TRUCK_LAYER_ID = 'alas-camiones-3d';
 
@@ -76,11 +80,16 @@ function rgb(hex: string): [number, number, number] {
 }
 
 /** Lo que se acuerda de cada camión de un cuadro a otro. */
-interface Memory { /** Giro acumulado de las ruedas. */ angle: number; at: Pt; facing: number | null; /** Grados por segundo, suavizado. */ turning: number; blinkUntil: number; side: number; dust: number; brake: number; /** Píxeles andados: el polvo queda en el piso. */ run: number; /** Cuándo empieza a aparecer. */ born: number; /** Desfase de su onda. */ phase: number; }
+interface Memory { /** Giro acumulado de las ruedas. */ angle: number; at: Pt; body: Body; /** Último cuadro en que se dibujó. */ seen: number; blinkUntil: number; side: number; dust: number; brake: number; /** Píxeles andados: el polvo queda en el piso. */ run: number; /** Cuándo empieza a aparecer. */ born: number; /** Desfase de su onda. */ phase: number; }
 const WARM: readonly [number, number, number] = [1, 0.9, 0.7], RED: readonly [number, number, number] = [1, 0.15, 0.1], AMBER: readonly [number, number, number] = [1, 0.62, 0.1];
 const smooth = (a: number, b: number, v: number) => { const k = Math.min(1, Math.max(0, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
 /** Doblando más rápido que esto prende el guiño. */
 const TURN_DEG_S = 4;
+/** Frena de verdad, en m/s²: prende la luz roja. */
+const BRAKING = -0.7;
+const REPLAY_MS = 14;
+/** Más rápido que esto (radianes por milisegundo) la rueda parece girar para atrás. */
+const MAX_SPIN = 0.027;
 /** Un camión que aparece, o que sale de un grupo, crece hasta su tamaño. */
 const GROW_MS = 420;
 /** Llega pasándose apenas y vuelve. */
@@ -149,7 +158,7 @@ export class TruckLayer implements CustomLayerInterface {
       // Orden de dibujo: cola del recorrido, base con sombra, haz de luz, camiones, destellos.
       this.#ground = new Batch(this.#scene, groundGeometry(), ground, { iBase: 4, iFill: 4, iRing: 3, iWave: 2 });
       this.#tails = new Batch(this.#scene, tailGeometry(), tail, { iTint: 4 });
-      this.#trucks = Object.fromEntries(TRUCK_SIZES.map((s) => [s, new Batch(this.#scene, truckGeometry(s), body, { iState: 2 })])) as Record<TruckSize, Batch>;
+      this.#trucks = Object.fromEntries(TRUCK_SIZES.map((s) => [s, new Batch(this.#scene, truckGeometry(s), body, { iState: 2, iPose: 4 })])) as Record<TruckSize, Batch>;
       this.#beams = new Batch(this.#scene, groundGeometry(), beam, { iBeam: 4, iRear: 4 });
       this.#flares = new Batch(this.#scene, groundGeometry(), flare, { iGlow: 4 });
       this.#tails.mesh.renderOrder = 0; this.#ground.mesh.renderOrder = 1; this.#beams.mesh.renderOrder = 1.5; this.#flares.mesh.renderOrder = 3;
@@ -168,8 +177,8 @@ export class TruckLayer implements CustomLayerInterface {
     if (!map || !renderer || !target || !this.#trucks || !this.#ground || !this.#tails || !this.#beams || !this.#flares) return;
     try {
       if (this.#built !== 'LISTO') { if (this.#built === 'NO') this.#build(renderer, target); return; }
-      const { items, night, still } = this.#frame();
-      const now = performance.now(), dt = Math.min(100, now - this.#last);
+      const { items, night, still, now } = this.#frame();
+      const dt = Math.min(100, Math.max(0, now - this.#last));
       this.#last = now;
       this.#unsettled = false;
       this.#arrivals = 0;
@@ -292,7 +301,7 @@ export class TruckLayer implements CustomLayerInterface {
       const along = s.along * far * size;
       const across = s.across * far * size;
       // Sin ningún dato de dirección se dibuja de costado.
-      const h = ((item.facing ?? 90) * Math.PI) / 180;
+      const h = ((m.body.heading ?? 90) * Math.PI) / 180;
       const right = tilt(Math.cos(h), -Math.sin(h), 0);
       const ahead = tilt(Math.sin(h), Math.cos(h), 0);
       const up = tilt(0, 0, 1);
@@ -303,6 +312,8 @@ export class TruckLayer implements CustomLayerInterface {
       const state = batch.data('iState');
       state[n * 2] = m.angle;
       state[n * 2 + 1] = item.off ? 0.85 : 0;
+      const { pitch, roll, heave, steer } = m.body;
+      batch.data('iPose').set([pitch, roll, heave, steer], n * 4);
 
       column(gm, i, right, 1, ahead, 1, up, 1, x, y);
       const dims = TRUCK_DIMS[item.size];
@@ -321,7 +332,7 @@ export class TruckLayer implements CustomLayerInterface {
       /** Una lámpara: se ve si mira hacia la cámara. */
       const glow = (side: number, [lx, ly, lz]: readonly [number, number, number], color: readonly [number, number, number], power: number, px: number) => {
         if (power < 0.02) return;
-        const [a, b, c] = [side * lx * across, ly * along, lz * across];
+        const [a, b, c] = [side * lx * across, ly * along, (lz + pitch * ly - roll * side * lx + heave) * across];
         column(flares.matrix, glows, [R[0], R[1], 0], px * far, [U[0], U[1], 0], px * far, [0, 0, 1], 1, x + right[0] * a + ahead[0] * b + up[0] * c, y + right[1] * a + ahead[1] * b + up[1] * c);
         flares.matrix[glows * 16 + 14] = right[2] * a + ahead[2] * b + up[2] * c;
         flares.data('iGlow').set([...color, power], glows * 4);
@@ -373,25 +384,26 @@ export class TruckLayer implements CustomLayerInterface {
   /** Las ruedas giran lo que el modelo avanzó en pantalla, y solo si avanzó. `perMeter`: radianes por metro; `px`: píxeles por metro. */
   #remember(item: TruckItem, perMeter: number, px: number, { now, dt, still }: { now: number; dt: number; still: boolean }): Memory {
     let m = this.#memory.get(item.id);
-    if (!m) { this.#memory.set(item.id, (m = { angle: 0, at: item.at, facing: item.facing, turning: 0, blinkUntil: 0, side: 0, dust: 0, brake: Number(item.stopped), run: 0, born: now + Math.min(360, 24 * this.#arrivals++), phase: (this.#memory.size * 0.618) % 1 })); return m; }
-    const moved = m.at[0] !== item.at[0] || m.at[1] !== item.at[1];
+    if (!m) { this.#memory.set(item.id, (m = { angle: 0, at: item.at, body: newBody(item.facing), seen: now, blinkUntil: 0, side: 0, dust: 0, brake: Number(item.stopped), run: 0, born: now + Math.min(360, 24 * this.#arrivals++), phase: (this.#memory.size * 0.618) % 1 })); return m; }
+    const moved = m.at[0] !== item.at[0] || m.at[1] !== item.at[1], gap = now - m.seen, away = gap > 400;
+    let d = 0;
+    m.seen = now;
     if (moved) {
       const rad = Math.PI / 180;
-      const d = Math.hypot((item.at[0] - m.at[0]) * Math.cos(item.at[1] * rad), item.at[1] - m.at[1]) * rad * 6_371_008.8;
-      m.angle = (m.angle - d * perMeter) % (2 * Math.PI);
+      d = Math.hypot((item.at[0] - m.at[0]) * Math.cos(item.at[1] * rad), item.at[1] - m.at[1]) * rad * 6_371_008.8;
+      m.angle = (m.angle - Math.min(d * perMeter, MAX_SPIN * dt)) % (2 * Math.PI);
       m.at = item.at;
       // De lejos casi no avanza en pantalla: el aire pasa igual.
       m.run = (m.run + Math.max(d * px, dt * 0.018)) % 4096;
     }
-    if (still) { m.dust = 0; m.brake = Number(item.stopped); return m; }
+    if (still) { m.dust = 0; m.brake = Number(item.stopped); m.body = newBody(item.facing); return m; }
+    // Volvió a entrar en cuadro: lo que hizo mientras no se veía no lo sacude.
+    if (away) m.body = newBody(item.facing);
+    // En marcha los cuadros ya los pide el movimiento; quieto, falta que se acomode la suspensión.
+    else if (moveBody(m.body, item.facing, item.replay ? Math.min(d, (REPLAY_MS * gap) / 1000) : d, gap) && !moved) this.#unsettled = true;
     m.dust = this.#ease(m.dust, moved && !item.stopped ? 1 : 0, dt, 500);
-    m.brake = this.#ease(m.brake, Number(item.stopped), dt, 160);
-    if (item.facing !== null && m.facing !== null && dt > 0) {
-      const turn = ((((item.facing - m.facing) % 360) + 540) % 360) - 180;
-      m.turning += ((turn * 1000) / dt - m.turning) * Math.min(1, dt / 250);
-      if (moved && Math.abs(m.turning) > TURN_DEG_S) { m.side = Math.sign(m.turning); m.blinkUntil = now + 1300; }
-    }
-    m.facing = item.facing;
+    m.brake = this.#ease(m.brake, Number(item.stopped || m.body.accel < BRAKING), dt, 160);
+    if (moved && Math.abs(m.body.yaw) > TURN_DEG_S) { m.side = Math.sign(m.body.yaw); m.blinkUntil = now + 1300; }
     // Que el guiño no quede prendido si el mapa deja de dibujar.
     if (now < m.blinkUntil) this.#unsettled = true;
     return m;

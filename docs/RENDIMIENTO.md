@@ -68,19 +68,19 @@ El suavizado de bordes se aplicaba a todo el mapa; ahora solo a los camiones. La
 
 ### Animaciones y cambios de pantalla
 
-30 de diciembre de 2026. Edge sin ventana, 1416 × 808, sobre una copia aislada. En esta PC las dos versiones andan entre 57 y 60 cuadros por segundo. La diferencia se ve con el procesador frenado 4 veces (DevTools), dos corridas por versión:
+30 de diciembre de 2026. Edge sin ventana, 1416 × 808, sobre una copia aislada. Medido de nuevo el mismo día con las calles dibujadas: la primera medición las tenía en blanco por un error del servidor de pruebas. En esta PC los cuadros perdidos en el recorrido bajaron de 16 a 5. La diferencia mayor se ve con el procesador frenado 4 veces (DevTools), dos corridas por versión:
 
 | Acción | Antes | Después |
 |---|---|---|
-| Ir a Viajes, cuadros por segundo | 32–34 | 46 |
-| Ir a Ajustes | 53 | 56 |
-| Volver al mapa | 27–29 | 31–33 |
-| Abrir la ficha de un camión | 43 | 45–46 |
-| Cuadros perdidos en el recorrido de 9 acciones | 153–160 | 117–126 |
+| Ir a Viajes, cuadros por segundo | 10–14 | 41 |
+| Ir a Ajustes | 51 | 55 |
+| Volver al mapa | 24–25 | 30–32 |
+| Abrir la ficha de un camión | 43 | 44–47 |
+| Cuadros perdidos en el recorrido de 9 acciones | 187 | 127–134 |
 
 - Las entradas, las marcas de los menús y los cierres los mueve la placa (`element.animate`, en `ui/motion.tsx`). Antes GSAP leía y escribía estilos elemento por elemento: hasta 107 ms al entrar a Viajes.
 - La pantalla anterior se despide en 110 ms mientras se trae la nueva; lo que se cierra deja una copia que se desvanece.
-- Volver al mapa sigue costando un cuadro largo (unos 65 ms en esta PC): el mapa se arma de nuevo.
+- Volver al mapa sigue costando un cuadro largo (unos 50 ms en esta PC): el mapa se arma de nuevo.
 
 ## Qué se cambió
 

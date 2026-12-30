@@ -29,6 +29,7 @@ import { liveTrails } from './trails.ts';
 import * as F from './field.ts';
 import { AccessQuery, AuditQuery, listAccess, listAudit } from './access.ts';
 import * as M from './messages.ts';
+import { dailyFor, DailyQuery } from './daily.ts';
 import { createPush, Endpoint, Subscription } from './push.ts';
 import type { PushSend } from './push.ts';
 import { DETAIL_DIR, DETAIL_ZOOM, detailTiles, inParaguay } from './detail.ts';
@@ -247,6 +248,7 @@ export async function buildApp(o: AppOptions) {
         return rp.header('content-type', mime).header('content-disposition', `attachment; filename="${f.name}"`).send(f.data);
       });
     // ── Reportes de viajes terminados
+    r.get('/reports/daily', roles(AOFP), async (rq) => dailyFor(ctx, rq.me, DailyQuery.parse(rq.query).day));
     r.get('/reports/trips', roles(AOFP), async (rq) => R.tripReport(ctx, rq.me, R.ReportQuery.parse(rq.query)));
     r.get('/reports/trips.pdf', roles(AOFP), async (rq, rp) => {
       const q = R.ReportQuery.parse(rq.query), f = await R.fleetSheet(ctx, rq.me, q);
@@ -304,7 +306,7 @@ export async function buildApp(o: AppOptions) {
     r.put('/settings/:key', roles(A), async (rq) => {
       const { key } = z.object({ key: z.enum(['tracking', 'validation', 'alerts', 'map', 'retention']) }).parse(rq.params), all = await loadSettings(ctx.db);
       const pos = z.number().positive().max(1_000_000), shape: Record<string, z.ZodType> = key === 'map' ? { styleUrl: z.url({ protocol: /^https?$/ }).nullable(), satelliteToken: z.string().trim().min(20).max(2000).regex(/^[\w.~-]+$/).nullable() } : key === 'retention' ? { gpsDays: z.int().min(30).max(36_500).nullable() }
-        : Object.fromEntries(Object.keys(DEFAULT_SETTINGS[key]).map((k) => [k, k === 'minCoverage' ? z.number().min(0).max(1) : k === 'useOdometer' ? z.boolean() : pos]));
+        : Object.fromEntries(Object.keys(DEFAULT_SETTINGS[key]).map((k) => [k, k === 'minCoverage' ? z.number().min(0).max(1) : k === 'useOdometer' ? z.boolean() : k === 'dailyHour' ? z.int().min(0).max(23).nullable() : pos]));
       const value = z.strictObject(shape).partial().parse(rq.body), next: any = { ...all[key], ...value };
       if (key === 'tracking' && !(next.minStopS <= next.longStopS && next.longStopS <= next.alertStopS)) throw bad('PARAMETROS', 'Los tiempos de parada van de menor a mayor.');
       await ctx.db.tx(async (q) => {
