@@ -37,7 +37,7 @@ Errores posibles del GPS en simulación: ±0,2 % en ruta y hasta −3 % en ciuda
 
 1. **Compilar el APK definitivo (con la clave de ALAS y la dirección https) y hacer el protocolo de 16 pruebas** de [apps/mobile/README.md](../apps/mobile/README.md) en teléfonos y camiones reales. Hasta entonces el seguimiento no se puede llamar continuo.
 2. **Borrar la demostración** y apagar `DEMO_TOOLS` antes de cargar datos reales.
-3. **Pasar a la base de esta PC** ([BASE-LOCAL.md](BASE-LOCAL.md)). Está lista y probada con una copia de los datos: tablas iguales, corte brusco, copia y restauración. El servidor sigue en Supabase hasta que se decida el cambio. Las copias quedan en el disco interno: no cubren una rotura del disco.
+3. **Copias fuera de la PC.** La base está en esta PC desde el 30/12/2026 ([BASE-LOCAL.md](BASE-LOCAL.md)), con copia diaria y restauración probada. Las copias quedan en el disco interno: no cubren una rotura del disco.
 4. **Valhalla con el mapa de Paraguay**, si quieren comparar contra la ruta teórica. Sin eso el sistema mide igual, solo por GPS ("Usar odómetro" apagado en Ajustes).
 5. **Validación del aviso de privacidad** que ve el conductor. El texto actual es un borrador.
 
@@ -79,4 +79,4 @@ Lo que está puesto hoy es una propuesta. Los valores se cambian en Ajustes, sal
 | Prioridad de tarifas por ruta y tipo de camión | Supuesto nuestro | Validar con los contratos |
 | Intervalo de GPS | Se ajusta en Ajustes | Más frecuente mide mejor en ciudad y gasta más datos |
 | Google Maps y Waze | Botones que abren el destino, solo en la app del conductor, sin costo. Calculan ruta para auto, no para camión | Ver tráfico dentro del panel requiere cuenta de facturación. Opciones en [MAPAS.md](MAPAS.md) |
-| Identificador de la app | `com.alas.fleet.conductor` | No se puede camb
+| Identificador de la app | `com.alas.fleet.conductor` | No se puede cambiar después de instalarla |

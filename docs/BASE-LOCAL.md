@@ -1,5 +1,7 @@
 # La base en esta PC
 
+En uso desde el 30/12/2026. Supabase quedó intacto, con los datos de ese momento; lo cargado después está solo acá.
+
 PostgreSQL 17.12, gratis y sin tope de espacio. Está en `C:\alas-base`; solo la cuenta de Windows que la instaló y los administradores pueden abrirla, y solo contesta a esta PC (`127.0.0.1:5440`).
 
 | Carpeta | Qué hay |
@@ -8,6 +10,7 @@ PostgreSQL 17.12, gratis y sin tope de espacio. Está en `C:\alas-base`; solo la
 | `datos` | La base. No tocar ni copiar a mano |
 | `copias` | Las copias de seguridad |
 | `claves.env` | Las claves. No compartir ni subir |
+| `env-supabase.txt` | La configuración anterior, por si hay que volver. También tiene claves |
 
 El servidor la prende, la vigila y la apaga con él. Se usa cuando `services/api/.env` tiene:
 
@@ -36,4 +39,9 @@ npm run base -w @alas/api -- copiar
 2. Ejecutar, con el archivo que corresponda:
 
 ```powershell
-npm run base -w @alas/api -- recuperar C:\alas-ba
+npm run base -w @alas/api -- recuperar C:\alas-base\copias\ARCHIVO.dump --si
+```
+
+3. Prender el servidor.
+
+Lo que había antes no se borra: queda aparte dentro de la base, en `antes_…`. Si la copia está dañada, todo queda como estaba.
