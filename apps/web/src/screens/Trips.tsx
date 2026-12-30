@@ -9,7 +9,7 @@ import { api, useMe } from '../lib/session.tsx';
 import type { LiveTruck, Trip } from '../lib/types.ts';
 import { statusText, TRUCK_STATUS, truckStatus } from '../map/truck-status.ts';
 import { FilterBar, Pick, PickPeriod, useFilters } from '../ui/FilterBar.tsx';
-import { Button, buttonClass, cx, ErrorState, Loading, Page, useNow } from '../ui/kit.tsx';
+import { Badge, Button, buttonClass, cx, ErrorState, Loading, Page, useNow } from '../ui/kit.tsx';
 import { useAppear } from '../ui/motion.tsx';
 import { TripCities } from './TripCities.tsx';
 import { TruckGlyph } from '../ui/TruckGlyph.tsx';
@@ -79,11 +79,11 @@ export function Trips() {
             main={plan ? `${dateTime(plan.scheduledFor).slice(0, 5)} · ${dateTime(plan.scheduledFor).slice(11)}` : <span className="text-body font-medium text-ink-600">Disponible</span>} sub={plan?.scheduledFor && (Date.parse(plan.scheduledFor) > now ? `Sale en ${duration(Math.ceil((Date.parse(plan.scheduledFor) - now) / 60_000) * 60)}` : 'Sin iniciar')} action={starts && <Link to={`/?camion=${t.truckId}&iniciar=1`} aria-label={`Iniciar viaje con ${t.plate}`} className={buttonClass('primary', true)}><Play size={12} fill="currentColor" aria-hidden />Iniciar</Link>} />; })}
         </Column>}
         <Column title="En curso" color={COLOR.EN_CURSO} count={n(going.rows, going.hasMore)} error={going.rows ? null : going.error} retry={going.retry} loading={!going.rows} empty="Ninguno">
-          {(going.rows ?? []).map((t) => { const l = by.get(t.truckId), s = l?.tripId === t.id ? truckStatus(l) : null, tint = s ? TRUCK_STATUS[s].color : COLOR.EN_CURSO; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={t.plate} tint={tint} glyph={<TruckGlyph {...(l ? { size: sizeOf(l) } : {})} color={tint} />} state={s && l && <Live t={l} now={now} />} who={`${t.driverName} · ${t.providerName}`}
+          {(going.rows ?? []).map((t) => { const l = by.get(t.truckId), s = l?.tripId === t.id ? truckStatus(l) : null, tint = s ? TRUCK_STATUS[s].color : COLOR.EN_CURSO; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={t.plate} tint={tint} glyph={<TruckGlyph {...(l ? { size: sizeOf(l) } : {})} color={tint} />} state={t.demo ? <Badge tone="violet">Prueba</Badge> : s && l && <Live t={l} now={now} />} who={`${t.driverName} · ${t.providerName}`}
             main={km(l?.tripId === t.id ? l.distanceM : t.gpsM)} sub={<>{t.startedAt && duration((now - Date.parse(t.startedAt)) / 1000)}</>} action={seesLive && <>{seesLive && <Button small kind="primary" aria-label={`Ver recorrido de ${t.plate}`} icon={<RouteIcon size={14} aria-hidden />} onClick={() => setDetail(t)}>Ver recorrido</Button>}<Link to={`/?camion=${t.truckId}`} aria-label={`Ver ${t.plate} en vivo`} className={buttonClass('danger', true)}><Radio size={14} aria-hidden className="motion-safe:animate-pulse" />En vivo</Link></>} />; })}
         </Column>
         <Column title={status === 'ANULADO' ? 'Anulados' : 'Finalizados'} color={status === 'ANULADO' ? COLOR.ANULADO : COLOR.FINALIZADO} count={n(done.rows, done.hasMore)} error={done.rows ? null : done.error} retry={done.retry} loading={!done.rows} empty="Ninguno">
-          {[...(done.rows ?? []).map((t) => { const state = t.status === 'ANULADO' ? 'ANULADO' as const : 'FINALIZADO' as const; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={t.plate} tint={COLOR[state]} glyph={<TruckGlyph color={COLOR[state]} />} state={t.status === 'EN_REVISION' && 'A revisar'} who={`${t.driverName} · ${t.providerName}`}
+          {[...(done.rows ?? []).map((t) => { const state = t.status === 'ANULADO' ? 'ANULADO' as const : 'FINALIZADO' as const; return <Tile key={t.id} to={`/viajes/${t.id}`} label={`Viaje ${t.code}`} plate={t.plate} tint={COLOR[state]} glyph={<TruckGlyph color={COLOR[state]} />} state={t.demo ? <Badge tone="violet">Prueba</Badge> : t.status === 'EN_REVISION' && 'A revisar'} who={`${t.driverName} · ${t.providerName}`}
             main={km(t.recognizedM ?? t.gpsM)} sub={<>{t.finishedAt && <span title={dateTime(t.finishedAt)}>{ago(t.finishedAt, now)}</span>}</>} action={state === 'FINALIZADO' && seesLive && <Button small kind="primary" aria-label={`Ver recorrido de ${t.plate}`} icon={<RouteIcon size={14} aria-hidden />} onClick={() => setDetail(t)}>Ver recorrido</Button>} />; }),
             ...(done.hasMore ? [<li key="mas" className="py-1 text-center"><Button small busy={done.loadingMore} onClick={() => { void done.loadMore(); }}>Ver más</Button></li>] : [])]}
         </Column>

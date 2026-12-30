@@ -20,13 +20,13 @@ export function rememberTrail(ctx: Ctx, tripId: string, m: Measured | null, trac
 const TOLERANCE_M = 6;
 /** Recorrido de cada viaje en curso, para dibujar. Solo puntos válidos; en un hueco sin señal la línea se corta. */
 export async function liveTrails(ctx: Ctx, providerId?: string): Promise<Trail[]> {
-  const trips = await ctx.db.query(`select id, truck_id, provider_id from trips where status = 'EN_CURSO' order by id`), s = await loadSettings(ctx.db), cfg = JSON.stringify(s.tracking), seen = of(ctx);
+  const trips = await ctx.db.query(`select id, truck_id, provider_id, demo from trips where status = 'EN_CURSO' order by id`), s = await loadSettings(ctx.db), cfg = JSON.stringify(s.tracking), seen = of(ctx);
   const live = new Set(trips.map((t) => t.id));
   keepOnly(ctx.db, live);
   for (const id of seen.keys()) if (!live.has(id)) seen.delete(id);
   const out: Trail[] = [];
   for (const t of trips) {
-    if (providerId && t.provider_id !== providerId) continue;
+    if (providerId && (t.demo || t.provider_id !== providerId)) continue;
     let hit = seen.get(t.id);
     // La promesa queda guardada: dos paneles a la vez esperan la misma medición.
     if (hit?.cfg !== cfg) { hit = { cfg, lines: measureTrip(ctx.db, ctx.db, t.id, s).then(linesOf) }; seen.set(t.id, hit); hit.lines.catch(() => seen.delete(t.id)); }

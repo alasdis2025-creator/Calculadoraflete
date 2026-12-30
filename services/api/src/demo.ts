@@ -11,9 +11,9 @@ import type { Ctx } from './context.ts';
 import type { Db } from './db.ts';
 import { handleSync } from './sync.ts';
 
-type Dest = 'cde' | 'ovi' | 'enc';
+export type Dest = 'cde' | 'ovi' | 'enc';
 /** Viaje de la demo que sigue avanzando. `still`: detenido, comunica sin moverse. */
-export interface Moving { tripId: string; truckId: string; driverId: string; userId: string; dest: Dest; still?: boolean }
+export interface Moving { tripId: string; truckId: string; driverId: string; userId: string; dest: Dest; still?: boolean; /** Termina al llegar, en vez de volver. */ once?: boolean }
 export interface DemoOptions { db: Db; password: string; /** Antepuesto a los usuarios, para no chocar con los reales. */ prefix?: string; log?: (s: string) => void; app?: Partial<AppOptions> }
 const R = 6_371_008.8, rad = Math.PI / 180;
 const dist = (a: number[], b: number[]) => { const x = (b[1]! - a[1]!) * rad * Math.cos(((a[0]! + b[0]!) / 2) * rad), y = (b[0]! - a[0]!) * rad; return Math.hypot(x, y) * R; };
@@ -128,7 +128,9 @@ function locate(d: Dest, at: [number, number]): number {
   }
   return s;
 }
-function pointAt(d: Dest, s: number, dir: 1 | -1) {
+export const routeLength = (d: Dest) => LINES[d].cum.at(-1)!;
+export const routeEnd = (d: Dest) => { const [lat, lon] = LINES[d].line.at(-1)!; return { lat, lon }; };
+export function pointAt(d: Dest, s: number, dir: 1 | -1) {
   const { line, cum } = LINES[d]; let i = 0; while (i < line.length - 2 && cum[i + 1]! <= s) i++;
   const a = line[i]!, b = line[i + 1]!, f = (s - cum[i]!) / (cum[i + 1]! - cum[i]! || 1), h = Math.atan2((b[1] - a[1]) * Math.cos(a[0] * rad), b[0] - a[0]) / rad;
   return { lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f, heading: (h + (dir < 0 ? 180 : 0) + 360) % 360 };
@@ -148,10 +150,12 @@ export async function moveDemo(ctx: Ctx, progress: Progress): Promise<void> {
       if (!m.still) { at.s += at.dir * (KMH / 3.6) * (every / 1000); if (at.s >= total) { at.s = total; at.dir = -1; } else if (at.s <= 0) { at.s = 0; at.dir = 1; } }
       const p = m.still ? { lat: last.lat as number, lon: last.lon as number, heading: 0 } : pointAt(m.dest, at.s, at.dir);
       points.push({ id: randomUUID(), tripId: m.tripId, truckId: m.truckId, seq: ++seq, lat: p.lat, lon: p.lon, deviceTime: new Date(t).toISOString(), accuracyM: 6, speedMps: m.still ? 0 : KMH / 3.6, headingDeg: p.heading, altitudeM: 150, source: 'APP_ANDROID', batteryPct: 85, online: true, mocked: false });
+      if (m.once && !m.still && at.s >= total) break;
     }
     if (!points.length) continue;
     const me: Me = { id: m.userId, username: 'demo', fullName: 'DEMO', role: 'CONDUCTOR', driverId: m.driverId, providerId: null, privacyAcceptedAt: null };
     await handleSync(ctx, me, { batchId: randomUUID(), deviceId: 'demo', sentAt: new Date(now).toISOString(), pendingAfter: 0, starts: [], points, events: [], finishes: [] });
     progress.set(m.tripId, at);
+    if (m.once && !m.still && at.s >= total) await handleSync(ctx, me, { batchId: randomUUID(), deviceId: 'demo', sentAt: new Date(now).toISOString(), pendingAfter: 0, starts: [], points: [], events: [], finishes: [{ tripId: m.tripId, finishedAt: points.at(-1)!.deviceTime, odometerEndKm: null, notes: null, lastSeq: seq }] });
   }
 }

@@ -5,10 +5,9 @@ import { fullTrip, PASS, setup } from './helpers.ts';
 const wait = async (e: Awaited<ReturnType<typeof setup>>) => { for (let i = 0; i < 600; i++) { const s = await e.ok('admin', 'GET', '/data'); if (s.state !== 'CARGANDO') return s; await new Promise((r) => setTimeout(r, 200)); } throw new Error('no terminó'); };
 const del = (scope: string, over = {}) => ({ scope, confirm: 'BORRAR', password: PASS, ...over });
 
-test('apagado: no se carga ni se borra nada', async () => {
+test('apagado: no se borra nada', async () => {
   const e = await setup();
   assert.equal((await e.ok('admin', 'GET', '/data')).enabled, false);
-  assert.equal((await e.call('admin', 'POST', '/data/demo')).status, 403);
   assert.equal((await e.call('admin', 'POST', '/data/wipe', del('TODO'))).body.error.code, 'APAGADO');
   await e.close();
 });
@@ -19,7 +18,6 @@ test('borrar pide administrador, la palabra y la contraseña', async () => {
   assert.equal((await e.call('admin', 'POST', '/data/wipe', del('TODO', { confirm: 'borrar' }))).status, 400);
   const bad = await e.call('admin', 'POST', '/data/wipe', del('TODO', { password: 'otra-clave-123' }));
   assert.deepEqual([bad.status, bad.body.error.code], [403, 'CLAVE']);
-  assert.equal((await e.call('admin', 'POST', '/data/demo')).body.error.code, 'CON_DATOS');
   assert.equal((await e.db.query('select count(*)::int as n from trucks'))[0]!.n, 2);
   await e.close();
 });
@@ -41,34 +39,37 @@ test('borrar el historial: se van viajes y pagos aunque estén pagados; quedan l
   await e.close();
 });
 
-test('demo completa: borrar todo, cargar, mover los camiones y volver a empezar', { timeout: 180_000 }, async () => {
-  const e = await setup(null, { demoTools: true }); e.clock.t = Date.now(); await e.relogin();
-  const zero = await e.ok('admin', 'POST', '/data/wipe', del('TODO'));
-  assert.deepEqual([zero.state, zero.counts.trucks], ['VACIA', 0]);
-  assert.deepEqual((await e.db.query('select username from users order by 1')).map((r) => r.username), ['admin', 'admin2']);
-  assert.equal((await e.call('oper', 'GET', '/live')).status, 401);
-
-  assert.equal((await e.call('admin', 'POST', '/data/demo')).status, 202);
-  assert.equal((await e.call('admin', 'POST', '/data/wipe', del('TODO'))).body.error.code, 'CARGANDO');
-  const demo = await wait(e);
-  assert.deepEqual([demo.state, demo.error, demo.counts.trucks, demo.counts.providers, demo.counts.trips, demo.counts.settlements], ['DEMO', null, 7, 3, 13, 1]);
-  // Las cuentas de la demo no abren con la clave publicada en el repositorio.
-  assert.equal((await e.call(null, 'POST', '/auth/login', { username: 'demo.operador', password: 'demo-alas-2026' })).status, 401);
-  assert.equal((await e.db.query(`select active from users where username = 'demo.admin'`))[0]!.active, false);
-
-  // Sin nadie mirando no avanza; con el panel abierto, sí.
-  const pts = async () => (await e.db.query('select count(*)::int as n from gps_points'))[0]!.n as number, before = await pts();
-  e.clock.t = Date.now() + 5 * 60_000; await e.moveDemo(); assert.equal(await pts(), before);
-  await e.ok('admin', 'GET', '/live'); await e.moveDemo(); const after = await pts(); assert.ok(after > before + 10, `${after - before}`);
-  await e.processDirty();
-  const gaps = await e.db.query(`select max(speed) as v from (select sqrt(power((lat - lag(lat) over w) * 111000, 2) + power((lon - lag(lon) over w) * 100000, 2)) / nullif(extract(epoch from device_time - lag(device_time) over w), 0) as speed from gps_points p join trips t on t.id = p.trip_id where t.status = 'EN_CURSO' and p.device_time > now() - interval '1 minute' window w as (partition by trip_id order by device_time)) x`);
-  assert.ok(Number(gaps[0]!.v) < 45, `sin saltos: ${gaps[0]!.v} m/s`);
-  // Horas después, con el servidor recién despierto, sigue por la ruta y no llena la base.
-  e.clock.t += 20 * 3600_000; await e.relogin(); await e.ok('admin', 'GET', '/live'); await e.moveDemo(); assert.ok((await pts()) - after <= 3 * 181);
-
-  const end = await e.ok('admin', 'POST', '/data/wipe', del('TODO'));
-  assert.deepEqual([end.state, end.counts], ['VACIA', { trips: 0, trucks: 0, providers: 0, settlements: 0, messages: 0 }]);
-  assert.equal((await e.db.query(`select count(*)::int as n from users where username like 'demo.%'`))[0]!.n, 0);
-  assert.equal((await e.call('admin', 'POST', '/data/demo')).status, 202); assert.equal((await wait(e)).state, 'DEMO');
+test('demostración: usa camiones reales sin viajes, no toca plata ni reportes, y se saca entera', { timeout: 60_000 }, async () => {
+  const e = await setup(null, {}, false); e.clock.t = Date.now(); await e.relogin();
+  await e.ok('admin', 'POST', '/tariffs', { pricePerKm: '1000', currency: 'PYG', validFrom: '2026-01-01' });
+  for (let i = 0; i < 5; i++) await e.ok('admin', 'POST', '/trucks', { plate: `ZZZ10${i}`, providerId: i % 2 ? e.prov.id : e.prov2.id, vehicleType: 'CAMION_MEDIANO' });
+  await e.db.query("insert into trips(id, provider_id, truck_id, driver_id, status, scheduled_for) values (gen_random_uuid(),$1,$2,$3,'PROGRAMADO',now())", [e.prov.id, e.a.truck.id, e.a.driver.id]);
+  assert.equal((await e.call('oper', 'POST', '/data/demo')).status, 403);
+  const on = await e.ok('admin', 'POST', '/data/demo'); assert.equal(on.demo, true);
+  assert.equal((await e.call('admin', 'POST', '/data/demo')).body.error.code, 'YA_CARGADA');
+  await e.processDirty(); await e.processDirty();
+  const demo = await e.db.query('select t.id, t.status, t.gps_m, t.truck_id, k.plate from trips t join trucks k on k.id = t.truck_id where t.demo order by t.code');
+  assert.equal(demo.length, 5); assert.ok(!demo.some((r) => r.truck_id === e.a.truck.id), 'el que ya tiene viajes no se usa');
+  assert.deepEqual(demo.map((r) => r.status), ['EN_CURSO', 'EN_CURSO', 'EN_CURSO', 'FINALIZADO', 'FINALIZADO']); assert.ok(demo.every((r) => r.gps_m > 40_000), JSON.stringify(demo));
+  // Nada de plata, ni a mano.
+  assert.equal((await e.call('admin', 'POST', `/trips/${demo[3]!.id}/approve`)).body.error.code, 'ES_PRUEBA');
+  assert.equal((await e.call('admin', 'POST', `/trips/${demo[3]!.id}/adjust`, { correctedKm: 10, correctedM: 10_000, reason: 'motivo largo de prueba' })).status >= 400, true);
+  const d = await e.ok('admin', 'GET', '/dashboard'); assert.deepEqual([d.distanceM, d.tripsFinished, d.estimatedMinor.PYG], [0, 0, '0']);
+  assert.ok((await e.ok('admin', 'GET', '/live')).items.some((x: any) => x.demo && x.plate === demo[0]!.plate));
+  assert.ok((await e.ok('admin', 'GET', '/trips?limit=50')).items.some((x: any) => x.demo));
+  // Avanza con el panel abierto y termina al llegar.
+  const n = async () => (await e.db.query('select count(*)::int as n from gps_points'))[0]!.n as number, was = await n();
+  e.clock.t += 5 * 60_000; await e.ok('admin', 'GET', '/live'); await e.moveDemo(); assert.ok((await n()) > was + 10);
+  for (let i = 0; i < 6; i++) { e.clock.t += 2 * 3600_000; await e.relogin(); await e.ok('admin', 'GET', '/live'); await e.moveDemo(); }
+  assert.deepEqual((await e.db.query('select status from trips where demo order by code')).map((r) => r.status).slice(0, 3), ['FINALIZADO', 'FINALIZADO', 'EN_CURSO']);
+  const end = await n(); e.clock.t += 3600_000; await e.ok('admin', 'GET', '/live'); await e.moveDemo(); assert.ok((await n()) - end <= 61, 'solo sigue el detenido');
+  // Sale de verdad con el camión de una prueba: la prueba se corta.
+  const k = demo[2]!.truck_id, prov = (await e.db.query('select provider_id from trucks where id = $1', [k]))[0]!.provider_id, dr = await e.ok('admin', 'POST', '/drivers', { fullName: 'Chofer Real', providerId: prov });
+  const opts = await e.ok('admin', 'GET', '/trips/start-options'); assert.equal(opts.trucks.find((x: any) => x.id === k).tripId, null); assert.ok(!opts.drivers.some((x: any) => /prueba/.test(x.fullName)));
+  const real = await e.call('admin', 'POST', '/trips/start', { truckId: k, driverId: dr.id }); assert.equal(real.status, 201, JSON.stringify(real.body));
+  assert.equal((await e.db.query('select status from trips where id = $1', [demo[2]!.id]))[0]!.status, 'ANULADO');
+  const off = await e.ok('admin', 'POST', '/data/demo/stop'); assert.equal(off.demo, false);
+  assert.equal((await e.db.query('select count(*)::int as n from trips where demo'))[0]!.n, 0); assert.equal((await e.db.query('select count(*)::int as n from drivers where demo'))[0]!.n, 0); assert.equal(await n(), 0);
+  assert.equal((await e.db.query('select status from trips where id = $1', [real.body.trip.id]))[0]!.status, 'EN_CURSO'); assert.equal((await e.db.query('select count(*)::int as n from trucks'))[0]!.n, 7);
   await e.close();
 });

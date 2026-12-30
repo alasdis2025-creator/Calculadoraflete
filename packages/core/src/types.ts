@@ -107,7 +107,7 @@ export interface DriverEvent { id: Uuid; tripId: Uuid; kind: DriverEventKind; oc
 export interface SyncBatch { batchId: Uuid; deviceId: string; sentAt: IsoTime; pendingAfter: number; starts: TripStart[]; points: GpsPoint[]; events: DriverEvent[]; finishes: TripFinish[]; }
 export interface SyncReject { id: Uuid; code: string; message: string; /** false: no reintentar; conservar en el teléfono y mostrarlo. */ retryable: boolean; }
 /** Solo lo que figura en `acked` está guardado de forma durable; recién ahí el móvil lo marca sincronizado. */
-export interface SyncAck { batchId: Uuid; serverTime: IsoTime; acked: { starts: Uuid[]; points: Uuid[]; events: Uuid[]; finishes: Uuid[] }; rejected: SyncReject[]; config: TrackingConfig; }
+export interface SyncAck { batchId: Uuid; serverTime: IsoTime; acked: { starts: Uuid[]; points: Uuid[]; events: Uuid[]; finishes: Uuid[] }; rejected: SyncReject[]; config: TrackingConfig; /** Cambia cuando la base volvió a una copia: el teléfono manda de nuevo lo que todavía guarda. */ epoch?: string; }
 
 // ───────── Distancias y liquidación ─────────
 export type Currency = 'PYG' | 'USD';

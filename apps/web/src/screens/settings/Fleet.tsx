@@ -35,7 +35,7 @@ export function Fleet() {
   const [picked, setPicked] = useState(''), [editing, setEditing] = useState<Editing | null>(null), [wanted, setWanted] = useState(''), close = () => setEditing(null);
   const list = useMemo(() => [...(providers.data ?? [])].sort((a, b) => Number(b.active) - Number(a.active)), [providers.data]), current = list.find((p) => p.id === picked) ?? list[0];
   // El recién creado queda elegido en cuanto llega la lista nueva.
-  useEffect(() => { const p = wanted && list.find((x) => x.ruc === wanted); if (p) { setPicked(p.id); setWanted(''); } }, [list, wanted]);
+  useEffect(() => { const p = wanted && list.find((x) => x.legalName === wanted); if (p) { setPicked(p.id); setWanted(''); } }, [list, wanted]);
   const active = useOptions(providers.data?.filter((p) => p.active), (p) => p.legalName), accounts = useOptions(users?.filter((u) => u.role === 'CONDUCTOR'), (u) => `${u.fullName} (${u.username})`);
   const error = providers.error ?? trucks.error ?? drivers.error, ready = providers.data && trucks.data && drivers.data, rail = useRef<HTMLUListElement>(null);
   useAppear(rail, { from: { x: -14 }, each: 0.035 });
@@ -147,7 +147,7 @@ function Board({ provider, trucks, drivers, canEdit, edit, show }: { show: (v: V
     <section ref={box} aria-label={provider.legalName} className="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" onKeyDown={(e) => { if (e.key === 'Escape') { setHold(null); setWaiting(null); } }}>
       <header className="dialogo-cabeza flex shrink-0 flex-wrap items-center gap-x-4 gap-y-3 px-6 pb-4 pt-5 max-md:px-4">
         <span className="min-w-0 flex-1 basis-52"><h3 className="flex items-center gap-1.5"><b className="title truncate text-[22px]">{provider.legalName}</b>{canEdit && <IconButton label={`Editar ${provider.legalName}`} onClick={() => edit({ kind: 'provider', row: provider })}><Pencil size={15} aria-hidden /></IconButton>}</h3>
-          <span className="flex flex-wrap items-center gap-x-3 text-meta tabular-nums text-ink-500">RUC {provider.ruc}{provider.phone && <span className="flex items-center gap-1"><Phone size={12} aria-hidden />{provider.phone}</span>}{!provider.active && <Badge>Inactivo</Badge>}</span></span>
+          <span className="flex flex-wrap items-center gap-x-3 text-meta tabular-nums text-ink-500">{provider.ruc ? `RUC ${provider.ruc}` : <Badge tone="amber">Falta RUC</Badge>}{provider.phone && <span className="flex items-center gap-1"><Phone size={12} aria-hidden />{provider.phone}</span>}{!provider.active && <Badge>Inactivo</Badge>}</span></span>
         <div className="flex gap-1.5">{([['Camiones', b.trucks.length, 'camiones'], ['Conductores', b.drivers.length, 'conductores']] as const).map(([k, n, to]) => <button key={k} type="button" title={`Ver ${to}`} onClick={() => show(to, provider.legalName)} className={cx(TILE, 'bg-white/80 text-ink-900 shadow-e1 transition hover:-translate-y-0.5 hover:shadow-e2 active:scale-95')}><b className={TILE_N}>{n}</b><span className={TILE_K}>{k}</span></button>)}
           <p className={cx(TILE, b.trucks.length > 0 && joined === b.trucks.length ? 'bg-emerald-50 text-emerald-800' : 'bg-white/80 text-ink-900 shadow-e1')}><b className={TILE_N}>{joined}<span className="text-body text-ink-500">/{b.trucks.length}</span></b><span className={TILE_K}>Unidos</span></p></div>
         {canEdit && provider.active && <Button icon={<Layers size={16} aria-hidden />} onClick={() => edit({ kind: 'more', provider })}>Añadir varios</Button>}
@@ -185,9 +185,9 @@ function Stepper({ label, value, onChange }: { label: string; value: number; onC
   );
 }
 /** Un proveedor nuevo, o más camiones y conductores para uno. Cada fila es un camión con su conductor: ya quedan unidos. */
-function SetupForm({ provider, onClose, onDone }: { provider?: Provider; onClose: () => void; onDone?: (ruc: string) => void }) {
+function SetupForm({ provider, onClose, onDone }: { provider?: Provider; onClose: () => void; onDone?: (name: string) => void }) {
   const save = useKeep(), [f, setF] = useState({ legalName: '', ruc: '', phone: '' }), [trucks, setTrucks] = useState(1), [drivers, setDrivers] = useState(1), [all, setAll] = useState<Unit[]>([UNIT]), [tried, setTried] = useState(false), box = useRef<HTMLUListElement>(null);
-  const count = Math.max(trucks, drivers), rows = Array.from({ length: count }, (_, i) => all[i] ?? UNIT), errors = tried ? unitErrors(rows, trucks, drivers) : [], bad = !provider && (!f.legalName.trim() || !f.ruc.trim());
+  const count = Math.max(trucks, drivers), rows = Array.from({ length: count }, (_, i) => all[i] ?? UNIT), errors = tried ? unitErrors(rows, trucks, drivers) : [], bad = !provider && !f.legalName.trim();
   useAppear(box, { from: { y: 14 }, each: 0.05 });
   const put = (i: number, k: keyof Unit) => (e: { target: { value: string } }) => setAll((old) => Array.from({ length: Math.max(old.length, i + 1) }, (_, j) => ({ ...(old[j] ?? UNIT), ...(j === i ? { [k]: e.target.value } : {}) })));
   return (
@@ -195,12 +195,12 @@ function SetupForm({ provider, onClose, onDone }: { provider?: Provider; onClose
       setTried(true);
       if (bad || unitErrors(rows, trucks, drivers).some((e) => e.plate || e.driverName)) return false;
       const name = provider?.legalName ?? f.legalName.trim();
-      await save({ method: 'post', path: '/providers/setup', body: { ...(provider ? { providerId: provider.id } : { provider: { legalName: name, ruc: f.ruc.trim(), phone: f.phone.trim() || null } }), units: unitsBody(rows, trucks, drivers) }, label: `Proveedor ${name}` }, provider ? 'Agregado' : 'Proveedor creado', 'catalog', 'live');
-      onDone?.(f.ruc.trim());
+      await save({ method: 'post', path: '/providers/setup', body: { ...(provider ? { providerId: provider.id } : { provider: { legalName: name, ruc: f.ruc.trim() || null, phone: f.phone.trim() || null } }), units: unitsBody(rows, trucks, drivers) }, label: `Proveedor ${name}` }, provider ? 'Agregado' : 'Proveedor creado', 'catalog', 'live');
+      onDone?.(name);
     }}>
       {!provider && <div className="grid gap-3 md:grid-cols-[2fr_1fr_1fr]">
         <Field label="Razón social" required error={tried && !f.legalName.trim() ? 'Completá este dato.' : null}><Input autoFocus maxLength={200} value={f.legalName} onChange={(e) => setF({ ...f, legalName: e.target.value })} /></Field>
-        <Field label="RUC" required error={tried && !f.ruc.trim() ? 'Completá este dato.' : null}><Input maxLength={20} value={f.ruc} onChange={(e) => setF({ ...f, ruc: e.target.value })} /></Field>
+        <Field label="RUC"><Input maxLength={20} value={f.ruc} onChange={(e) => setF({ ...f, ruc: e.target.value })} /></Field>
         <Field label="Teléfono"><Input type="tel" maxLength={40} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
       </div>}
       <div className="grid gap-3 md:grid-cols-2"><Stepper label="Camiones" value={trucks} onChange={setTrucks} /><Stepper label="Conductores" value={drivers} onChange={setDrivers} /></div>

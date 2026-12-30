@@ -90,7 +90,7 @@ export async function processTrip(ctx: Ctx, tripId: string): Promise<string | nu
       // El reloj del teléfono fija la hora de salida, y con ella la tarifa. La hora del GPS la confirma.
       const ok = new Set(m?.result.verdicts.filter((x) => x.verdict === 'OK').map((x) => x.id)), first = m?.points.find((p) => ok.has(p.id));
       if (first && Math.abs(+new Date(first.deviceTime) - +t.started_at) > 30 * 60_000) reasons.push('HORA_DE_SALIDA_NO_COINCIDE_CON_GPS');
-      const overlap = await q.query(`select id, review_reasons ? 'SE_SUPERPONE_CON_OTRO_VIAJE' as known, status from trips where id <> $1 and (truck_id = $2 or driver_id = $3) and status not in ('PROGRAMADO','ANULADO')
+      const overlap = await q.query(`select id, review_reasons ? 'SE_SUPERPONE_CON_OTRO_VIAJE' as known, status from trips where id <> $1 and not demo and (truck_id = $2 or driver_id = $3) and status not in ('PROGRAMADO','ANULADO')
         and started_at < $5 and coalesce(finished_at, 'infinity') > $4`, [tripId, t.truck_id, t.driver_id, t.started_at, t.finished_at]);
       if (overlap.length) {
         reasons.push('SE_SUPERPONE_CON_OTRO_VIAJE');

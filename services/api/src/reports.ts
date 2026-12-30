@@ -53,7 +53,7 @@ export async function priceTrips(q: Q, ids: string[]): Promise<Map<string, { pri
 /** El supervisor (OPERADOR) no ve importes, igual que en el resto del sistema. El proveedor ve los de sus propios viajes. */
 const seesPrices = (me: Me) => me.role !== 'OPERADOR';
 export async function tripReport(ctx: Ctx, me: Me, f: z.infer<typeof ReportQuery>) {
-  const scope = scopeOf(me), all = { ...f, ...(scope ? { providerId: scope } : {}), limit: MAX, offset: 0 };
+  const scope = scopeOf(me), all = { ...f, real: true, ...(scope ? { providerId: scope } : {}), limit: MAX, offset: 0 };
   const { items, nextCursor } = await listTrips(ctx, { ...all, status: LISTED }), review = (await listTrips(ctx, { ...all, status: 'EN_REVISION' })).items.length;
   const prices = seesPrices(me) ? await priceTrips(ctx.db, items.map((t: any) => t.id)) : null;
   const total = { PYG: 0n, USD: 0n };

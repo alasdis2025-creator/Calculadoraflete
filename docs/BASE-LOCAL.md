@@ -21,6 +21,12 @@ DB_HOME=C:/alas-base
 BACKUP_TO=(opcional: carpeta de otra unidad; tiene que existir)
 ```
 
+## Ver las tablas
+
+Ícono **ALAS Base de datos** del Escritorio (pgAdmin). Abrir ALAS → ALAS Fleet → Bases de Datos → alas → Esquemas → public → Tablas. Botón derecho en una tabla → Ver/Editar Datos → Todas las Filas.
+
+Entra con el usuario `mirar`, que solo lee: los cambios se hacen desde el sistema, donde quedan registrados. Su acceso está en `mirar.pass` y la configuración en `pgadmin`.
+
 ## Copias
 
 Una por día después de las 20:00, o al prender la PC si a esa hora estaba apagada. Cada una se revisa antes de darla por buena. Se guardan 14 días, después una por semana hasta 8 semanas y una por mes hasta un año.
@@ -44,4 +50,4 @@ npm run base -w @alas/api -- recuperar C:\alas-base\copias\ARCHIVO.dump --si
 
 3. Prender el servidor.
 
-Lo que había antes no se borra: queda aparte dentro de la base, en `antes_…`. Si la copia está dañada, todo queda como estaba.
+Lo que había antes no se borra: queda aparte dentro de la base, en `antes_…`. Si la copia está dañada, todo queda como estaba. Los teléfonos con la app 0.3.1 o más nueva se dan cuenta y vuelven a mandar los viajes que todavía guardan.

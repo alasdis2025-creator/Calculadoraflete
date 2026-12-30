@@ -24,7 +24,9 @@ function set(s: Session | null, wasExpired = false) {
 }
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 
-export const api = createApi({ getToken: () => current?.token ?? null, onUnauthorized: () => { if (!current) return; set(null, true); if (previewing) previewEnded(); }, readOnly: previewing ? READ_ONLY : undefined });
+const CLOCK = 'alas-fleet-reloj';
+const clock = { get: () => { try { return Number(localStorage.getItem(CLOCK)) || 0; } catch { return 0; } }, set: (ms: number) => { try { if (ms) localStorage.setItem(CLOCK, String(Math.round(ms))); else localStorage.removeItem(CLOCK); } catch { /* sin almacenamiento */ } } };
+export const api = createApi({ clock, getToken: () => current?.token ?? null, onUnauthorized: () => { if (!current) return; set(null, true); if (previewing) previewEnded(); }, readOnly: previewing ? READ_ONLY : undefined });
 /** `ready`: lo que la pantalla de ingreso hace con la sesión ya aceptada, antes de dar paso al panel. */
 export async function login(username: string, password: string, ready?: (s: Session) => Promise<void>) {
   const s = await api.post<Session>('/auth/login', { username: username.trim(), password });

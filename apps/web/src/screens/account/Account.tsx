@@ -22,7 +22,7 @@ import { toast } from '../../ui/toast.tsx';
 
 interface OwnTruck { id: string; plate: string; brand: string | null; model: string | null; year: number | null; vehicleType: VehicleType; size: TruckSize; capacityKg: number | null; odometerRefKm: number | null; status: 'ACTIVO' | 'MANTENIMIENTO'; driverId: string | null; driverName: string | null; inTrip: boolean }
 interface OwnDriver { id: string; fullName: string; phone: string | null }
-interface OwnProvider { id: string; legalName: string; ruc: string; contact: string | null; phone: string | null; email: string | null }
+interface OwnProvider { id: string; legalName: string; ruc: string | null; contact: string | null; phone: string | null; email: string | null }
 interface AccountData { provider: OwnProvider; trucks: OwnTruck[]; drivers: OwnDriver[] }
 
 /** Guarda y refresca lo que se ve en otras pantallas. */
@@ -85,7 +85,7 @@ export function Account() {
       <section aria-label="Tu cuenta" className="relative overflow-hidden rounded-[20px] bg-linear-to-br from-brand-500 to-brand-800 p-5 text-white shadow-e2">
         <img src="/marca-alas.png" alt="" width={256} height={201} className="pointer-events-none absolute -right-3 top-1/2 h-[92%] w-auto max-w-none -translate-y-1/2 select-none opacity-[.14]" />
         <p className="relative break-words text-[22px] font-light leading-tight tracking-[-.01em]">{d?.provider.legalName ?? me.fullName}</p>
-        <p className="relative mt-0.5 text-meta text-white/80">{d ? `RUC ${d.provider.ruc}` : ' '}</p>
+        <p className="relative mt-0.5 text-meta text-white/80">{d ? (d.provider.ruc ? `RUC ${d.provider.ruc}` : 'Falta el RUC') : ' '}</p>
         <div className="relative mt-4 flex items-end justify-between gap-3"><p className="min-w-0 truncate text-body text-white/90">{d ? [d.provider.contact, d.provider.phone].filter(Boolean).join(' · ') || 'Sin contacto' : ' '}</p>
           <button type="button" disabled={!d} onClick={() => setEdit('contacto')} className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-white/15 px-4 text-body font-semibold transition enabled:hover:bg-white/25 enabled:active:scale-95"><Pencil size={14} aria-hidden />Editar</button></div>
       </section>

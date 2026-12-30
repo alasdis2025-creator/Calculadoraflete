@@ -12,7 +12,7 @@ import { measureTrip, processTrip } from './process.ts';
 import type { Measured } from './process.ts';
 import { releaseConflicts } from './sync.ts';
 
-const TRIP = `select t.id, t.code, t.status, t.provider_id, p.legal_name as provider_name, t.truck_id, k.plate, k.vehicle_type, t.driver_id, d.full_name as driver_name, t.route_id,
+const TRIP = `select t.id, t.code, t.status, t.demo, t.provider_id, p.legal_name as provider_name, t.truck_id, k.plate, k.vehicle_type, t.driver_id, d.full_name as driver_name, t.route_id,
   t.origin_place_id, t.destination_place_id, coalesce(po.name, t.origin_text) as origin_name, coalesce(pd.name, t.destination_text) as destination_name, t.scheduled_for, t.started_at, t.finished_at,
   extract(epoch from t.finished_at - t.started_at)::float8 as duration_s, t.odometer_start_km::float8 as odometer_start_km, t.odometer_end_km::float8 as odometer_end_km,
   t.gps_m, t.gps_source, t.coverage::float8 as coverage, t.route_m, t.recognized_m, t.recognized_source, (select count(*)::int from stops s where s.trip_id = t.id) as stop_count,
@@ -27,10 +27,11 @@ const shape = (r: Row, now: Date, offlineMin: number, full = false) => {
   return { ...toApi(rest), linkState: r.status === 'EN_CURSO' ? linkState(r, now, offlineMin) : null, ...(full ? { validation } : {}) };
 };
 
-export interface TripFilter { status?: string; providerId?: string; truckId?: string; driverId?: string; from?: string; to?: string; q?: string; limit: number; offset: number; }
+export interface TripFilter { /** Sin los viajes de prueba. */ real?: boolean; status?: string; providerId?: string; truckId?: string; driverId?: string; from?: string; to?: string; q?: string; limit: number; offset: number; }
 export async function listTrips(ctx: Ctx, f: TripFilter) {
   const w: string[] = [], v: unknown[] = [];
   const add = (sql: string, x: unknown) => { v.push(x); w.push(sql.replaceAll('?', `$${v.length}`)); };
+  if (f.real) w.push('not t.demo');
   if (f.status) add('t.status = any(?::text[])', f.status.split(','));
   if (f.providerId) add('t.provider_id = ?', f.providerId);
   if (f.truckId) add('t.truck_id = ?', f.truckId);
@@ -99,9 +100,11 @@ export async function createTrip(ctx: Ctx, me: Me, b: { truckId: string; driverI
   });
   return getTrip(ctx, id);
 }
+/** Un viaje de prueba no toca nada de plata. */
+const notDemo = (t: Row) => { if (t.demo) throw conflict('ES_PRUEBA', 'Es un viaje de prueba: no se aprueba ni se paga.'); };
 export async function adjustKm(ctx: Ctx, me: Me, id: string, correctedM: number, reason: string) {
   await ctx.db.tx(async (q) => {
-    const t = await lock(q, id);
+    const t = await lock(q, id); notDemo(t);
     if (!['FINALIZADO', 'EN_REVISION'].includes(t.status)) throw conflict('ESTADO', 'Solo se ajustan viajes finalizados sin aprobar.');
     await q.query('insert into km_adjustments(trip_id, previous_m, corrected_m, reason, user_id, created_at) values ($1,$2,$3,$4,$5,$6)', [id, t.recognized_m, correctedM, reason, me.id, ctx.now()]);
     await q.query(`update trips set recognized_m = $2, recognized_source = 'AJUSTE', status = 'FINALIZADO' where id = $1`, [id, correctedM]);
@@ -126,7 +129,7 @@ export const tariffError = (r: { error: string }, code: string) => conflict(r.er
 
 export async function approveTrip(ctx: Ctx, me: Me, id: string) {
   await ctx.db.tx(async (q) => {
-    const t = await lock(q, id);
+    const t = await lock(q, id); notDemo(t);
     if (!['FINALIZADO', 'EN_REVISION'].includes(t.status)) throw conflict('ESTADO', `Un viaje ${t.status} no se puede aprobar.`);
     if (t.dirty) throw conflict('PROCESANDO', 'Están entrando datos. Probá en unos segundos.');
     const r = await tariffFor(q, t as any);
@@ -174,7 +177,7 @@ export async function closeTrip(ctx: Ctx, me: Me, id: string, b: { finishedAt: s
 export async function addExtra(ctx: Ctx, me: Me, id: string, b: { kind: string; amountMinor: string; currency: string; reason: string }) {
   if (b.kind !== 'AJUSTE' && BigInt(b.amountMinor) <= 0n) throw bad('IMPORTE', 'El importe tiene que ser mayor que cero.');
   await ctx.db.tx(async (q) => {
-    const t = await lock(q, id);
+    const t = await lock(q, id); notDemo(t);
     if (['PROGRAMADO', 'LIQUIDADO', 'ANULADO'].includes(t.status) || (await q.query('select 1 from settlement_items where trip_id = $1 and not voided', [id]))[0]) throw conflict('ESTADO', 'El viaje ya no admite adicionales.');
     const r = t.started_at ? await tariffFor(q, t as any) : null;
     if (b.kind !== 'AJUSTE' && r && !('error' in r) && r.tariff.currency !== b.currency) throw conflict('MONEDA', `Cargalo en ${r.tariff.currency}, como la tarifa.`);
@@ -195,15 +198,17 @@ export async function noteOn(ctx: Ctx, me: Me, table: 'trips' | 'stops', id: str
 
 export async function liveTrucks(ctx: Ctx, truckIds?: string[], providerId?: string) {
   const { alerts, tracking } = await loadSettings(ctx.db), now = ctx.now();
-  const rows = await ctx.db.query(`select k.id as truck_id, k.plate, coalesce(k.size, case when k.vehicle_type in ('CAMIONETA','FURGON','CAMION_LIVIANO') then 'CHICO' else 'GRANDE' end) as size, k.provider_id, p.legal_name as provider_name, d.full_name as driver_name, t.id as trip_id, t.code as trip_code,
+  const rows = await ctx.db.query(`select k.id as truck_id, k.plate, coalesce(k.size, case when k.vehicle_type in ('CAMIONETA','FURGON','CAMION_LIVIANO') then 'CHICO' else 'GRANDE' end) as size, p.id as provider_id, p.legal_name as provider_name, d.full_name as driver_name, t.id as trip_id, t.code as trip_code, coalesce(t.demo, false) as demo,
       coalesce(po.name, t.origin_text) as origin_name, coalesce(pd.name, t.destination_text) as destination_name, coalesce(pd.lat, t.destination_lat) as destination_lat, coalesce(pd.lon, t.destination_lon) as destination_lon, l.lat, l.lon, l.heading_deg, l.speed_mps, l.accuracy_m, l.battery_pct,
       coalesce(t.gps_m, 0) as distance_m, t.started_at, l.gps_time, l.last_contact, coalesce(l.pending_count, 0) as pending_count, coalesce(l.gps_state, 'DESCONOCIDO') as gps_state,
       h.started_at is not null as stopped, h.started_at as stopped_at
-    from trucks k join providers p on p.id = k.provider_id left join truck_live l on l.truck_id = k.id left join trips t on t.id = l.trip_id and t.status = 'EN_CURSO'
+    from trucks k left join truck_live l on l.truck_id = k.id and ($2::uuid is null or not exists (select 1 from trips x where x.id = l.trip_id and x.demo)) left join trips t on t.id = l.trip_id and t.status = 'EN_CURSO'
+      -- Si al camión lo pasaron a otra empresa en pleno viaje, ese viaje lo sigue viendo solo la que salió.
+      join providers p on p.id = coalesce(t.provider_id, k.provider_id)
       left join truck_assignments a on a.truck_id = k.id and a.valid_to is null left join drivers d on d.id = coalesce(t.driver_id, a.driver_id)
       left join lateral (select s.started_at from stops s where s.trip_id = t.id and s.ended_at is null order by s.started_at desc limit 1) h on true
       left join places po on po.id = t.origin_place_id left join places pd on pd.id = t.destination_place_id
-    where k.status = 'ACTIVO' and ($1::uuid[] is null or k.id = any($1::uuid[])) and ($2::uuid is null or k.provider_id = $2) order by k.plate`, [truckIds ?? null, providerId ?? null]);
+    where k.status = 'ACTIVO' and ($1::uuid[] is null or k.id = any($1::uuid[])) and ($2::uuid is null or p.id = $2) order by k.plate`, [truckIds ?? null, providerId ?? null]);
   return rows.map((r) => ({
     ...toApi(r), linkState: linkState(r, now, alerts.offlineMin),
     // Si el teléfono se comunica pero su última posición es vieja, lo que falta es GPS y no internet.

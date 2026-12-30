@@ -17,9 +17,10 @@ import { CatalogForm, FindBox, SectionHead } from './Catalog.tsx';
 const PANEL: Record<Team, { title: string; icon: LucideIcon }> = { ALAS: { title: 'ALAS', icon: ShieldCheck }, PROVEEDORES: { title: 'Proveedores', icon: Building2 } };
 const password = (v: string) => (v.length >= 10 ? null : 'Mínimo 10 caracteres.');
 const rolesOf = (team: Team): Option[] => TEAM[team].map((r) => ({ value: r, label: ROLE[r], note: ROLE_NOTE[r], icon: <RoleGlyph role={r} />, old: r === 'FINANZAS' }));
-const fieldsOf = (team: Team, providers: Option[], providerId: string): FieldDef[] => [
+/** `linked`: el conductor ya tiene su ficha; de empresa se lo cambia desde Proveedores, que también lo saca del camión. */
+const fieldsOf = (team: Team, providers: Option[], providerId: string, linked: boolean): FieldDef[] => [
   { key: 'role', label: 'Rol', type: 'select', required: true, options: rolesOf(team), ...(team === 'PROVEEDORES' ? { initial: 'PROVEEDOR' } : {}) },
-  ...(team === 'PROVEEDORES' ? [{ key: 'providerId', label: 'Proveedor', type: 'select', required: true, when: (v) => v['role'] === 'PROVEEDOR', options: providers, tip: 'Ve solo lo de esta empresa', initial: providerId } satisfies FieldDef] : []),
+  ...(team === 'PROVEEDORES' ? [{ key: 'providerId', label: 'Proveedor', type: 'select', required: true, when: (v) => v['role'] === 'PROVEEDOR' || (v['role'] === 'CONDUCTOR' && !linked), options: providers, tip: 'Ve solo lo de esta empresa', initial: providerId } satisfies FieldDef] : []),
   { key: 'fullName', label: 'Nombre completo', type: 'text', required: true, wide: true }, { key: 'username', label: 'Usuario', type: 'text', required: true, only: 'create', max: 40, tip: 'Después no se cambia' },
   { key: 'password', label: 'Contraseña', type: 'password', required: true, only: 'create', check: password, tip: 'Mínimo 10 caracteres' }, { key: 'password', label: 'Nueva contraseña', type: 'password', only: 'edit', check: password, tip: 'Vacía: no cambia. Al cambiarla se cierran sus sesiones' }, activeField,
 ];
@@ -50,7 +51,7 @@ function Panel({ team }: { team: Team }) {
           <li key={u.id}><button type="button" aria-label={`Editar ${u.fullName}`} onClick={() => setEditing(u)} className={cx('group flex min-h-15 w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-tint', !u.active && 'opacity-60')}>
             <RoleIcon role={u.role} /><span className="min-w-0 flex-1"><b className="block truncate font-semibold text-ink-900">{u.fullName}</b><span className="block truncate text-meta text-ink-500">{u.username}{team === 'PROVEEDORES' && ` · ${u.company ?? 'Sin proveedor'}`}</span></span>
             {u.active ? <Badge tone={u.role === 'ADMIN' || u.role === 'PROVEEDOR' ? 'brand' : 'slate'}>{ROLE[u.role]}</Badge> : <Badge>Inactivo</Badge>}<Pencil size={15} aria-hidden className="shrink-0 text-ink-400 transition group-hover:-rotate-12 group-hover:text-brand-700" /></button></li>))}</ul>}
-      {editing && <CatalogForm name="users" icon={editing === 'new' ? <Plus size={19} /> : <Pencil size={18} />} title={editing === 'new' ? (team === 'ALAS' ? 'Nuevo usuario de ALAS' : 'Nuevo usuario de proveedor') : `Editar ${editing.fullName}`} row={editing === 'new' ? null : editing} fields={fieldsOf(team, active, active.some((o) => o.value === pick) ? pick : '')} onClose={() => setEditing(null)} />}
+      {editing && <CatalogForm name="users" icon={editing === 'new' ? <Plus size={19} /> : <Pencil size={18} />} title={editing === 'new' ? (team === 'ALAS' ? 'Nuevo usuario de ALAS' : 'Nuevo usuario de proveedor') : `Editar ${editing.fullName}`} row={editing === 'new' ? null : editing} fields={fieldsOf(team, active, active.some((o) => o.value === pick) ? pick : '', editing !== 'new' && Boolean(drivers?.some((d) => d.userId === editing.id)))} onClose={() => setEditing(null)} />}
     </section>
   );
 }

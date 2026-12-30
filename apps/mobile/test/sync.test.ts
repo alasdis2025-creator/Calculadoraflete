@@ -159,6 +159,22 @@ test('el servidor perdió un viaje ya confirmado: se reenvía el inicio', async 
   assert.ok(s.starts.has(id));
 });
 
+test('el servidor volvió a una copia vieja: se reenvía el viaje entero, no solo el inicio', async () => {
+  const s = new FakeServer(), p = phone(s), id = trip(p, 50);
+  await p.engine.sync(); assert.equal(s.points.size, 50);
+  s.starts.clear(); s.points.clear(); p.store.addPoints(id, fixes(50, 5), CTX);
+  await p.engine.sync(); assert.equal(await p.engine.sync({ force: true }), 'AL_DIA');
+  complete(s, id, 55);
+});
+
+test('un viaje ya entregado y cerrado también vuelve si el servidor avisa que cambió de base', async () => {
+  const s = new FakeServer(), p = phone(s), id = trip(p, 20, true);
+  await p.engine.sync(); s.starts.clear(); s.points.clear(); s.finishes.clear(); s.epoch = 'b';
+  const otro = trip(p, 2); await p.engine.sync({ force: true }); assert.equal(await p.engine.sync({ force: true }), 'AL_DIA');
+  assert.equal([...s.points.values()].filter((x) => x.tripId === id).length, 20); assert.ok(s.finishes.has(id)); assert.ok(s.starts.has(otro));
+  const n = s.received.length; assert.equal(await p.engine.sync({ force: true }), 'AL_DIA'); assert.equal(s.received.length, n, 'una sola vez');
+});
+
 test('401: no borra nada, pide iniciar sesión y retoma el mismo lote', async () => {
   const s = new FakeServer(), p = phone(s), id = trip(p, 15, true);
   s.before = () => ({ status: 401, body: { error: { code: 'SESION', message: 'Venció' } } });

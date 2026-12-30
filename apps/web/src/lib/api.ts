@@ -53,11 +53,14 @@ export interface ApiDeps {
   timeoutMs?: number;
   /** Texto con el que se rechaza todo lo que no sea leer. */
   readOnly?: string | undefined;
+  /** Dónde se recuerda la diferencia de reloj: al recargar sin señal hace falta desde el primer punto. */
+  clock?: { get(): number; set(ms: number): void };
 }
 export function createApi(deps: ApiDeps) {
   const doFetch: typeof fetch = (i, o) => (deps.fetch ?? fetch)(i, o);
   /** Diferencia entre el reloj del servidor y el de esta computadora, para que "hace 5 min" sea cierto aunque la PC esté mal de hora. */
-  let clockOffset = 0;
+  let clockOffset = deps.clock?.get() ?? 0;
+  const setClock = (ms: number) => { if (Math.abs(ms - clockOffset) > 1_000 || (ms === 0 && clockOffset !== 0)) deps.clock?.set(ms); clockOffset = ms; };
 
   async function raw(method: string, path: string, o: { params?: Params | undefined; body?: unknown; signal?: AbortSignal | undefined; timeoutMs?: number | null | undefined; /** Con clave, el servidor lo aplica una sola vez aunque llegue repetido. */ key?: string | undefined } = {}): Promise<Response> {
     if (deps.readOnly && method !== 'GET') throw new ApiError(403, 'SOLO_LECTURA', deps.readOnly);
@@ -77,7 +80,7 @@ export function createApi(deps: ApiDeps) {
       throw limit?.aborted ? new ApiError(0, 'TIEMPO', TIMEOUT) : new ApiError(0, 'SIN_RED', NO_NETWORK);
     }
     const d = Date.parse(res.headers.get('date') ?? '');
-    if (!Number.isNaN(d) && Math.abs(d - Date.now()) > 2_000) clockOffset = d - Date.now(); else if (!Number.isNaN(d)) clockOffset = 0;
+    if (!Number.isNaN(d) && Math.abs(d - Date.now()) > 2_000) setClock(d - Date.now()); else if (!Number.isNaN(d)) setClock(0);
     if (!res.ok) {
       const err = await toApiError(res);
       // Un 401 con sesión abierta es sesión vencida; en el ingreso es una clave equivocada.

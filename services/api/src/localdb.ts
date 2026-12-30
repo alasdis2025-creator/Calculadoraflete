@@ -1,5 +1,7 @@
 /** La base en esta misma PC: prenderla, saber si anda y copiarla. Los programas son los de PostgreSQL, sin instalar. */
 import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -27,6 +29,11 @@ export async function startDb(t: Tools): Promise<boolean> {
 }
 export const stopDb = (t: Tools) => run(exe(t, 'pg_ctl'), ['-D', join(t.home, 'datos'), '-m', 'fast', '-w', 'stop'], { quiet: true, timeoutMs: 90_000 });
 
+/** Prendida pero sin contestar: se la cierra y se la vuelve a prender. Lo confirmado no se pierde. */
+export async function restartDb(t: Tools): Promise<boolean> {
+  if ((await stopDb(t)).code) await run(exe(t, 'pg_ctl'), ['-D', join(t.home, 'datos'), '-m', 'immediate', '-w', 'stop'], { quiet: true, timeoutMs: 60_000 });
+  return startDb(t);
+}
 /** Dirección de la base, partida: a los programas de PostgreSQL la clave no se les pasa a la vista. */
 export function parts(url: string): { args: string[]; password: string; db: string } {
   const u = new URL(url), db = decodeURIComponent(u.pathname.slice(1));
@@ -34,7 +41,8 @@ export function parts(url: string): { args: string[]; password: string; db: stri
 }
 
 const NAME = /^alas-(\d{4}-\d\d-\d\d)(?:-\d{4})?\.dump$/;
-/** Qué copias se guardan: las de los últimos 14 días, una por semana hasta 8 semanas y una por mes hasta un año. */
+/** Qué copias se guardan: las 14 últimas, las de los últimos 14 días, una por semana hasta 8 semanas y una por mes hasta un año. */
+const ahead = (name: string, now: Date) => Date.parse(NAME.exec(name)![1]!) > +now + 86_400_000;
 export function keep(names: string[], now: Date): string[] {
   const all = names.filter((n) => NAME.test(n)).sort().reverse(), out = new Set<string>(), weeks = new Set<number>(), months = new Set<string>();
   for (const n of all) {
@@ -42,17 +50,18 @@ export function keep(names: string[], now: Date): string[] {
     if (age < 14 || (age < 56 && !weeks.has(week)) || (age < 366 && !months.has(month))) out.add(n);
     weeks.add(week); months.add(month);
   }
-  // La última no se borra nunca, aunque sea vieja.
-  if (all[0]) out.add(all[0]);
+  // Las 14 últimas quedan siempre: un reloj que saltó al futuro no puede borrar las buenas.
+  for (const n of all.filter((x) => !ahead(x, now)).slice(0, 14)) out.add(n);
   return all.filter((n) => out.has(n));
 }
 const listOf = async (dir: string) => (await readdir(dir).catch(() => [] as string[])).filter((n) => NAME.test(n)).sort();
 export async function lastCopy(dir: string): Promise<{ name: string; at: Date; bytes: number } | null> {
-  const name = (await listOf(dir)).at(-1); if (!name) return null;
+  const name = (await listOf(dir)).filter((n) => !ahead(n, new Date())).at(-1); if (!name) return null;
   const s = await stat(join(dir, name)); return { name, at: s.mtime, bytes: s.size };
 }
 /** Si esa copia también quedó fuera de esta PC. */
 export const copiedOutside = (home: string, name: string) => readFile(join(home, 'ultima-copia.json'), 'utf8').then((x) => { const l = JSON.parse(x) as { name: string; outside: 'OK' | 'FALTA' | null }; return l.name === name ? l.outside : null; }, () => null);
+const hashOf = async (file: string) => { const h = createHash('sha256'); for await (const d of createReadStream(file)) h.update(d as Buffer); return h.digest('hex'); };
 async function prune(dir: string, now: Date) { const all = await listOf(dir), stay = new Set(keep(all, now)); for (const n of all) if (!stay.has(n)) await rm(join(dir, n)); }
 
 /**
@@ -68,12 +77,15 @@ export async function backup(t: Tools, url: string, now: Date, outside: string |
   if (made.code) { await rm(part, { force: true }); throw new Error(`pg_dump: ${made.out.trim().slice(-300)}`); }
   const read = await run(exe(t, 'pg_restore'), ['-l', part]);
   if (read.code || !/TABLE DATA public trips/.test(read.out)) { await rm(part, { force: true }); throw new Error('La copia no se puede leer.'); }
+  // El índice no alcanza: se lee y descomprime todo, que es lo que va a hacer falta el día que se la use.
+  const whole = await run(exe(t, 'pg_restore'), ['-f', process.platform === 'win32' ? 'NUL' : '/dev/null', part], { timeoutMs: 60 * 60_000 });
+  if (whole.code) { await rm(part, { force: true }); throw new Error(`La copia está dañada: ${whole.out.trim().slice(-200)}`); }
   const h = await open(part, 'r+'); await h.sync(); await h.close();
   await rename(part, file); await prune(dir, now);
   let far: 'OK' | 'FALTA' | null = null;
   if (outside) try {
     // La carpeta la crea una persona: si el pendrive no está, no hay que escribir en cualquier lado.
-    await stat(outside); await copyFile(file, join(outside, `${name}.parte`)); await rename(join(outside, `${name}.parte`), join(outside, name)); await prune(outside, now); far = 'OK';
+    await stat(outside); await copyFile(file, join(outside, `${name}.parte`)); if ((await hashOf(join(outside, `${name}.parte`))) !== (await hashOf(file))) throw new Error('distinta'); await rename(join(outside, `${name}.parte`), join(outside, name)); await prune(outside, now); far = 'OK';
   } catch { far = 'FALTA'; }
   await writeFile(join(t.home, 'ultima-copia.json'), JSON.stringify({ at: now.toISOString(), name, outside: far }));
   return { file, bytes: (await stat(file)).size, outside: far };
@@ -88,11 +100,20 @@ export async function restore(t: Tools, file: string, url: string): Promise<void
  * El servidor tiene que estar apagado.
  */
 export async function recover(t: Tools, file: string, url: string, now: Date): Promise<string> {
-  const { default: pg } = await import('pg'), c = new pg.Client({ connectionString: url, connectionTimeoutMillis: 10_000 }), aside = `antes_${now.toISOString().slice(0, 16).replace(/\D/g, '')}`;
+  const { default: pg } = await import('pg'), c = new pg.Client({ connectionString: url, connectionTimeoutMillis: 10_000 }), aside = `antes_${now.toISOString().slice(0, 19).replace(/\D/g, '')}`;
+  c.on('error', () => undefined);
   await c.connect();
   try {
+    // Si una vez anterior se cortó por la mitad, lo de antes quedó apartado: se lo devuelve a su lugar y se empieza de nuevo.
+    if (!(await c.query("select 1 from pg_namespace where nspname = 'public'")).rowCount) {
+      const [was] = (await c.query("select nspname from pg_namespace where nspname like 'antes\\_%' order by nspname desc limit 1")).rows as { nspname: string }[];
+      if (!was) throw new Error('La base está vacía y no hay nada apartado.');
+      await c.query(`alter schema ${was.nspname} rename to public`);
+    }
     await c.query(`alter schema public rename to ${aside}`);
     try { await restore(t, file, url); } catch (e) { await c.query('drop schema if exists public cascade'); await c.query(`alter schema ${aside} rename to public`); throw e; }
+    // Los teléfonos ven que la base volvió atrás y mandan de nuevo lo que todavía guardan.
+    await c.query("insert into app_keys(name, value) values ('epoch', to_jsonb($1::text)) on conflict (name) do update set value = excluded.value", [randomUUID()]);
     return aside;
   } finally { await c.end(); }
 }

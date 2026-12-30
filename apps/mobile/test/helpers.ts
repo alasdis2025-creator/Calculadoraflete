@@ -40,6 +40,7 @@ export class FakeServer {
   starts = new Map<string, unknown>(); points = new Map<string, { tripId: string | null; seq: number }>(); events = new Map<string, unknown>(); finishes = new Map<string, { lastSeq: number }>();
   received: SyncBatch[] = [];
   inFlight = 0; maxInFlight = 0;
+  epoch: string | undefined;
   /** Se ejecuta antes de guardar; puede lanzar (sin red) o responder otra cosa. */
   before: ((b: SyncBatch) => HttpReply | void | Promise<HttpReply | void>) | null = null;
   /** Se ejecuta después de guardar; lanzar equivale a perder la respuesta. */
@@ -57,7 +58,7 @@ export class FakeServer {
       this.received.push(b);
       const early = await this.before?.(b);
       if (early) return early;
-      const ack: SyncAck = { batchId: b.batchId, serverTime: new Date(T0).toISOString(), acked: { starts: [], points: [], events: [], finishes: [] }, rejected: [], config: DEFAULT_TRACKING };
+      const ack: SyncAck = { batchId: b.batchId, serverTime: new Date(T0).toISOString(), acked: { starts: [], points: [], events: [], finishes: [] }, rejected: [], config: DEFAULT_TRACKING, ...(this.epoch ? { epoch: this.epoch } : {}) };
       const put = (part: keyof SyncAck['acked'], id: string, tripId: string | null, store: Map<string, any>, v: unknown): void => {
         const r = this.reject?.(id, part);
         if (r) { ack.rejected.push({ id, ...r }); return; }

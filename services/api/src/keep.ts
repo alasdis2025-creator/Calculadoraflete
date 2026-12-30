@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { databaseUrl } from './db.ts';
-import { backup, copiedOutside, due, lastCopy, startDb, stopDb } from './localdb.ts';
+import { backup, copiedOutside, due, lastCopy, restartDb, startDb, stopDb } from './localdb.ts';
 import { createTunnel, hasInternet } from './tunnel.ts';
 import { RESTART_CODE } from './upkeep.ts';
 import { look, type Versions } from './versions.ts';
@@ -60,6 +60,8 @@ async function wakeDb(): Promise<void> {
 }
 async function wake(): Promise<void> {
   const env = await conf(), home = env.DB_HOME; base.where = home ? 'PC' : /\.supabase\./.test(env.DATABASE_URL ?? '') ? 'SUPABASE' : null;
+  // Prendida pero muda durante 10 minutos: esperar más no la va a arreglar.
+  if (home && dbMissed >= 20 && !base.copying) { dbMissed = 0; tell('La base no contestaba. La reinicio'); await restartDb({ home }); return; }
   if (home && !(await startDb({ home }))) { tell('La base de esta PC no prende. Sigo intentando'); log(`ver ${join(home, 'arranque.log')} y ${join(home, 'datos', 'log')}`); }
 }
 async function copyDb(asked = false): Promise<void> {
@@ -84,15 +86,22 @@ async function order(what: string) {
     tell(choices.afuera ? 'Acceso desde afuera prendido' : 'Acceso desde afuera apagado');
     if (choices.afuera) { await tunnel.start().catch((e: Error) => log(e.message)); setTimeout(() => void tunnel.look(internet), 6_000); } else tunnel.stop();
   }
-  return { server: ready && !missed ? 'OK' : child ? 'ARRANCANDO' : 'CAIDO', port, upAt: ready ? new Date(upAt).toISOString() : null, database, internet, tunnel: tunnel?.state() ?? null, versions, events, base };
+  return { server: ready && !missed ? 'OK' : child || starting ? 'ARRANCANDO' : 'CAIDO', port, upAt: ready ? new Date(upAt).toISOString() : null, database, internet, tunnel: tunnel?.state() ?? null, versions, events, base };
 }
 
+let starting = false, dbMissed = 0;
 let child: ChildProcess | null = null, ready = false, looking = false, upAt = 0, tries = 0, missed = 0, stopping = false, downFrom: Date | null = null, port = 4100, waiting: NodeJS.Timeout | null = null;
 // Si la última señal de vida quedó lejos, la PC se apagó o se cortó.
 try { const { aliveAt, clean } = JSON.parse(await readFile(STATE, 'utf8')) as { aliveAt: string; clean?: boolean }; if (!clean && Date.now() - Date.parse(aliveAt) > 60_000) downFrom = new Date(aliveAt); } catch { /* primera vez */ }
 const mark = (clean = false) => writeFile(STATE, JSON.stringify({ aliveAt: new Date().toISOString(), clean })).catch(() => undefined);
 
+/** Uno solo a la vez: prender la base puede tardar y en el medio alguien puede tocar Reiniciar. */
 async function start() {
+  if (starting || child || stopping) return;
+  starting = true; again = false;
+  try { await launch(); } finally { starting = false; }
+}
+async function launch() {
   waiting = null;
   const file = await readFile(KEEP_ENV, 'utf8').then(parseEnv, () => ({}) as NodeJS.Dict<string>);
   await wakeDb(); if (stopping) return;
@@ -122,7 +131,7 @@ setInterval(async () => {
   if (ok) {
     missed = 0; void mark();
     const db = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(15_000) }).then((r) => r.ok, () => false);
-    if (database !== null && db !== database) tell(db ? 'Volvió la base de datos' : 'La base de datos no responde'); database = db; if (!db && base.where === 'PC') void wakeDb(); return;
+    if (database !== null && db !== database) tell(db ? 'Volvió la base de datos' : 'La base de datos no responde'); database = db; dbMissed = db ? 0 : dbMissed + 1; if (!db && base.where === 'PC') void wakeDb(); return;
   }
   if (child === c && ++missed >= MISSES) { tell('El servidor no respondía. Lo reinicio'); missed = 0; c.kill('SIGKILL'); }
 }, CHECK_MS);

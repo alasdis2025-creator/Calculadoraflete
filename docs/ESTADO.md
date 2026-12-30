@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-Al 29/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado en esta PC, con datos de demostración. Nada se probó todavía en un camión, un teléfono ni un servidor de producción.
+Al 30/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado en esta PC, con datos de demostración. Nada se probó todavía en un camión, un teléfono ni un servidor de producción.
 
 ## Qué funciona y cómo se comprobó
 
@@ -18,7 +18,8 @@ Al 29/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado
 | Casa central en el mapa | Hecho | Tipo de lugar `CENTRAL`, con la marca de ALAS; para las paradas cuenta como depósito |
 | Notificaciones al teléfono (Web Push) | Hecho | Tests de destinatarios, repetición y bajas; una notificación real entregada por Google a Chrome en esta PC. **Sin probar en un Android ni en un iPhone**; piden HTTPS |
 | Servidor que se cuida solo (`keep.ts`, `agent.ts`) | Hecho | Tests y prueba real en esta PC con una base de prueba: caída, congelado, reinicio con aviso, cierre y doble arranque. **Sin instalar todavía** como tarea de Windows ni probar con Supabase |
-| Cargar demostración y borrar datos | Hecho | Tests. Apagado salvo `DEMO_TOOLS=1`: borrar saltea los candados de pagos y auditoría |
+| Demostración | Hecho | Tests y navegador. Usa camiones reales que todavía no viajaron; los viajes llevan la marca «Prueba», no entran en pagos, reportes ni avisos, y se quitan enteros desde Ajustes → Datos. Si el camión sale de verdad, la prueba se corta |
+| Borrar datos | Hecho | Tests. Apagado salvo `DEMO_TOOLS=1`: saltea los candados de pagos y auditoría |
 | Lugares en 3D sobre el mapa | Hecho | Combustible, talleres, salud, policía y comida; revisado de día y de noche |
 | Modo noche automático | Hecho | Salida y puesta del sol en Asunción, con tests |
 | App del conductor (`apps/mobile`) | Código completo | Typecheck y tests en PC. APK de prueba compilado y revisado (firma, permisos, base cifrada). **Sin probar en teléfono** |
@@ -36,7 +37,7 @@ Errores posibles del GPS en simulación: ±0,2 % en ruta y hasta −3 % en ciuda
 ## Qué falta antes de pagar con estos kilómetros
 
 1. **Compilar el APK definitivo (con la clave de ALAS y la dirección https) y hacer el protocolo de 16 pruebas** de [apps/mobile/README.md](../apps/mobile/README.md) en teléfonos y camiones reales. Hasta entonces el seguimiento no se puede llamar continuo.
-2. **Borrar la demostración** y apagar `DEMO_TOOLS` antes de cargar datos reales.
+2. **Datos de proveedores**: cargados del Excel del 30/12/2026 (34 proveedores, 55 camiones). Faltan 33 RUC y 23 camiones sin chapa; los precios son el último de cada camión y hay que revisarlos.
 3. **Copias fuera de la PC.** La base está en esta PC desde el 30/12/2026 ([BASE-LOCAL.md](BASE-LOCAL.md)), con copia diaria y restauración probada. Las copias quedan en el disco interno: no cubren una rotura del disco.
 4. **Valhalla con el mapa de Paraguay**, si quieren comparar contra la ruta teórica. Sin eso el sistema mide igual, solo por GPS ("Usar odómetro" apagado en Ajustes).
 5. **Validación del aviso de privacidad** que ve el conductor. El texto actual es un borrador.

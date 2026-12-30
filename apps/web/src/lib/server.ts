@@ -3,7 +3,7 @@ import { ApiError } from './api.ts';
 
 export interface ServerStatus { now: string; startedAt: string; restartAt: string | null; canRestart?: boolean; downFrom?: string | null; windowsRestart?: boolean }
 export type Level = 'OK' | 'AVISO' | 'FALLA';
-export interface ServerHealth { available: boolean; level?: Level; summary?: string; checkedAt?: string | null; checks?: { id: 'base' | 'internet' | 'km' | 'espacio' | 'disco' | 'memoria'; label: string; level: Level; value: string }[]; entries?: { at: string; level: Level; text: string; did?: string }[] }
+export interface ServerHealth { available: boolean; level?: Level; summary?: string; checkedAt?: string | null; checks?: { id: 'base' | 'internet' | 'km' | 'espacio' | 'copias' | 'disco' | 'memoria'; label: string; level: Level; value: string }[]; entries?: { at: string; level: Level; text: string; did?: string }[] }
 
 export const LOOK_MS = 30_000, LOST_MS = 4_000;
 /** No llegó al servidor, o contestó por él lo que está adelante (túnel o proxy). */

@@ -58,7 +58,7 @@ export async function buildApp(o: AppOptions) {
   const publish = async () => {
     const ids = [...moved]; moved.clear();
     try {
-      const rows = (await T.liveTrucks(ctx, ids)).map((t: any) => ({ providerId: t.providerId as string, text: `event: truck\ndata: ${JSON.stringify(t)}\n\n` })), all = rows.map((t) => t.text).join('');
+      const rows = (await T.liveTrucks(ctx, ids)).map((t: any) => ({ providerId: t.demo ? null : (t.providerId as string), text: `event: truck\ndata: ${JSON.stringify(t)}\n\n` })), all = rows.map((t) => t.text).join('');
       for (const [p, scope] of panels) { const text = scope ? rows.filter((t) => t.providerId === scope).map((t) => t.text).join('') : all; if (text) p.write(text); }
     } catch (e) { app.log.error(e); }
     timer = moved.size && panels.size ? setTimeout(publish, 250) : null;
@@ -181,8 +181,8 @@ export async function buildApp(o: AppOptions) {
     r.get('/trips', roles(AOFP), async (rq) => {
       const f = page.extend({ status: z.string().max(200).optional(), providerId: uuid.optional(), truckId: uuid.optional(), from: date.optional(), to: date.optional(), q: z.string().max(100).optional() }).parse(rq.query);
       const scope = F.scopeOf(rq.me);
-      if (!scope) return T.listTrips(ctx, { ...f, offset: f.cursor });
-      const own = await T.listTrips(ctx, { ...f, providerId: scope, offset: f.cursor });
+      if (!scope) { const all = await T.listTrips(ctx, { ...f, offset: f.cursor }); return rq.me.role === 'FINANZAS' ? { ...all, items: all.items.map((t: any) => ({ ...t, startLat: null, startLon: null })) } : all; }
+      const own = await T.listTrips(ctx, { ...f, real: true, providerId: scope, offset: f.cursor });
       return { ...own, items: own.items.map(F.forProvider) };
     });
     r.post('/trips', roles(AO), async (rq, rp) => {
@@ -331,12 +331,12 @@ async function dashboard(ctx: Ctx) {
   const now = ctx.now(), { alerts } = await loadSettings(ctx.db), live = await T.liveTrucks(ctx);
   const on = live.filter((l: any) => l.tripId);
   const month = `date_trunc('month', $1::timestamptz at time zone 'America/Asuncion') = date_trunc('month', started_at at time zone 'America/Asuncion')`;
-  const [t] = await ctx.db.query(`select count(*) filter (where finished_at is not null)::int as fin, coalesce(sum(gps_m),0)::float8 as dist, count(distinct provider_id)::int as prov from trips where status not in ('PROGRAMADO','ANULADO') and ${month}`, [now]);
+  const [t] = await ctx.db.query(`select count(*) filter (where finished_at is not null)::int as fin, coalesce(sum(gps_m),0)::float8 as dist, count(distinct provider_id)::int as prov from trips where not demo and status not in ('PROGRAMADO','ANULADO') and ${month}`, [now]);
   const [x] = await ctx.db.query(`select (select count(*)::int from trips where status = 'EN_CURSO') as curso, (select count(*)::int from alerts where resolved_at is null) as alertas,
     (select count(*)::int from stops s join trips t on t.id = s.trip_id where t.status = 'EN_CURSO' and s.ended_at is null and s.kind in ('PROLONGADA','POSIBLE_INCIDENCIA')) as largas`);
   // Estimado = km ya reconocidos × tarifa vigente (o precio fijo) + adicionales, de viajes sin liquidar. Los que están en revisión no suman.
   const est = { PYG: 0n, USD: 0n }; let withoutTariff = 0;
-  const pend = await ctx.db.query(`select t.truck_id, t.provider_id, t.route_id, t.started_at, t.recognized_m from trips t where t.status in ('FINALIZADO','APROBADO') and not exists (select 1 from settlement_items i where i.trip_id = t.id and not i.voided)`);
+  const pend = await ctx.db.query(`select t.truck_id, t.provider_id, t.route_id, t.started_at, t.recognized_m from trips t where not t.demo and t.status in ('FINALIZADO','APROBADO') and not exists (select 1 from settlement_items i where i.trip_id = t.id and not i.voided)`);
   const tariffOf = await T.tariffBook(ctx.db, pend as any[]);
   for (const p of pend) {
     const r = tariffOf(p as any);

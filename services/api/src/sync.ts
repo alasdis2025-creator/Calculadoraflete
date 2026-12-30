@@ -1,4 +1,5 @@
 import type { SyncAck, SyncReject } from '@alas/core/types';
+import { freeDemo } from './free-demo.ts';
 import type { z } from 'zod';
 import type { Q, Row } from './db.ts';
 import type { Me } from './auth.ts';
@@ -136,7 +137,8 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
     await updateLive(q, { truckId: t.truck_id, tripId: t.active, phone: { pending: b.pendingAfter }, now, state, last });
   }
   const back = (list: string[]) => list.map((i) => original.get(i) ?? i);
-  const ack: SyncAck = { batchId: b.batchId, serverTime: now.toISOString(), acked: { starts: back(acked.starts), points: back(acked.points), events: back(acked.events), finishes: back(acked.finishes) }, rejected: rejected.map((r) => ({ ...r, id: original.get(r.id) ?? r.id })), config: settings.tracking };
+  const epoch = (await q.query("select value #>> '{}' as v from app_keys where name = 'epoch'"))[0]?.v as string | undefined;
+  const ack: SyncAck = { batchId: b.batchId, serverTime: now.toISOString(), acked: { starts: back(acked.starts), points: back(acked.points), events: back(acked.events), finishes: back(acked.finishes) }, rejected: rejected.map((r) => ({ ...r, id: original.get(r.id) ?? r.id })), config: settings.tracking, ...(epoch ? { epoch } : {}) };
   return { ack, trucks: live.map((t) => t.truck_id as string) };
 
   function own(id: string, t: Row | undefined): Row | null {
@@ -168,6 +170,7 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
     if (ms(s.startedAt) > +now + FUTURE_MS) reasons.push('RELOJ_DEL_TELEFONO_ADELANTADO');
     const [truck] = await q.query('select odometer_ref_km, plate from trucks where id = $1 for no key update', [s.truckId]);
     if (truck!.odometer_ref_km != null && s.odometerStartKm != null && s.odometerStartKm < Number(truck!.odometer_ref_km)) reasons.push('ODOMETRO_MENOR_AL_DE_REFERENCIA');
+    await freeDemo(q, s.truckId);
     const other = await activeOther(q, s.id, s.truckId, driverId);
     if (other) reasons.push('VIAJE_SIMULTANEO');
     // La ubicación acompaña al texto: un lugar de ALAS ya tiene la suya.

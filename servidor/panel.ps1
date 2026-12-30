@@ -143,10 +143,11 @@ function Update-Upload($repo) {
 }
 # La copia de seguridad: cuando fue la ultima y si tambien quedo fuera de esta PC.
 function Update-Copy($b) {
-  if (-not $b -or $b.where -ne 'PC') { $rows.copy.row.Visibility = 'Collapsed'; return }
+  $state.copyOld = $false; if (-not $b -or $b.where -ne 'PC') { $rows.copy.row.Visibility = 'Collapsed'; return }
   $rows.copy.row.Visibility = 'Visible'; $old = $true; $when = ''
   if ($b.copy) { $d = [DateTime]::Parse($b.copy).ToLocalTime(); $old = ((Get-Date) - $d).TotalHours -gt 30; $days = ((Get-Date).Date - $d.Date).Days; $when = if ($days -eq 0) { "Hoy $($d.ToString('HH:mm'))" } elseif ($days -eq 1) { "Ayer $($d.ToString('HH:mm'))" } else { "Hace $days días" } }
   if ($b.copying) { Set-Row 'copy' $AMBER 'Copiando' } elseif ($b.failed) { Set-Row 'copy' $RED 'No se pudo copiar' } elseif (-not $b.copy) { Set-Row 'copy' $AMBER 'Todavía ninguna' } elseif ($old) { Set-Row 'copy' $RED $when } elseif ($b.outside -eq 'FALTA') { Set-Row 'copy' $AMBER "$when, solo acá" } elseif ($b.outside -eq 'OK') { Set-Row 'copy' $GREEN $when } else { Set-Row 'copy' $GREEN "$when, en esta PC" }
+  $state.copyOld = -not $b.copying -and ($b.failed -or ($b.copy -and $old))
   Set-Act 'copy' $(if (-not $b.copying -and ($old -or $b.failed -or $b.outside -eq 'FALTA')) { 'Copiar' })
 }
 function Get-Since($iso) { $m = [int]((Get-Date) - [DateTime]::Parse($iso).ToLocalTime()).TotalMinutes; if ($m -lt 1) { 'recién prendido' } elseif ($m -lt 60) { "hace $m min" } elseif ($m -lt 1440) { "hace $([int][Math]::Floor($m/60)) h" } else { "hace $([int][Math]::Floor($m/1440)) d" } }
@@ -183,9 +184,11 @@ function Update-Panel {
     if ($repo -and (Update-Upload $repo)) { Set-Act 'repo' $null }
     elseif ($repo) { Set-Act 'repo' $(if ($repo.state -eq 'FALTA_SUBIR') { 'Subir' }); if ($repo.state -eq 'AL_DIA') { Set-Row 'repo' $GREEN 'Al día' } elseif ($repo.state -eq 'SIN_RESPUESTA') { Set-Row 'repo' $GREY 'Sin respuesta' } else { Set-Row 'repo' $AMBER $(if ($repo.files -gt 1) { "$($repo.files) cambios sin subir" } else { 'Cambios sin subir' }) } }
     if ($s.server -ne 'OK') { $level = 'medio'; $big = if ($s.server -eq 'CAIDO') { 'Se cayó' } else { 'Arrancando' }; $small = 'Vuelve solo en un momento' }
+    elseif ($s.database -eq $false -and $s.base.where -eq 'PC') { $big = 'Base sin respuesta'; $small = 'La de esta PC no contesta. La estoy prendiendo' }
     elseif (-not $s.internet) { $big = 'Sin internet'; $small = 'Revisá el módem o el cable. Al volver sigue solo' }
-    elseif ($s.database -eq $false) { $big = 'Base sin respuesta'; $small = if ($s.base.where -eq 'PC') { 'La de esta PC no contesta. La estoy prendiendo' } else { 'Supabase no contesta. Sigo intentando' } }
+    elseif ($s.database -eq $false) { $big = 'Base sin respuesta'; $small = 'Supabase no contesta. Sigo intentando' }
     elseif ($t -and $t.on -and -not $t.connections) { $level = 'medio'; $big = 'Conectando afuera'; $small = 'Acá adentro ya funciona' }
+    elseif ($state.copyOld) { $level = 'medio'; $big = 'Falta la copia'; $small = 'El sistema anda, pero hay que copiar la base' }
     else {
       $level = 'bien'; $big = 'Todo funcionando'
       $small = if ($t -and $t.reach -eq 'FILTRADO') { 'Esta red bloquea la dirección. Acá usá Abrir sistema' } elseif ($t -and $t.reach -eq 'NO') { 'La dirección todavía no abre' } else { "Revisado a las $(Get-Date -Format 'HH:mm')" }

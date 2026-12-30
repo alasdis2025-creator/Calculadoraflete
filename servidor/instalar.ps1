@@ -13,7 +13,7 @@ if (-not (Test-Path (Join-Path $api '.env'))) { Stop-Here 'Falta services\api\.e
 # Solo mira la base: no cambia nada.
 Write-Host 'Revisando la base de datos...'
 Push-Location $api
-try { & $node '--env-file=.env' 'src/check-db.ts'; $ok = $LASTEXITCODE -eq 0 } finally { Pop-Location }
+try { if (Select-String -Path '.env' -Pattern '^DB_HOME=.+' -Quiet) { & $node 'src/base.ts' 'prender' }; & $node '--env-file=.env' 'src/check-db.ts'; $ok = $LASTEXITCODE -eq 0 } finally { Pop-Location }
 if (-not $ok) { Stop-Here 'La base no conecta todavia. No se instalo nada.' }
 if (-not (Test-Path (Join-Path $root 'apps\web\dist\index.html'))) { Stop-Here 'Falta armar el panel: npm run build:web' }
 $port = 4100; foreach ($l in Get-Content (Join-Path $api '.env')) { if ($l -match '^PORT=(\d+)') { $port = [int]$Matches[1] } }

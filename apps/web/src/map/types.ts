@@ -16,6 +16,8 @@ export interface LiveTruck {
   driverName: string | null;
   tripId: Uuid | null;
   tripCode: string | null;
+  /** Está en un viaje de prueba. */
+  demo?: boolean;
   originName: string | null;
   destinationName: string | null;
   destinationLat?: number | null | undefined;

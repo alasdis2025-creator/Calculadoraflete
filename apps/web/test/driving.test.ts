@@ -9,7 +9,7 @@ const locks = { request: (_: string, o: { steal?: boolean }, go: () => unknown) 
   const enter = () => { busy = true; const me = { reject }; held.push(me); void Promise.resolve(go()).then((v) => { if (!held.includes(me)) return; held.splice(held.indexOf(me), 1); busy = false; ok(v); queue.shift()?.(); }); };
   if (o.steal) { held.splice(0).forEach((h) => h.reject(new Error('AbortError'))); setTimeout(enter); } else if (busy) queue.push(enter); else setTimeout(enter);
 }) };
-vi.stubGlobal('localStorage', { getItem: (k: string) => disk.get(k) ?? null, setItem: (k: string, v: string) => { disk.set(k, v); }, removeItem: (k: string) => { disk.delete(k); } });
+vi.stubGlobal('localStorage', { getItem: (k: string) => disk.get(k) ?? null, setItem: (k: string, v: string) => { disk.set(k, v); }, removeItem: (k: string) => { disk.delete(k); }, key: (i: number) => [...disk.keys()][i] ?? null, get length() { return disk.size; } });
 vi.stubGlobal('document', { hidden: false, addEventListener: () => {}, removeEventListener: () => {} });
 vi.stubGlobal('addEventListener', () => {}); vi.stubGlobal('removeEventListener', () => {});
 vi.stubGlobal('navigator', { locks, geolocation: { watchPosition: (f: (p: unknown) => void) => { gps = f; return 1; }, clearWatch: () => { gps = null; } } });

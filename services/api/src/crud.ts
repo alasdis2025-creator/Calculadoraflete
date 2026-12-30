@@ -31,7 +31,7 @@ export const ENTITIES: Record<string, Entity> = {
   providers: {
     name: 'el proveedor', table: 'providers', read: ['ADMIN', 'OPERADOR', 'FINANZAS'], order: 'x.legal_name', search: ['x.legal_name', 'x.ruc'],
     select: 'select x.*, (select count(*)::int from trucks k where k.provider_id = x.id) as truck_count from providers x',
-    create: z.object({ legalName: req(), ruc: req(20), contact: txt(), phone: txt(40), email: z.union([z.email(), z.literal('')]).nullish().transform((v) => v || null), notes: txt(2000), paymentTerms: txt(500), active: z.boolean().optional() }),
+    create: z.object({ legalName: req(), ruc: txt(20), contact: txt(), phone: txt(40), email: z.union([z.email(), z.literal('')]).nullish().transform((v) => v || null), notes: txt(2000), paymentTerms: txt(500), active: z.boolean().optional() }),
   },
   trucks: {
     name: 'el camión', table: 'trucks', read: ['ADMIN', 'OPERADOR', 'FINANZAS'], order: 'x.plate', search: ['x.plate', 'x.brand', 'x.model'],
@@ -168,6 +168,14 @@ export function crudRoutes(app: FastifyInstance, ctx: Ctx) {
     });
   });
 
+  /** Quien maneja necesita su ficha: sin ella la app no le deja iniciar viajes. Usa la que ya esté con ese nombre y sin usuario; si no hay, la crea. */
+  const driverFile = async (q: Q, me: Me, userId: string, fullName: string, providerId: string, ip: string) => {
+    if ((await q.query('select 1 from drivers where user_id = $1', [userId]))[0]) return;
+    if (!(await q.query('select 1 from providers where id = $1 and active', [providerId]))[0]) throw notFound('el proveedor');
+    const same = await q.query("select id from drivers where provider_id = $1 and user_id is null and active and lower(regexp_replace(trim(full_name), '\\s+', ' ', 'g')) = lower(regexp_replace(trim($2), '\\s+', ' ', 'g')) for update", [providerId, fullName]);
+    const [d] = same.length === 1 ? await q.query('update drivers set user_id = $2 where id = $1 returning *', [same[0]!.id, userId]) : await q.query('insert into drivers(full_name, provider_id, user_id) values ($1,$2,$3) returning *', [fullName, providerId, userId]);
+    await audit(q, me, same.length === 1 ? 'EDITAR' : 'CREAR', 'drivers', d!.id, null, toApi(d!), ip);
+  };
   const USER = 'select id, username, full_name, role, provider_id, active, created_at, privacy_accepted_at from users';
   const pwd = z.string().min(10, 'La contraseña necesita al menos 10 caracteres').max(200);
   app.get('/users', { config: { roles: ['ADMIN'] } }, async () => ({ items: (await ctx.db.query(`${USER} order by full_name`)).map((r) => toApi(r)), nextCursor: null }));
@@ -176,6 +184,7 @@ export function crudRoutes(app: FastifyInstance, ctx: Ctx) {
     rp.code(201);
     return ctx.db.tx(async (q) => {
       const [u] = await q.query('insert into users(username, full_name, role, password_hash, provider_id) values ($1,$2,$3,$4,$5) returning id', [b.username, b.fullName, b.role, hash, providerFor(b.role, b.providerId)]);
+      if (b.role === 'CONDUCTOR' && b.providerId) await driverFile(q, rq.me, u!.id, b.fullName, b.providerId, rq.ip);
       const out = toApi((await q.query(`${USER} where id = $1`, [u!.id]))[0]!);
       await audit(q, rq.me, 'CREAR', 'users', u!.id, null, out, rq.ip);
       return out;
@@ -190,6 +199,7 @@ export function crudRoutes(app: FastifyInstance, ctx: Ctx) {
       if (!u) throw notFound('el usuario');
       const providerId = providerFor(b.role ?? u.role, b.providerId === undefined ? u.provider_id : b.providerId);
       await q.query('update users set full_name = coalesce($2, full_name), role = coalesce($3, role), active = coalesce($4, active), password_hash = coalesce($5, password_hash), provider_id = $6 where id = $1', [id, b.fullName ?? null, b.role ?? null, b.active ?? null, hash, providerId]);
+      if ((b.role ?? u.role) === 'CONDUCTOR' && b.providerId) await driverFile(q, rq.me, id, b.fullName ?? u.full_name, b.providerId, rq.ip);
       if (hash || b.active === false || (b.role && b.role !== u.role) || providerId !== u.provider_id) await revokeAll(q, id, ctx.now());
       const out = toApi((await q.query(`${USER} where id = $1`, [id]))[0]!);
       await audit(q, rq.me, hash ? 'EDITAR_Y_CAMBIAR_CLAVE' : 'EDITAR', 'users', id, toApi(u), out, rq.ip);

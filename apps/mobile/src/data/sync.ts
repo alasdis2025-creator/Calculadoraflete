@@ -132,6 +132,12 @@ export class SyncEngine {
     return id;
   }
 
+  /** Deja un viaje entero como si nunca se hubiera mandado. Lo rechazado queda como está. */
+  private again(tripId: string): void {
+    this.store.db.run('UPDATE trips SET sync = 0, batch_id = NULL WHERE id = ? AND sync = 1', tripId);
+    for (const t of ['points', 'events', 'finishes']) this.store.db.run(`UPDATE ${t} SET sync = 0, batch_id = NULL WHERE trip_id = ? AND sync = 1`, tripId);
+  }
+
   private close(batchId: string, outcome: string): void {
     const { db } = this.store;
     for (const [, table] of PARTS) db.run(`UPDATE ${table} SET batch_id = NULL WHERE batch_id = ? AND sync = 0`, batchId);
@@ -179,10 +185,22 @@ export class SyncEngine {
       // El servidor no conoce un viaje que ya había confirmado (por ejemplo, restauraron una copia): se vuelve a enviar el inicio.
       const lost = ack.rejected.filter((r) => r.retryable && r.code === 'VIAJE_DESCONOCIDO').map((r) => r.id);
       if (lost.length) {
-        db.run(`UPDATE trips SET sync = 0 WHERE sync = 1 AND adopted = 0 AND id IN (
+        const trips = db.all<{ id: string; adopted: number }>(`SELECT id, adopted FROM trips WHERE sync = 1 AND id IN (
           SELECT trip_id FROM points WHERE id IN (SELECT value FROM json_each(?1)) UNION SELECT trip_id FROM events WHERE id IN (SELECT value FROM json_each(?1)) UNION SELECT value FROM json_each(?1))`, JSON.stringify(lost));
+        for (const t of trips) {
+          // Con el inicio solo no alcanza: lo ya confirmado tampoco está más allá. El servidor descarta lo repetido por su id.
+          if (!t.adopted) this.again(t.id);
+          // Empezó en otro teléfono y acá no está su inicio: se aparta, a la vista, para que no frene los viajes que siguen.
+          else for (const table of ['points', 'events', 'finishes']) progress += db.run(`UPDATE ${table} SET sync = 2, reject_code = 'VIAJE_DESCONOCIDO', reject_msg = 'El servidor ya no tiene este viaje.' WHERE sync = 0 AND trip_id = ?`, t.id);
+        }
       }
       this.close(b.id, `confirmados ${Object.values(ack.acked).reduce((n, a) => n + a.length, 0)}, rechazados ${ack.rejected.length}`);
+      // La base del servidor volvió a una copia: se manda de nuevo todo lo que este teléfono todavía guarda.
+      if (ack.epoch) {
+        const known = this.store.get<string>('epoch');
+        if (known !== ack.epoch) { this.store.set('epoch', ack.epoch); if (known || this.store.get<boolean>('epoch_ready')) for (const t of db.all<{ id: string }>('SELECT id FROM trips WHERE sync = 1 AND adopted = 0')) this.again(t.id); }
+      }
+      this.store.set('epoch_ready', true);
       this.store.set('tracking', ack.config);
       if (progress) this.store.set('quarantined', null);
       const room = this.store.get<number>('batch_room');

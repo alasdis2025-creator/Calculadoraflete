@@ -4,7 +4,7 @@ import type { Option } from '../../ui/Select.tsx';
 
 export const activeField: FieldDef = { key: 'active', label: 'Activo', type: 'bool', only: 'edit' };
 export const PROVIDER_FIELDS: FieldDef[] = [
-  { key: 'legalName', label: 'Razón social', type: 'text', required: true, wide: true }, { key: 'ruc', label: 'RUC', type: 'text', required: true, max: 20 }, { key: 'contact', label: 'Contacto', type: 'text' }, { key: 'phone', label: 'Teléfono', type: 'tel', max: 40 }, { key: 'email', label: 'Correo', type: 'email' },
+  { key: 'legalName', label: 'Razón social', type: 'text', required: true, wide: true }, { key: 'ruc', label: 'RUC', type: 'text', max: 20 }, { key: 'contact', label: 'Contacto', type: 'text' }, { key: 'phone', label: 'Teléfono', type: 'tel', max: 40 }, { key: 'email', label: 'Correo', type: 'email' },
   { key: 'paymentTerms', label: 'Condiciones de pago', type: 'text', wide: true, max: 500 }, { key: 'notes', label: 'Notas', type: 'textarea' }, activeField,
 ];
 export const driverFields = (providers: Option[], accounts: Option[]): FieldDef[] => [

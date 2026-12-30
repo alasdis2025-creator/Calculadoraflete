@@ -16,7 +16,7 @@ import { ROLE } from '../lib/labels.ts';
 import { useMapPref } from '../lib/mapview.ts';
 import { useDashboard } from '../lib/queries.ts';
 import { previewing } from '../lib/preview.ts';
-import { useMe } from '../lib/session.tsx';
+import { sessionExpired, useMe } from '../lib/session.tsx';
 import { tracker } from '../lib/tracker.ts';
 import { usePhone } from '../ui/phone.ts';
 import { Button, buttonClass, cx, Popover } from '../ui/kit.tsx';
@@ -61,7 +61,7 @@ function UserMenu() {
 }
 
 /** Sigue el viaje en todas las pantallas: ir a Reportes o a Ajustes no apaga el GPS. */
-function useDriving() { const me = useMe(), drives = me.can('trips.start'); useEffect(() => { if (!drives) return; tracker.resume(me.id); return () => tracker.pause(); }, [drives, me.id]); }
+function useDriving() { const me = useMe(), drives = me.can('trips.start'); useEffect(() => { if (!drives) return; tracker.resume(me.id); return () => tracker.pause(sessionExpired()); }, [drives, me.id]); }
 
 export function Shell({ children }: { children: ReactNode }) {
   const onMap = useLocation().pathname === '/', { dark, styleId } = useMapPref(), overDark = onMap && (dark || styleId === 'satelital'), phone = usePhone(), head = useRef<HTMLElement>(null);

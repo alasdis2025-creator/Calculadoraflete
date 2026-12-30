@@ -13,7 +13,7 @@ import { tripAllows } from '../lib/perms.ts';
 import { refresh, useCatalog } from '../lib/queries.ts';
 import { api, useMe } from '../lib/session.tsx';
 import type { Track, TripDetail, TripStop } from '../lib/types.ts';
-import { Block, Button, buttonClass, Card, cx, Empty, ErrorState, Fact, Field, IconButton, Input, Loading, NoData, Notice, Page, Segmented, Select, StateBadge, Textarea, Val } from '../ui/kit.tsx';
+import { Badge, Block, Button, buttonClass, Card, cx, Empty, ErrorState, Fact, Field, IconButton, Input, Loading, NoData, Notice, Page, Segmented, Select, StateBadge, Textarea, Val } from '../ui/kit.tsx';
 import { Changes, Confirm, FormDialog } from '../ui/dialog.tsx';
 import { MapView } from '../ui/MapView.tsx';
 import { toast } from '../ui/toast.tsx';
@@ -45,7 +45,7 @@ export function TripPage() {
   const post = async (path: string, body: unknown, text: string) => done(await api.post(path, body), text);
   const fixed = !!estimate?.ok && estimate.line.fixedMinor !== null, finished = t.finishedAt !== null, canAdjust = me.can('trips.adjust') && tripAllows.adjust(t);
   return (
-    <Page scroll back={back} title={<><span className="flex min-w-0 flex-wrap items-baseline gap-x-3">{t.plate}<span className="text-lg font-normal text-ink-500">{t.providerName}</span></span><StateBadge chip meta={TRIP_STATUS[t.status]} live={t.status === 'EN_CURSO'} />{t.linkState && <StateBadge meta={LINK_STATE[t.linkState]} />}</>} right={<>
+    <Page scroll back={back} title={<><span className="flex min-w-0 flex-wrap items-baseline gap-x-3">{t.plate}<span className="text-lg font-normal text-ink-500">{t.providerName}</span></span><StateBadge chip meta={TRIP_STATUS[t.status]} live={t.status === 'EN_CURSO'} />{t.demo && <Badge tone="violet">Prueba</Badge>}{t.linkState && <StateBadge meta={LINK_STATE[t.linkState]} />}</>} right={<>
       {me.can('trips.void') && tripAllows.void(t) && <Button kind="ghost" onClick={() => setAction('void')}>Anular</Button>}
       {me.can('trips.close') && tripAllows.close(t) && <Button onClick={() => setAction('close')}>Cerrar viaje</Button>}
       {canAdjust && <Button icon={<Pencil size={15} aria-hidden />} onClick={() => setAction('adjust')}>{t.recognizedM === null ? 'Reconocer km' : 'Ajustar km'}</Button>}

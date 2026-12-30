@@ -22,3 +22,7 @@ test('toca copiar una vez por noche, o al volver si la PC estuvo apagada', () =>
   assert.ok(!due(at('2026-12-30T20:01'), at('2026-12-30T23:50'))); assert.ok(!due(at('2026-12-30T20:01'), at('2026-12-31T12:00'))); assert.ok(due(at('2026-12-30T20:01'), at('2027-01-01T08:00')));
   assert.ok(due(at('2027-05-01T08:00'), at('2026-12-30T10:00')), 'reloj que se atrasó');
 });
+test('un reloj que saltó al futuro no borra las copias buenas ni se toma como última', () => {
+  const good = Array.from({ length: 14 }, (_, i) => `alas-2026-12-${String(i + 10).padStart(2, '0')}-2000.dump`), all = [...good, 'alas-2031-05-01-2000.dump'];
+  const kept = keep(all, new Date('2031-05-01T21:00:00')); for (const n of good.slice(1)) assert.ok(kept.includes(n), n);
+});

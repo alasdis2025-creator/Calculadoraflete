@@ -28,7 +28,7 @@ export interface Dashboard {
 }
 
 export interface Trip {
-  id: Uuid; code: string; status: TripStatus; linkState: LinkState | null; providerId: Uuid; providerName: string; truckId: Uuid; plate: string; driverId: Uuid; driverName: string;
+  id: Uuid; code: string; status: TripStatus; /** Viaje de prueba: no se paga. */ demo?: boolean; linkState: LinkState | null; providerId: Uuid; providerName: string; truckId: Uuid; plate: string; driverId: Uuid; driverName: string;
   routeId: Uuid | null; originName: string | null; destinationName: string | null; scheduledFor: IsoTime | null; startedAt: IsoTime | null; finishedAt: IsoTime | null; durationS: number | null;
   odometerStartKm: Numeric | null; odometerEndKm: Numeric | null; gpsM: number; coverage: Numeric | null; routeM: number | null; recognizedM: number | null; stopCount: number; conflictWith: Uuid | null;
   /** Cerrado desde la oficina. */ closedByName?: string | null; closeReason?: string | null; destinationLat?: number | null; destinationLon?: number | null; reviewReasons: string[]; vehicleType: VehicleType; gpsSource: 'APP' | 'DISPOSITIVO' | null; recognizedSource: 'SUGERIDO' | 'AJUSTE' | null; originPlaceId: Uuid | null; destinationPlaceId: Uuid | null; notes: string | null; operatorNotes: string | null; voidReason: string | null;
@@ -56,7 +56,7 @@ export interface SettlementItem {
 export interface Payment { id?: Uuid; paidOn: string; method: string; reference: string; amountMinor: string; currency: Currency; registeredByName?: string | null; registeredAt?: IsoTime }
 export interface SettlementDetail extends Settlement { items: SettlementItem[]; payment?: Payment | null; /** Solo al crear: viajes que quedaron afuera y por qué. */ skipped?: { tripCode: string; reason: string }[] }
 
-export interface Provider { id: Uuid; legalName: string; ruc: string; contact: string | null; phone: string | null; email: string | null; notes: string | null; paymentTerms: string | null; active: boolean }
+export interface Provider { id: Uuid; legalName: string; ruc: string | null; contact: string | null; phone: string | null; email: string | null; notes: string | null; paymentTerms: string | null; active: boolean }
 export interface Driver { id: Uuid; userId: Uuid | null; providerId: Uuid; providerName?: string | null; fullName: string; phone: string | null; active: boolean }
 export interface Truck {
   /** Con qué modelo se dibuja en el mapa. No interviene en las tarifas. */ size?: TruckSize;

@@ -37,7 +37,7 @@ export async function getSettlement(q: Q, id: string) {
 
 export async function createSettlement(ctx: Ctx, me: Me, b: { providerId: string; from: string; to: string; currency: Currency }) {
   const out = await ctx.db.tx(async (q) => {
-    const trips = await q.query(`select t.* from trips t where t.provider_id = $1 and t.status = 'APROBADO' and (t.started_at at time zone 'America/Asuncion')::date between $2::date and $3::date
+    const trips = await q.query(`select t.* from trips t where t.provider_id = $1 and not t.demo and t.status = 'APROBADO' and (t.started_at at time zone 'America/Asuncion')::date between $2::date and $3::date
       and not exists (select 1 from settlement_items i where i.trip_id = t.id and not i.voided) order by t.started_at for update of t`, [b.providerId, b.from, b.to]);
     const lines: { t: Row; line: SettlementLine; tariffId: string; level: string; ex: Row[] }[] = [];
     const skipped: { tripCode: string; reason: string }[] = [];
@@ -126,7 +126,7 @@ export async function monthlyReport(q: Q, month: string) {
       coalesce(sum(i.total_minor) filter (where i.currency = 'PYG'),0)::text as settled_pyg, coalesce(sum(i.total_minor) filter (where i.currency = 'USD'),0)::text as settled_usd,
       coalesce(sum(i.total_minor) filter (where i.currency = 'PYG' and s.status = 'PAGADA'),0)::text as paid_pyg, coalesce(sum(i.total_minor) filter (where i.currency = 'USD' and s.status = 'PAGADA'),0)::text as paid_usd
     from trips t join providers p on p.id = t.provider_id left join settlement_items i on i.trip_id = t.id and not i.voided left join settlements s on s.id = i.settlement_id
-    where t.status not in ('PROGRAMADO','ANULADO') and to_char(t.started_at at time zone 'America/Asuncion', 'YYYY-MM') = $1 group by p.id order by p.legal_name`, [month]);
+    where not t.demo and t.status not in ('PROGRAMADO','ANULADO') and to_char(t.started_at at time zone 'America/Asuncion', 'YYYY-MM') = $1 group by p.id order by p.legal_name`, [month]);
   return { month, items: rows.map(({ settled_pyg, settled_usd, paid_pyg, paid_usd, ...r }) => ({ ...toApi(r), ...(!useOdometer && { odometerM: null }), settledMinor: { PYG: settled_pyg, USD: settled_usd }, paidMinor: { PYG: paid_pyg, USD: paid_usd } })) };
 }
 

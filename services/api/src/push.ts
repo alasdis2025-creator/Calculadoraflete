@@ -79,10 +79,10 @@ export function createPush(ctx: Ctx, opts: { send?: PushSend | undefined; onErro
         url: link({ chat: m.provider_id, punto: report && m.lat !== null ? `${m.lat},${m.lon},${words(report, m.plate).replaceAll(',', ' ')}` : null }) } });
     }
     const rows = await db.query(`with e as (
-        select 'i:' || id as key, 'INICIO' as kind, started_at as at, id as trip_id, null::text as place from trips where started_at > $1 and status <> 'ANULADO'
-        union all select 'f:' || id, 'FIN', finished_at, id, null from trips where finished_at > $1 and status <> 'ANULADO'
+        select 'i:' || id as key, 'INICIO' as kind, started_at as at, id as trip_id, null::text as place from trips where not demo and started_at > $1 and status <> 'ANULADO'
+        union all select 'f:' || id, 'FIN', finished_at, id, null from trips where not demo and finished_at > $1 and status <> 'ANULADO'
         union all select 's:' || s.id || case when s.kind = 'EN_DESTINO' then ':d' else '' end, case when s.kind = 'EN_DESTINO' then 'LLEGADA' else 'PARADA' end, s.started_at + s.duration_s * interval '1 second', s.trip_id, pl.name
-          from stops s join trips t on t.id = s.trip_id left join places pl on pl.id = s.place_id where s.ended_at is null and t.status = 'EN_CURSO' and s.kind in ('EN_DESTINO','PROLONGADA','POSIBLE_INCIDENCIA') and s.started_at > $2
+          from stops s join trips t on t.id = s.trip_id left join places pl on pl.id = s.place_id where not t.demo and s.ended_at is null and t.status = 'EN_CURSO' and s.kind in ('EN_DESTINO','PROLONGADA','POSIBLE_INCIDENCIA') and s.started_at > $2
       ) select e.key, e.kind, e.at, e.place, t.id as trip_id, t.truck_id, t.started_at, t.finished_at, coalesce(t.recognized_m, t.gps_m)::float8 as distance_m, k.plate, d.full_name as driver_name, coalesce(pd.name, t.destination_text) as destination
         from e join trips t on t.id = e.trip_id join trucks k on k.id = t.truck_id left join drivers d on d.id = t.driver_id left join places pd on pd.id = t.destination_place_id order by e.at`, [recent, new Date(+now - 6 * 3600_000)]);
     for (const e of rows) {

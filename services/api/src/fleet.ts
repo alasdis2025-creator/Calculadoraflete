@@ -28,6 +28,7 @@ async function setupFleet(ctx: Ctx, me: Me, b: z.infer<typeof Setup>, ip: string
     if (providerId) { const [p] = await q.query('select active from providers where id = $1 for update', [providerId]); if (!p) throw notFound('el proveedor'); if (!p.active) throw conflict('PROVEEDOR_INACTIVO', 'El proveedor está inactivo.'); } else {
       const p = b.provider as Record<string, string | null>;
       if ((await q.query('select 1 from providers where ruc = $1', [p['ruc']]))[0]) throw conflict('RUC_REPETIDO', 'Ya hay un proveedor con ese RUC.');
+      if ((await q.query('select 1 from providers where lower(legal_name) = lower($1)', [p['legalName']]))[0]) throw conflict('NOMBRE_REPETIDO', 'Ya hay un proveedor con ese nombre.');
       providerId = await created('providers', 'insert into providers(legal_name, ruc, contact, phone, email, notes, payment_terms) values ($1,$2,$3,$4,$5,$6,$7)', ['legalName', 'ruc', 'contact', 'phone', 'email', 'notes', 'paymentTerms'].map((k) => p[k] ?? null));
     }
     // El mismo nombre dos veces casi siempre es la misma persona: quedaría manejando dos camiones.

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { haversineM } from '@alas/core/gps';
 import type { Me } from './auth.ts';
+import { freeDemo } from './free-demo.ts';
 import { audit, loadSettings } from './context.ts';
 import type { Ctx } from './context.ts';
 import { toApi } from './db.ts';
@@ -50,9 +51,9 @@ export async function startOptions(ctx: Ctx, me: Me, deviceId: string | null) {
       greatest(k.odometer_ref_km, (select max(t.odometer_end_km) from trips t where t.truck_id = k.id and t.status not in ('ANULADO','PROGRAMADO')))::float8 as odometer_km,
       (select t.destination_place_id from trips t where t.truck_id = k.id and t.started_at is not null and t.status <> 'ANULADO' and t.destination_place_id is not null order by t.started_at desc limit 1) as last_destination_id
     from trucks k join providers p on p.id = k.provider_id left join truck_assignments a on a.truck_id = k.id and a.valid_to is null
-      left join lateral (select t.id, t.code, t.started_at, t.device_id, t.started_by, d.full_name as driver_name from trips t join drivers d on d.id = t.driver_id where t.truck_id = k.id and t.status = 'EN_CURSO' order by t.conflict_with nulls first limit 1) b on true
+      left join lateral (select t.id, t.code, t.started_at, t.device_id, t.started_by, d.full_name as driver_name from trips t join drivers d on d.id = t.driver_id where t.truck_id = k.id and not t.demo and t.status = 'EN_CURSO' order by t.conflict_with nulls first limit 1) b on true
     where k.status = 'ACTIVO' and p.active and ($1::uuid is null or k.provider_id = $1) order by (b.id is not null), k.plate`, [scope, deviceId]);
-  const drivers = await ctx.db.query(`select d.id, d.full_name, d.provider_id, (select k.plate from trips t join trucks k on k.id = t.truck_id where t.driver_id = d.id and t.status = 'EN_CURSO' limit 1) as busy_plate from drivers d where d.active and ($1::uuid is null or d.provider_id = $1) order by d.full_name`, [scope]);
+  const drivers = await ctx.db.query(`select d.id, d.full_name, d.provider_id, (select k.plate from trips t join trucks k on k.id = t.truck_id where t.driver_id = d.id and t.status = 'EN_CURSO' limit 1) as busy_plate from drivers d where d.active and not d.demo and ($1::uuid is null or d.provider_id = $1) order by d.full_name`, [scope]);
   const planned = await ctx.db.query(`select t.id, t.code, t.truck_id, t.driver_id, t.destination_place_id, coalesce(pd.name, t.destination_text) as destination_name, t.scheduled_for from trips t left join places pd on pd.id = t.destination_place_id
     where t.status = 'PROGRAMADO' and ($1::uuid is null or t.provider_id = $1) order by t.scheduled_for limit 200`, [scope]);
   return { trucks: trucks.map((r) => toApi(r)), drivers: drivers.map((r) => toApi(r)), planned: planned.map((r) => toApi(r)) };
@@ -63,8 +64,10 @@ const device = z.string().trim().min(8).max(100);
 export const StartBody = z.object({ truckId: uuid, driverId: uuid, plannedTripId: uuid.nullish(), destinationPlaceId: uuid.nullish(), destinationText: z.string().trim().max(200).nullish(), /** Dónde queda ese texto, si se lo marcó. */ destinationLat: lat.nullish(), destinationLon: lon.nullish(), odometerStartKm: odo.nullish(), lat: lat.nullish(), lon: lon.nullish(), deviceId: device.nullish(), /** La oficina avisa que este mismo equipo va en el camión. */ here: z.boolean().optional() });
 export const PointsBody = z.object({
   deviceId: device, pending: z.int().min(0).default(0),
-  points: z.array(z.object({ id: uuid, seq: z.int().min(1).max(2_147_483_647), lat, lon, deviceTime: z.iso.datetime({ offset: true }), accuracyM: num, speedMps: num, headingDeg: num, altitudeM: num, batteryPct: num })).max(500),
+  /** Se revisan de a uno: un punto malo no hace perder a los demás. */
+  points: z.array(z.unknown()).max(500),
 });
+const PointIn = z.object({ id: uuid, seq: z.int().min(1).max(2_147_483_647), lat, lon, deviceTime: z.iso.datetime({ offset: true }), accuracyM: num, speedMps: num, headingDeg: num, altitudeM: num, batteryPct: num });
 export const FinishBody = z.object({ deviceId: device.nullish(), finishedAt: z.iso.datetime({ offset: true }), odometerEndKm: odo.nullish() });
 
 export async function startTrip(ctx: Ctx, me: Me, b: z.infer<typeof StartBody>) {
@@ -77,6 +80,7 @@ export async function startTrip(ctx: Ctx, me: Me, b: z.infer<typeof StartBody>) 
     const [d] = await q.query('select id, provider_id, active, full_name from drivers where id = $1 for no key update', [b.driverId]);
     const [k] = await q.query('select k.id, k.plate, k.status, k.provider_id, p.active as provider_active from trucks k join providers p on p.id = k.provider_id where k.id = $1 for no key update of k', [b.truckId]);
     if (!k || (scope && k.provider_id !== scope)) throw notFound('el camión');
+    await freeDemo(q, k.id);
     const [busy] = await q.query(`select t.id, t.code, t.device_id, d.full_name from trips t join drivers d on d.id = t.driver_id where t.truck_id = $1 and t.status = 'EN_CURSO' limit 1`, [k.id]);
     // La respuesta anterior se perdió y el teléfono vuelve a pedir: es el mismo viaje.
     if (busy && deviceId && busy.device_id === deviceId) return busy.id as string;
@@ -146,6 +150,9 @@ export async function takeTrip(ctx: Ctx, me: Me, id: string, deviceId: string) {
 
 const FUTURE_MS = 5 * 60_000;
 export async function addPoints(ctx: Ctx, me: Me, id: string, b: z.infer<typeof PointsBody>) {
+  const read = b.points.map((p) => PointIn.safeParse(p)), points = read.flatMap((r) => (r.success ? [r.data] : []));
+  // Lo que no se guarda se dice: el teléfono lo aparta en vez de darlo por enviado.
+  const rejected = b.points.flatMap((p, i) => (read[i]!.success ? [] : [(p as { id?: unknown } | null)?.id])).filter((x): x is string => typeof x === 'string');
   const { truckId, status, following } = await ctx.db.tx(async (q) => {
     const t = await mine(q, me, id), now = ctx.now(), current = t.device_id === b.deviceId;
     // El teléfono que lo seguía antes puede tener recorrido sin mandar: se guarda, aunque ya no sea el que sigue.
@@ -154,7 +161,8 @@ export async function addPoints(ctx: Ctx, me: Me, id: string, b: z.infer<typeof 
     if (t.status === 'ANULADO') return out;
     const { tracking } = await loadSettings(q);
     // Solo lo ocurrido durante el viaje. Si lo cerró la oficina se guarda también lo de después: ella no sabía hasta dónde iba.
-    const ok = b.points.filter((p) => { const at = Date.parse(p.deviceTime); return at >= +t.started_at - 60_000 && at <= +now + FUTURE_MS && (!t.finished_at || t.closed_by || at <= +t.finished_at); });
+    const ok = points.filter((p) => { const at = Date.parse(p.deviceTime); return at >= +t.started_at - 60_000 && at <= +now + FUTURE_MS && (!t.finished_at || t.closed_by || at <= +t.finished_at); });
+    const kept = new Set(ok.map((p) => p.id)); rejected.push(...points.filter((p) => !kept.has(p.id)).map((p) => p.id));
     if (ok.length) {
       await q.query(`insert into gps_points(id, trip_id, truck_id, seq, lat, lon, device_time, received_at, accuracy_m, speed_mps, heading_deg, altitude_m, source, battery_pct, online, mocked, phone)
         select id, $2, $3, seq, lat, lon, "deviceTime", $4, "accuracyM", "speedMps", "headingDeg", "altitudeM", 'WEB', "batteryPct", true, false, $5
@@ -168,7 +176,7 @@ export async function addPoints(ctx: Ctx, me: Me, id: string, b: z.infer<typeof 
     return out;
   });
   ctx.emitTruck(truckId);
-  return { ok: true, status, following };
+  return { ok: true, status, following, rejected };
 }
 
 export async function finishTrip(ctx: Ctx, me: Me, id: string, b: z.infer<typeof FinishBody>) {

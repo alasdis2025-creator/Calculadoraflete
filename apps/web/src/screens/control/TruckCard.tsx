@@ -11,7 +11,7 @@ import { useMe } from '../../lib/session.tsx';
 import type { LiveTruck, TripDetail } from '../../lib/types.ts';
 import { statusText, TRUCK_STATUS, truckStatus } from '../../map/truck-status.ts';
 import { TruckLive } from '../../map/TruckPreview.tsx';
-import { buttonClass, cx, Dot, ErrorState, Fact, useNow } from '../../ui/kit.tsx';
+import { Badge, buttonClass, cx, Dot, ErrorState, Fact, useNow } from '../../ui/kit.tsx';
 import { Num } from '../../ui/motion.tsx';
 import { SIZE } from '../../ui/SizePicker.tsx';
 import { TruckGlyph } from '../../ui/TruckGlyph.tsx';
@@ -62,7 +62,7 @@ export function TruckCard({ t, trip, now, open, fold, onBack, bare }: { /** Sin 
         <header className="flex items-center justify-between gap-2"><button type="button" onClick={onBack} aria-label="Volver al resumen" className="-ml-2 grid h-9 w-9 place-items-center rounded-xl text-ink-600 transition-colors hover:bg-white hover:text-brand-700"><ChevronLeft size={18} aria-hidden /></button><StatusPill t={t} />{fold}</header>
         <div className={cx('flex justify-center', !open && 'angosto:hidden')}><TruckLive key={t.truckId + sizeOf(t)} size={sizeOf(t)} speedMps={t.tripId && truckStatus(t) === 'EN_MOVIMIENTO' ? Math.max(1, t.speedMps ?? 1) : 0} off={!!t.tripId && ['SIN_CONEXION', 'SIN_SENAL_GPS'].includes(truckStatus(t))} className="h-[110px] w-auto" /></div>
         <div data-a className="flex items-end justify-between gap-3">
-          <div className="min-w-0"><h2 className="figure text-[30px]">{t.plate}</h2><p className="truncate text-body font-semibold text-ink-800" title={t.providerName}>{t.providerName}</p><p className="flex items-center gap-1.5 text-meta text-ink-500"><TruckGlyph size={sizeOf(t)} height={14} className="shrink-0 text-brand-600" />Camión {SIZE[sizeOf(t)].toLowerCase()}</p></div>
+          <div className="min-w-0"><h2 className="figure text-[30px]">{t.plate}</h2>{t.demo && <Badge tone="violet">Prueba</Badge>}<p className="truncate text-body font-semibold text-ink-800" title={t.providerName}>{t.providerName}</p><p className="flex items-center gap-1.5 text-meta text-ink-500"><TruckGlyph size={sizeOf(t)} height={14} className="shrink-0 text-brand-600" />Camión {SIZE[sizeOf(t)].toLowerCase()}</p></div>
           {t.tripId && <p className="shrink-0 text-right"><span className="figure block text-[30px] text-brand-700"><Num intro value={t.gpsTime ? t.distanceM : null} format={km} /></span><span className="flex items-center justify-end gap-1.5 text-meta text-ink-500">{t.linkState === 'EN_LINEA' && <Dot tone="green" live />}recorridos</span></p>}
         </div>
       </div>}

@@ -10,6 +10,7 @@ const text = await readFile(FILE, 'utf8').catch(() => quit('Falta services/api/.
 /** Entre comillas, como la lee Node: la primera clase que la clave no use. */
 const quote = (v: string) => { const q = ["'", '"', '`'].find((x) => !v.includes(x) && !(x === '"' && v.includes('\\'))); return q ? q + v + q : quit('La clave tiene símbolos que no se pueden guardar. Generá otra en Supabase.'); };
 process.loadEnvFile(FILE);
+if (process.env.DB_HOME) quit('La base está en esta PC y ya tiene su clave: no hace falta cargarla. Ver docs/BASE-LOCAL.md');
 const url = process.env.DATABASE_URL || quit('Falta DATABASE_URL en services/api/.env.');
 if (!process.stdin.isTTY) quit('Abrilo en una consola: hay que escribir la clave.');
 const { default: pg } = await import('pg');

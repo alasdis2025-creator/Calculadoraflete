@@ -172,3 +172,37 @@ test('la app manda el destino marcado y sin señal llega igual; con lugar propio
   await e.ok('chofer2', 'POST', '/sync', batch({ starts: [b] }));
   const bare = await e.ok('admin', 'GET', `/trips/${b.id}`); assert.deepEqual([bare.destinationName, bare.destinationLat], [null, null]);
 });
+
+test('un usuario conductor queda con su ficha y puede iniciar viajes; si ya estaba cargado usa esa', async () => {
+  const drivers = async (providerId: string) => ((await e.ok('admin', 'GET', '/drivers?limit=200')).items as { id: string; fullName: string; providerId: string; userId: string | null }[]).filter((d) => d.providerId === providerId);
+  const make = (username: string, fullName: string, providerId?: string) => e.ok('admin', 'POST', '/users', { username, fullName, role: 'CONDUCTOR', password: PASS, ...(providerId && { providerId }) });
+  const nuevo = await make('chofer.nuevo', 'Chofer Nuevo', e.prov.id); assert.equal(nuevo.providerId, null);
+  assert.equal((await drivers(e.prov.id)).filter((d) => d.userId === nuevo.id).length, 1);
+  const me = (await e.call(null, 'POST', '/auth/login', { username: 'chofer.nuevo', password: PASS })).body; assert.ok(me.user.driverId, 'la app lo reconoce como conductor');
+  const had = await e.ok('admin', 'POST', '/drivers', { fullName: 'Ana  Ruiz', providerId: e.prov.id }), n = (await drivers(e.prov.id)).length, ana = await make('ana', 'ana ruiz', e.prov.id);
+  const after = await drivers(e.prov.id); assert.equal(after.length, n, 'no la duplica'); assert.equal(after.find((d) => d.id === had.id)!.userId, ana.id);
+  // Uno creado antes de esto, sin ficha: se arregla al elegirle proveedor.
+  const viejo = await make('viejo', 'Viejo Sin Ficha'); await e.ok('admin', 'PATCH', `/users/${viejo.id}`, { providerId: e.prov.id }); await e.ok('admin', 'PATCH', `/users/${viejo.id}`, { providerId: e.prov.id });
+  assert.equal((await drivers(e.prov.id)).filter((d) => d.userId === viejo.id).length, 1);
+});
+
+test('un punto malo no hace perder a los demás, y el teléfono se entera de cuáles no se guardaron', async () => {
+  const k = await e.ok('admin', 'POST', '/trucks', { plate: 'AAA777', providerId: e.prov.id, vehicleType: 'CAMION_MEDIANO' }), d = await e.ok('admin', 'POST', '/drivers', { fullName: 'Chofer Malo', providerId: e.prov.id });
+  const call = (m: string, u: string, b: object) => e.app.inject({ method: m as 'POST', url: `/v1${u}`, headers: { authorization: `Bearer ${tok.a}` }, payload: b });
+  const s = (await call('POST', '/trips/start', go('equipo-malo-1', k.id, d.id))).json(), t0 = Date.parse(s.trip.startedAt), pts = web(s.trip.id, k.id, t0, 1).slice(0, 5) as Record<string, unknown>[];
+  pts[1] = { ...pts[1], lat: 999 }; pts[2] = { ...pts[2], deviceTime: new Date(t0 + 5 * 3600_000).toISOString() }; pts[3] = { ...pts[3], deviceTime: new Date(t0 - 3600_000).toISOString() };
+  const r = await call('POST', `/trips/${s.trip.id}/points`, { deviceId: 'equipo-malo-1', points: pts }); assert.equal(r.statusCode, 200, r.body);
+  assert.deepEqual([...r.json().rejected].sort(), [pts[1]!.id, pts[2]!.id, pts[3]!.id].sort());
+  assert.equal((await e.db.query('select count(*)::int as n from gps_points where trip_id = $1', [s.trip.id]))[0]!.n, 2);
+});
+test('camión pasado a otra empresa en pleno viaje: lo sigue viendo solo la que salió', async () => {
+  const k = await e.ok('admin', 'POST', '/trucks', { plate: 'AAA888', providerId: e.prov.id, vehicleType: 'CAMION_MEDIANO' }), d = await e.ok('admin', 'POST', '/drivers', { fullName: 'Chofer Pase', providerId: e.prov.id });
+  const as = (who: string, m: string, u: string, b?: object) => e.app.inject({ method: m as 'GET', url: `/v1${u}`, headers: { authorization: `Bearer ${tok[who]}` }, ...(b ? { payload: b } : {}) });
+  assert.equal((await as('a', 'POST', '/trips/start', go('equipo-pase-1', k.id, d.id))).statusCode, 201);
+  await e.ok('admin', 'PATCH', `/providers/${e.prov2.id}`, { active: true });
+  await e.db.query('update trucks set provider_id = $2 where id = $1', [k.id, e.prov2.id]);
+  await e.ok('admin', 'POST', '/users', { username: 'pase.uno', fullName: 'Pase Uno', role: 'PROVEEDOR', providerId: e.prov.id, password: PASS }); await e.ok('admin', 'POST', '/users', { username: 'pase.dos', fullName: 'Pase Dos', role: 'PROVEEDOR', providerId: e.prov2.id, password: PASS });
+  for (const [who, u] of [['a', 'pase.uno'], ['otro', 'pase.dos']]) tok[who!] = (await e.call(null, 'POST', '/auth/login', { username: u, password: PASS })).body.token;
+  const sees = async (who: string) => { const q = await as(who, 'GET', '/live'), r = q.json(); assert.equal(q.statusCode, 200, q.body); return (r.items ?? r.trucks ?? r).some((x: { truckId: string }) => x.truckId === k.id); };
+  assert.equal(await sees('a'), true); assert.equal(await sees('otro'), false);
+});
