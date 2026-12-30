@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
-import { ChevronDown, X } from 'lucide-react';
+import { ChevronDown, Search, X } from 'lucide-react';
 import { sizeOf } from '../../lib/fleet.ts';
 import { int, km } from '../../lib/format.ts';
-import type { ProviderRow, ProviderUse } from '../../lib/providers.ts';
+import { findProviders, type ProviderRow, type ProviderUse } from '../../lib/providers.ts';
 import type { LiveTruck } from '../../lib/types.ts';
 import { statusText, TRUCK_STATUS, truckStatus } from '../../map/truck-status.ts';
 import { TruckFront } from '../../map/TruckPreview.tsx';
@@ -24,15 +24,20 @@ function Row({ t, on, now, onSelect }: { now: number } & { t: LiveTruck; on: boo
 }
 /** Lista de proveedores. Al tocar uno se despliegan sus camiones ahí mismo y el mapa queda solo con ellos. */
 export function ProviderList({ rows, trucks, openId, onOpen, selected, onSelect, onClose }: { rows: ProviderRow[]; trucks: LiveTruck[]; openId: string | null; onOpen: (p: ProviderRow | null) => void; selected: string | null; onSelect: (id: string) => void; onClose: () => void }) {
-  const now = useNow(15_000), [use, setUse] = useState<ProviderUse | null>(null), body = useRef<HTMLUListElement>(null);
+  const now = useNow(15_000), [use, setUse] = useState<ProviderUse | null>(null), [find, setFind] = useState(''), field = useRef<HTMLInputElement>(null), body = useRef<HTMLUListElement>(null);
   // Solo se ofrece separar cuando hay más de una clase.
   const uses = USES.filter((u) => rows.some((r) => r.use === u.use)), on = uses.some((u) => u.use === use) ? use : null;
-  const list = [...rows].sort((a, b) => Number(a.use === 'INACTIVO') - Number(b.use === 'INACTIVO')).filter((r) => !on || r.use === on);
+  const list = findProviders(rows, trucks, find).sort((a, b) => Number(a.use === 'INACTIVO') - Number(b.use === 'INACTIVO')).filter((r) => !on || r.use === on);
   useCascade(body, on, { x: -18 });
   return (
     <>
       <header className="flex items-center justify-between pl-5 pr-2 pt-2.5"><h2 className="text-sm font-semibold text-ink-900">Proveedores</h2><IconButton label="Cerrar proveedores" onClick={onClose}><X size={16} aria-hidden /></IconButton></header>
-      {uses.length > 1 && <div role="group" aria-label="Qué proveedores mostrar" className="flex gap-1.5 px-4 pt-1.5">
+      {rows.length > 6 && <div className="mx-4 mt-1 flex h-9 shrink-0 items-center gap-2 rounded-full bg-ink-100 pl-3 pr-1 transition-[background-color,box-shadow] duration-200 focus-within:bg-white focus-within:shadow-[0_0_0_2px_#17729E]">
+        <Search size={15} aria-hidden className="shrink-0 text-ink-500" />
+        <input ref={field} type="text" aria-label="Buscar proveedor, chapa o conductor" placeholder="Buscar" autoComplete="off" spellCheck={false} value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && find) { e.stopPropagation(); setFind(''); } }} className="h-full min-w-0 flex-1 bg-transparent text-body text-ink-900 outline-none placeholder:text-ink-500 max-md:text-base" />
+        {find && <button type="button" aria-label="Borrar búsqueda" onClick={() => { setFind(''); field.current?.focus(); }} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-ink-500 transition-colors hover:text-brand-700"><X size={14} aria-hidden /></button>}
+      </div>}
+      {uses.length > 1 && <div role="group" aria-label="Qué proveedores mostrar" className="flex gap-1.5 px-4 pt-2">
         {uses.map((u) => <button key={u.use} type="button" aria-pressed={on === u.use} onClick={() => setUse(on === u.use ? null : u.use)} className={cx('h-7 rounded-full px-3 text-meta font-semibold transition-colors', on === u.use ? 'bg-brand-600 text-white' : 'bg-ink-100 text-ink-600 hover:text-brand-700')}>{u.label} <span className="tabular-nums opacity-75">{rows.filter((r) => r.use === u.use).length}</span></button>)}
       </div>}
       <ul key={on ?? ''} ref={body} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2">

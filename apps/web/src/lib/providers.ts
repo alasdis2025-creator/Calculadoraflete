@@ -1,4 +1,5 @@
 import type { LiveTruck, Provider } from './types.ts';
+import { plain } from './users.ts';
 
 export type ProviderUse = 'EN_USO' | 'DISPONIBLE' | 'INACTIVO';
 export interface ProviderRow { id: string; name: string; use: ProviderUse; total: number; active: number; distanceM: number }
@@ -12,4 +13,11 @@ export function providerRows(providers: readonly Provider[], trucks: readonly Li
     if (t.tripId) { row.active++; row.distanceM += t.distanceM; row.use = 'EN_USO'; }
   }
   return [...by.values()].sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
+}
+/** Busca por nombre de la empresa, chapa o conductor. */
+export function findProviders(rows: readonly ProviderRow[], trucks: readonly LiveTruck[], find: string): ProviderRow[] {
+  const word = plain(find.trim());
+  if (!word) return [...rows];
+  const own = new Set(trucks.filter((t) => plain(t.plate).includes(word) || plain(t.driverName ?? '').includes(word)).map((t) => t.providerId));
+  return rows.filter((r) => plain(r.name).includes(word) || own.has(r.id));
 }

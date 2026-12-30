@@ -20,7 +20,7 @@ El crédito queda siempre desplegado en el mapa (`attributionControl.compact: fa
 OpenFreeMap ve la IP del usuario y qué zona mira. Las posiciones de los camiones no salen: se dibujan en el navegador.
 Si se define una política CSP: `connect-src` e `img-src` con `https://tiles.openfreemap.org`, y `worker-src 'self'`.
 
-`apps/web/src/map/paraguay.ts` es el contorno simplificado (de 1.139 a 230 puntos, desvío de hasta 1,5 km). Sirve para el minimapa y para apagar lo que queda fuera del país. No sirve para decidir si un camión cruzó la frontera.
+`apps/web/src/map/paraguay.ts` es el contorno simplificado (de 1.139 a 230 puntos, desvío de hasta 1,5 km). Sirve para apagar lo que queda fuera del país. No sirve para decidir si un camión cruzó la frontera.
 
 ## Estilo del mapa
 

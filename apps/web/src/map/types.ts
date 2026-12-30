@@ -161,19 +161,12 @@ export interface FleetMapProps {
   follow?: boolean | undefined;
   /** Arrastrar el mapa deja de seguir. */
   onFollowEnd?: (() => void) | undefined;
-  /** Avisa qué se está viendo, como mucho 10 veces por segundo. Guardalo cerca del minimapa, no en la pantalla entera. */
+  /** Avisa qué se está viendo, como mucho 10 veces por segundo. Guardalo en una referencia, no en el estado de la pantalla. */
   onView?: ((view: MapViewState) => void) | undefined;
   className?: string | undefined;
   ref?: Ref<FleetMapHandle> | undefined;
 }
 
-export interface MiniMapProps {
-  trucks: LiveTruck[];
-  selectedTruckId: string | null;
-  view: MapViewState | null;
-  onPick: (lat: number, lon: number) => void;
-  className?: string | undefined;
-}
 
 /** Miniatura quieta del modelo, para elegir el tamaño. */
 export interface TruckPreviewProps { size: TruckSize; className?: string | undefined; }

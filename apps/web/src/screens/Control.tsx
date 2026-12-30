@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -14,7 +14,6 @@ import { useCatalog, useDashboard, useTrails } from '../lib/queries.ts';
 import { api, useMe } from '../lib/session.tsx';
 import type { LiveTruck, Track, TripDetail } from '../lib/types.ts';
 // De sus archivos y no del índice: el índice arrastra la librería del mapa.
-import { MiniMap } from '../map/MiniMap.tsx';
 import { statusText, TRUCK_STATUS, truckStatus } from '../map/truck-status.ts';
 import type { FleetMapHandle, MapViewState,  } from '../map/types.ts';
 import { cx, Empty, ErrorState, IconButton, Loading, NoData, Segmented, useMedia, useNow } from '../ui/kit.tsx';
@@ -120,13 +119,6 @@ function DataStatus({ connected, failed, lastData, updatedAt, inTrip }: { connec
   return <p className={cx('rounded-lg px-2 py-1 text-caption font-semibold tabular-nums', failed ? 'bg-red-700 text-white' : 'bg-amber-100 text-amber-900')}>
     <span role="status">{problem}</span>{' · '}{lastData ? <span title={`Último dato: ${timeS(lastData)}`}>Último dato {ago(lastData, now)}</span> : updatedAt ? 'Sin datos de camiones' : 'Esperando datos'}</p>;
 }
-/** Guarda lo que se está viendo: el mapa lo avisa muchas veces por segundo y solo se redibuja el minimapa. */
-function Mini({ sink, trucks, selected, onPick }: { sink: RefObject<((v: MapViewState) => void) | null>; trucks: LiveTruck[]; selected: string | null; onPick: (lat: number, lon: number) => void }) {
-  const [view, setView] = useState<MapViewState | null>(null);
-  useEffect(() => { sink.current = setView; return () => { sink.current = null; }; }, [sink]);
-  return <div data-in="zoom" className="panel absolute bottom-7 left-4 z-10 h-[132px] w-[156px] overflow-hidden p-1"><MiniMap trucks={trucks} selectedTruckId={selected} view={view} onPick={onPick} className="h-full w-full" /></div>;
-}
-
 const typing = (e: KeyboardEvent) => (e.target as HTMLElement).closest?.('input,textarea,select,[contenteditable]') !== null;
 type Panel = 'proveedores' | 'camiones' | null;
 type Tab = 'camiones' | 'proveedores' | 'resumen';
@@ -134,7 +126,7 @@ export function Control() {
   const me = useMe(), admin = me.can('users.view');
   const live = useLive(), now = useNow(), places = useCatalog('places').data, wide = useMedia('(min-width: 1100px)'), phone = usePhone();
   const [selected, setSelected] = useState<string | null>(null), [filter, setFilter] = useState<Filter>('TODOS'), [provider, setProvider] = useState<{ id: string; name: string } | null>(null), [found, setFound] = useState<Found | null>(null), [searching, setSearching] = useState(false), [panel, setPanel] = useState<Panel>(null), [unfolded, setUnfolded] = useState(false), [tab, setTab] = useState<Tab>('camiones');
-  const map = useRef<FleetMapHandle>(null), [mapReady, setMapReady] = useState(false), framed = useRef(false), sink = useRef<((v: MapViewState) => void) | null>(null), card = useRef<HTMLDivElement>(null), listButton = useRef<HTMLDivElement>(null);
+  const map = useRef<FleetMapHandle>(null), [mapReady, setMapReady] = useState(false), framed = useRef(false), card = useRef<HTMLDivElement>(null), listButton = useRef<HTMLDivElement>(null);
   const trails = useTrails().data ?? NONE, trucks = live.trucks ?? NONE, truck = trucks.find((t) => t.truckId === selected) ?? null, tripId = truck?.tripId ?? null;
   const track = useQuery({ queryKey: ['track', tripId], enabled: !!tripId, refetchInterval: 30_000, queryFn: ({ signal }) => api.get<Track>(`/trips/${tripId}/track`, undefined, signal) });
   const trip = useQuery({ queryKey: ['trip', tripId], enabled: !!tripId, refetchInterval: 30_000, queryFn: ({ signal }) => api.get<TripDetail>(`/trips/${tripId}`, undefined, signal) });
@@ -152,7 +144,7 @@ export function Control() {
   const active = useMemo(() => places?.filter((p) => p.active) ?? NONE, [places]);
   const padding = useMemo(() => (wide ? { top: 92, right: 372, bottom: 92, left: panel || found ? 376 : 16 } : phone ? { top: 124, right: 16, bottom: 190, left: 16 } : { top: 84, right: 16, bottom: 300, left: 16 }), [wide, phone, panel, found]);
   const view = useRef<MapViewState | null>(null), near = useCallback(() => { const b = view.current?.bounds; return b ? { lat: (b[1] + b[3]) / 2, lon: (b[0] + b[2]) / 2 } : null; }, []);
-  const onView = useCallback((v: MapViewState) => { view.current = v; sink.current?.(v); }, []), flyTo = useCallback((lat: number, lon: number) => map.current?.flyTo(lat, lon), []);
+  const onView = useCallback((v: MapViewState) => { view.current = v; }, []);
   const attach = useCallback((h: FleetMapHandle | null) => { map.current = h; setMapReady(!!h); }, []), loaded = !!live.trucks;
   // Vista inicial, una sola vez: donde están los camiones. Si no hay ninguno en viaje queda todo Paraguay.
   // Recién ingresado, el mapa abre sobre ALAS, donde quedó el acercamiento del ingreso, y de ahí va a esa vista.
@@ -236,7 +228,7 @@ export function Control() {
           : <Summary trucks={live.trucks} error={live.error} retry={live.refetch} onFilter={(f, p) => { setFilter(f); setProvider(p ?? null); setFound(null); setPanel('camiones'); }} {...fold} />}</div>
       </section>}
 
-      <div className="pointer-events-none absolute z-20 flex flex-col gap-2.5 [&>*]:pointer-events-auto ancho:bottom-[172px] ancho:left-4 ancho:top-[92px] ancho:w-[344px] angosto:inset-x-4 angosto:bottom-[88px] angosto:top-[76px] max-md:!bottom-[calc(var(--barra)+24px)] max-md:!top-[max(12px,env(safe-area-inset-top))]">
+      <div className="pointer-events-none absolute z-20 flex flex-col gap-2.5 [&>*]:pointer-events-auto ancho:bottom-[100px] ancho:left-4 ancho:top-[92px] ancho:w-[344px] angosto:inset-x-4 angosto:bottom-[88px] angosto:top-[76px] max-md:!bottom-[calc(var(--barra)+24px)] max-md:!top-[max(12px,env(safe-area-inset-top))]">
         <SearchBox inputRef={input} trucks={trucks} places={active} near={near} onOpen={setSearching} onTruck={(id) => { setFound(null); select(id); }} onPlace={goTo} />
         {!searching && !(phone && found) && <FilterChips trucks={scoped} value={filter} onChange={setFilter} provider={panel === 'proveedores' ? null : provider?.name ?? null} onClearProvider={() => setProvider(null)} />}
         {!searching && found && <PlaceCard key={`${found.lat},${found.lon}`} found={found} trucks={trucks} onClose={() => setFound(null)} onSaved={(placeId, home) => setFound({ ...found, placeId, home, detail: home ? 'Casa central' : found.detail })} onTruck={(id) => { setFound(null); select(id); }} />}
@@ -251,7 +243,6 @@ export function Control() {
 
       <Drive guide={guide} onGuide={() => { setFollow(false); map.current?.showGuide(); }} picking={!!picking} onMark={setMark} onPickOnMap={(done) => setPicking({ done })} onCancelPick={() => setPicking(null)} trucks={trucks} selected={truck} open={starting} onOpen={setStarting} onFollowTrip={followTruck} follow={follow} onFollow={setFollow} covered={unfolded || !!found || searching} />
 
-      {wide && <Mini sink={sink} trucks={trucks} selected={selected} onPick={flyTo} />}
       {!phone && <div className="pointer-events-none absolute inset-x-0 bottom-7 z-40 flex justify-center gap-2 px-2 [&>*]:pointer-events-auto">
         <div data-in="up" role="toolbar" aria-label="Mapa" className="panel flex items-center p-1.5">
           <BarButton label="Acercar" icon={<Plus size={18} aria-hidden />} onClick={() => map.current?.zoomIn()} /><BarButton label="Alejar" icon={<Minus size={18} aria-hidden />} onClick={() => map.current?.zoomOut()} /><BarLine />
