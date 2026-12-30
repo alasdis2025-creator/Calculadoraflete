@@ -11,6 +11,7 @@
     "demo": "node src/seed-demo.ts",
     "build-geo": "node src/geo-build.ts",
     "build-sql": "node src/build-sql.ts",
+    "base": "node src/base.ts",
     "check-db": "node --env-file-if-exists=.env src/check-db.ts",
     "conectar": "node src/connect.ts",
     "create-admin": "node --env-file-if-exists=.env src/create-admin.ts",

@@ -71,5 +71,5 @@ Los registros quedan en `services/api/.data/servidor`, 14 días.
 ## Lo que falta para usarlo desde afuera
 
 - **HTTPS y dirección pública**, a coordinar con IT: [INTERNET.md](INTERNET.md). Hasta entonces abre solo en esta PC, y los teléfonos no pueden enviar.
-- **Copias de seguridad** de la base y de `services/api/.data/app`.
+- **Copias de seguridad.** Con la base en esta PC se hacen solas: [BASE-LOCAL.md](BASE-LOCAL.md). `services/api/.data/app` se copia aparte.
 - La PC, el módem y el router, los tres en la UPS.

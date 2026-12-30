@@ -74,7 +74,7 @@ function Get-Brush($hex) { New-Object Windows.Media.SolidColorBrush ([Windows.Me
 $GREEN = Get-Brush '#10B981'; $AMBER = Get-Brush '#F59E0B'; $RED = Get-Brush '#DC2626'; $GREY = Get-Brush '#94A3B8'; $INK = Get-Brush '#475569'
 
 $rows = @{}
-foreach ($r in @(@('server', 'Servidor'), @('database', 'Base de datos'), @('internet', 'Internet'), @('outside', 'Acceso desde afuera'), @('app', 'App'), @('repo', 'GitHub'))) {
+foreach ($r in @(@('server', 'Servidor'), @('database', 'Base de datos'), @('copy', 'Copias'), @('internet', 'Internet'), @('outside', 'Acceso desde afuera'), @('app', 'App'), @('repo', 'GitHub'))) {
   $g = New-Object Windows.Controls.DockPanel; $g.Height = 38
   $dot = New-Object Windows.Shapes.Ellipse; $dot.Width = 9; $dot.Height = 9; $dot.Margin = '0,0,12,0'; $dot.Fill = $GREY
   $name = New-Object Windows.Controls.TextBlock; $name.Text = $r[1]; $name.VerticalAlignment = 'Center'; $name.FontWeight = 'SemiBold'
@@ -85,7 +85,7 @@ foreach ($r in @(@('server', 'Servidor'), @('database', 'Base de datos'), @('int
   $rows[$r[0]] = @{ dot = $dot; text = $text; row = $line; act = $act }
 }
 $rows.outside.row.Cursor = 'Hand'; $rows.outside.row.Background = [Windows.Media.Brushes]::Transparent; $rows.outside.row.ToolTip = 'Copiar la dirección'
-$rows.app.row.Visibility = 'Collapsed'; $rows.repo.row.Visibility = 'Collapsed'
+$rows.copy.row.Visibility = 'Collapsed'; $rows.app.row.Visibility = 'Collapsed'; $rows.repo.row.Visibility = 'Collapsed'
 
 # ---- Hablar con el vigilante
 $pipeName = 'alas-fleet--data-servidor'
@@ -141,6 +141,14 @@ function Update-Upload($repo) {
   if ($repo.state -eq 'AL_DIA' -or ((Get-Date) - $state.upload).TotalSeconds -gt 150) { $jobs.repo = $null; return $false }
   Set-Row 'repo' $GREEN 'Al día'; return $true
 }
+# La copia de seguridad: cuando fue la ultima y si tambien quedo fuera de esta PC.
+function Update-Copy($b) {
+  if (-not $b -or $b.where -ne 'PC') { $rows.copy.row.Visibility = 'Collapsed'; return }
+  $rows.copy.row.Visibility = 'Visible'; $old = $true; $when = ''
+  if ($b.copy) { $d = [DateTime]::Parse($b.copy).ToLocalTime(); $old = ((Get-Date) - $d).TotalHours -gt 30; $days = ((Get-Date).Date - $d.Date).Days; $when = if ($days -eq 0) { "Hoy $($d.ToString('HH:mm'))" } elseif ($days -eq 1) { "Ayer $($d.ToString('HH:mm'))" } else { "Hace $days días" } }
+  if ($b.copying) { Set-Row 'copy' $AMBER 'Copiando' } elseif ($b.failed) { Set-Row 'copy' $RED 'No se pudo copiar' } elseif (-not $b.copy) { Set-Row 'copy' $AMBER 'Todavía ninguna' } elseif ($old) { Set-Row 'copy' $RED $when } elseif ($b.outside -eq 'FALTA') { Set-Row 'copy' $AMBER "$when, solo acá" } elseif ($b.outside -eq 'OK') { Set-Row 'copy' $GREEN $when } else { Set-Row 'copy' $GREEN "$when, en esta PC" }
+  Set-Act 'copy' $(if (-not $b.copying -and ($old -or $b.failed -or $b.outside -eq 'FALTA')) { 'Copiar' })
+}
 function Get-Since($iso) { $m = [int]((Get-Date) - [DateTime]::Parse($iso).ToLocalTime()).TotalMinutes; if ($m -lt 1) { 'recién prendido' } elseif ($m -lt 60) { "hace $m min" } elseif ($m -lt 1440) { "hace $([int][Math]::Floor($m/60)) h" } else { "hace $([int][Math]::Floor($m/1440)) d" } }
 
 $tray = New-Object Windows.Forms.NotifyIcon; $tray.Icon = $icon; $tray.Text = 'ALAS Fleet'; $tray.Visible = -not $Foto
@@ -164,7 +172,8 @@ function Update-Panel {
   } else {
     $state.port = $s.port; $ui.Power.Content = 'Reiniciar'; $ui.Open.IsEnabled = $s.server -eq 'OK'
     if ($s.server -eq 'OK') { $state.tries = 0; Set-Row 'server' $GREEN $(if ($s.upAt) { Get-Since $s.upAt } else { 'Activo' }) } elseif ($s.server -eq 'ARRANCANDO') { Set-Row 'server' $AMBER 'Arrancando' } else { Set-Row 'server' $RED 'Caído' }
-    if ($null -eq $s.database -or $s.server -ne 'OK') { Set-Row 'database' $GREY 'Esperando' } elseif ($s.database) { Set-Row 'database' $GREEN 'Conectada' } else { Set-Row 'database' $RED 'No responde' }
+    if ($null -eq $s.database -or $s.server -ne 'OK') { Set-Row 'database' $GREY 'Esperando' } elseif ($s.database) { Set-Row 'database' $GREEN $(if ($s.base.where -eq 'PC') { 'En esta PC' } elseif ($s.base.where -eq 'SUPABASE') { 'Supabase' } else { 'Conectada' }) } else { Set-Row 'database' $RED 'No responde' }
+    Update-Copy $s.base
     if ($s.internet) { Set-Row 'internet' $GREEN 'Conectado' } else { Set-Row 'internet' $RED 'Sin internet' }
     $t = $s.tunnel; $ui.Outside.IsEnabled = $null -ne $t; $state.quiet = $true; $ui.Outside.IsChecked = [bool]($t -and $t.on); $state.quiet = $false; $state.address = if ($t) { $t.address } else { $null }
     if (-not $t) { Set-Row 'outside' $GREY 'Sin configurar' } elseif (-not $t.on) { Set-Row 'outside' $GREY 'Apagado' } elseif (-not $t.connections) { Set-Row 'outside' $AMBER 'Conectando' } else { Set-Row 'outside' $GREEN $t.address }
@@ -175,7 +184,7 @@ function Update-Panel {
     elseif ($repo) { Set-Act 'repo' $(if ($repo.state -eq 'FALTA_SUBIR') { 'Subir' }); if ($repo.state -eq 'AL_DIA') { Set-Row 'repo' $GREEN 'Al día' } elseif ($repo.state -eq 'SIN_RESPUESTA') { Set-Row 'repo' $GREY 'Sin respuesta' } else { Set-Row 'repo' $AMBER $(if ($repo.files -gt 1) { "$($repo.files) cambios sin subir" } else { 'Cambios sin subir' }) } }
     if ($s.server -ne 'OK') { $level = 'medio'; $big = if ($s.server -eq 'CAIDO') { 'Se cayó' } else { 'Arrancando' }; $small = 'Vuelve solo en un momento' }
     elseif (-not $s.internet) { $big = 'Sin internet'; $small = 'Revisá el módem o el cable. Al volver sigue solo' }
-    elseif ($s.database -eq $false) { $big = 'Base sin respuesta'; $small = 'Supabase no contesta. Sigo intentando' }
+    elseif ($s.database -eq $false) { $big = 'Base sin respuesta'; $small = if ($s.base.where -eq 'PC') { 'La de esta PC no contesta. La estoy prendiendo' } else { 'Supabase no contesta. Sigo intentando' } }
     elseif ($t -and $t.on -and -not $t.connections) { $level = 'medio'; $big = 'Conectando afuera'; $small = 'Acá adentro ya funciona' }
     else {
       $level = 'bien'; $big = 'Todo funcionando'
@@ -196,7 +205,7 @@ function Update-Panel {
   }
 }
 
-$rows.app.act.Add_Click({ Start-AppStep; Update-Panel }); $rows.repo.act.Add_Click({ Start-Upload; Update-Panel })
+$rows.copy.act.Add_Click({ [void](Send-Order 'copiar'); Update-Panel }); $rows.app.act.Add_Click({ Start-AppStep; Update-Panel }); $rows.repo.act.Add_Click({ Start-Upload; Update-Panel })
 [Windows.Automation.AutomationProperties]::SetName($rows.repo.act, 'Subir a GitHub')
 $ui.Open.Add_Click({ Open-System })
 $ui.Power.Add_Click({ if ($ui.Power.Content -eq 'Prender') { $state.paused = $false; $state.tries = 0; Start-Server } else { [void](Send-Order 'reiniciar') }; Update-Panel })

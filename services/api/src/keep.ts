@@ -9,6 +9,8 @@ import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
+import { databaseUrl } from './db.ts';
+import { backup, copiedOutside, due, lastCopy, startDb, stopDb } from './localdb.ts';
 import { createTunnel, hasInternet } from './tunnel.ts';
 import { RESTART_CODE } from './upkeep.ts';
 import { look, type Versions } from './versions.ts';
@@ -49,7 +51,32 @@ const { TUNNEL_CONFIG, GIT_REPO } = parseEnv(await readFile(KEEP_ENV, 'utf8').ca
 const tunnel = TUNNEL_CONFIG ? createTunnel({ config: resolve(TUNNEL_CONFIG), pidFile: join(KEEP_DIR, 'afuera.pid'), log, tell }) : null;
 let versions: Versions = { app: null, repo: null }, release: number | null | undefined, comparing = false;
 async function compare() { if (comparing) return; comparing = true; versions = await look(resolve('../..'), GIT_REPO || null, release).catch(() => versions); comparing = false; }
+// ── La base, cuando está en esta PC (DB_HOME). Se lee cada vez: cambiar de base no obliga a tocar el vigilante.
+let base: { where: 'PC' | 'SUPABASE' | null; copy: string | null; outside: 'OK' | 'FALTA' | null; failed: boolean; copying: boolean } = { where: null, copy: null, outside: null, failed: false, copying: false }, copyTriedAt = 0, waking = false;
+const conf = () => readFile(KEEP_ENV, 'utf8').then(parseEnv, () => ({}) as NodeJS.Dict<string>);
+async function wakeDb(): Promise<void> {
+  if (waking) return; waking = true;
+  try { await wake(); } finally { waking = false; }
+}
+async function wake(): Promise<void> {
+  const env = await conf(), home = env.DB_HOME; base.where = home ? 'PC' : /\.supabase\./.test(env.DATABASE_URL ?? '') ? 'SUPABASE' : null;
+  if (home && !(await startDb({ home }))) { tell('La base de esta PC no prende. Sigo intentando'); log(`ver ${join(home, 'arranque.log')} y ${join(home, 'datos', 'log')}`); }
+}
+async function copyDb(asked = false): Promise<void> {
+  const env = await conf(), home = env.DB_HOME, url = databaseUrl(env); if (!home || !url || base.copying) return;
+  const last = await lastCopy(join(home, 'copias')); base.copy = last?.at.toISOString() ?? null;
+  if (last && base.outside === null) base.outside = await copiedOutside(home, last.name);
+  // Si falla, se reintenta cada media hora y no a cada rato.
+  if (!asked && (!due(last?.at ?? null, new Date()) || Date.now() - copyTriedAt < 30 * 60_000 || database !== true)) return;
+  base.copying = true; copyTriedAt = Date.now();
+  try {
+    const r = await backup({ home }, url, new Date(), env.BACKUP_TO || null); log(`copia lista: ${r.file} (${Math.round(r.bytes / 1024)} KB)`);
+    base.copy = new Date().toISOString(); base.failed = false; base.outside = r.outside; if (r.outside === 'FALTA') tell('La copia quedó solo en esta PC: no encuentro la unidad de afuera');
+  } catch (e) { if (!base.failed) tell('No se pudo hacer la copia de seguridad'); base.failed = true; log((e as Error).message); } finally { base.copying = false; }
+}
+
 async function order(what: string) {
+  if (what === 'copiar') void copyDb(true);
   if (what === 'reiniciar') { tell('Reinicio pedido desde el panel'); again = true; tries = 0; if (child?.connected) child.send({ stop: true }); else if (!child) { if (waiting) clearTimeout(waiting); void start(); } }
   if (what === 'apagar') setTimeout(() => void stop(), 200);
   if (tunnel && (what === 'afuera si' || what === 'afuera no')) {
@@ -57,7 +84,7 @@ async function order(what: string) {
     tell(choices.afuera ? 'Acceso desde afuera prendido' : 'Acceso desde afuera apagado');
     if (choices.afuera) { await tunnel.start().catch((e: Error) => log(e.message)); setTimeout(() => void tunnel.look(internet), 6_000); } else tunnel.stop();
   }
-  return { server: ready && !missed ? 'OK' : child ? 'ARRANCANDO' : 'CAIDO', port, upAt: ready ? new Date(upAt).toISOString() : null, database, internet, tunnel: tunnel?.state() ?? null, versions, events };
+  return { server: ready && !missed ? 'OK' : child ? 'ARRANCANDO' : 'CAIDO', port, upAt: ready ? new Date(upAt).toISOString() : null, database, internet, tunnel: tunnel?.state() ?? null, versions, events, base };
 }
 
 let child: ChildProcess | null = null, ready = false, looking = false, upAt = 0, tries = 0, missed = 0, stopping = false, downFrom: Date | null = null, port = 4100, waiting: NodeJS.Timeout | null = null;
@@ -68,6 +95,7 @@ const mark = (clean = false) => writeFile(STATE, JSON.stringify({ aliveAt: new D
 async function start() {
   waiting = null;
   const file = await readFile(KEEP_ENV, 'utf8').then(parseEnv, () => ({}) as NodeJS.Dict<string>);
+  await wakeDb(); if (stopping) return;
   port = Number(file.PORT || 4100); missed = 0; ready = false; upAt = Date.now();
   const c = (child = fork('src/server.ts', [], { env: { NODE_ENV: 'production', ...process.env, ...file, ALAS_KEEP: '1', ALAS_DOWN_FROM: downFrom?.toISOString() ?? '' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true }));
   log(`servidor iniciado (proceso ${c.pid}, puerto ${port})`);
@@ -94,7 +122,7 @@ setInterval(async () => {
   if (ok) {
     missed = 0; void mark();
     const db = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(15_000) }).then((r) => r.ok, () => false);
-    if (database !== null && db !== database) tell(db ? 'Volvió la base de datos' : 'La base de datos no responde'); database = db; return;
+    if (database !== null && db !== database) tell(db ? 'Volvió la base de datos' : 'La base de datos no responde'); database = db; if (!db && base.where === 'PC') void wakeDb(); return;
   }
   if (child === c && ++missed >= MISSES) { tell('El servidor no respondía. Lo reinicio'); missed = 0; c.kill('SIGKILL'); }
 }, CHECK_MS);
@@ -111,6 +139,7 @@ async function windowsRestart() {
 }
 setInterval(() => void windowsRestart(), 15 * 60_000);
 void compare(); setInterval(() => void compare(), 2 * 60_000);
+setTimeout(() => void copyDb(), CHECK_MS * 2).unref(); setInterval(() => void copyDb(), 5 * 60_000);
 
 const stop = async () => {
   if (stopping) return;
@@ -118,6 +147,7 @@ const stop = async () => {
   tunnel?.stop();
   const c = child;
   if (c) await new Promise<void>((done) => { c.once('exit', () => done()); if (c.connected) c.send({ stop: true }); setTimeout(() => c.kill('SIGKILL'), 12_000).unref(); });
+  const { DB_HOME: home } = await conf(); if (home) await stopDb({ home });
   await mark(true); out?.end(() => process.exit(0));
 };
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) process.on(s, () => void stop());
