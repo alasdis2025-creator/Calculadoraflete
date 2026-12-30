@@ -1,6 +1,6 @@
 import { approxMeters, isValidPosition } from './geo.ts';
 import type { LatLon } from './geo.ts';
-import { bearing, metersBetween } from './truck-path.ts';
+import { bearing, metersBetween, roadFrom } from './truck-path.ts';
 import type { Pt } from './truck-path.ts';
 import type { LiveTruck } from './types.ts';
 
@@ -78,7 +78,7 @@ export interface ReceiveOptions {
   /** ¿Vale la pena mostrar ese movimiento? No con la pestaña oculta, ni con movimiento reducido, ni si no se ve. */
   animate: (from: LatLon, to: LatLon) => boolean;
   /** Posición nueva. `known`: se sabe que no hubo un hueco desde la anterior. */
-  onPosition?: (id: string, to: Pt, known: boolean) => void;
+  onPosition?: (id: string, /** Las esquinas por donde pasó y, al final, dónde está. */ path: Pt[], known: boolean) => void;
 }
 
 /**
@@ -92,7 +92,7 @@ export class TruckMotion {
     const next = new Map<string, Move>();
     for (const t of trucks) {
       if (!isValidPosition(t.lat, t.lon)) continue;
-      const to: Pt = [t.lon!, t.lat!];
+      const to: Pt = t.road?.at(-1) ?? [t.lon!, t.lat!];
       const gpsMs = t.gpsTime ? Date.parse(t.gpsTime) : NaN;
       const prev = this.#moves.get(t.truckId);
       const end = prev?.path.at(-1);
@@ -104,12 +104,13 @@ export class TruckMotion {
       const from = prev ? at(prev, nowMs) : null;
       const elapsed = prev ? gpsMs - prev.gpsMs : NaN;
       const known = elapsed > 0 && elapsed <= MAX_ANIMATED_GAP_MS && approxMeters(from!, { lon: to[0], lat: to[1] }) <= MAX_ANIMATED_M;
-      opts.onPosition?.(t.truckId, to, known);
+      const via = known && t.road ? roadFrom(t.road, end!) : [];
+      opts.onPosition?.(t.truckId, [...via, to], known);
       const animated = known && opts.animate(from!, { lon: to[0], lat: to[1] });
       const course = known && metersBetween(end!, to) > MIN_COURSE_M ? bearing(end!, to) : null;
       // Quieto, el rumbo del GPS gira solo: vale el que traía.
       const reported = (t.stopped ? from?.facing : null) ?? t.headingDeg ?? course ?? from?.facing ?? null;
-      const path = animated ? [[from!.lon, from!.lat] as Pt, ...remaining(prev!, nowMs), to] : [to];
+      const path = animated ? [[from!.lon, from!.lat] as Pt, ...remaining(prev!, nowMs), ...via, to] : [to];
       const cum = lengths(path), total = cum.at(-1)!, v0 = animated ? speedAt(prev!, nowMs - prev!.startMs) : 0;
       // Cuánto tardaría en parar desde la velocidad que trae.
       const halt = Math.min(STOP_MAX_MS, Math.max(STOP_MIN_MS, v0 > 0 ? (1.6 * total) / v0 : 2_500));

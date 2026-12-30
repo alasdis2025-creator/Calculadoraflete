@@ -11,6 +11,11 @@ const MAGIC = 0x414c5231, CELL = 0.01;
 /** Coordenadas en millonésimas de grado. Un tramo va de esquina a esquina; `ways`: 1 = se puede ir de `from` a `to`, 2 = al revés. */
 export interface RoadData { vLat: Int32Array; vLon: Int32Array; from: Int32Array; to: Int32Array; len: Float32Array; speed: Uint8Array; ways: Uint8Array; start: Int32Array; shape: Int32Array }
 export interface At { lat: number; lon: number }
+export type Pt = [lon: number, lat: number];
+/** Un punto del GPS con su error en metros. */
+export interface Fix extends At { acc?: number | null }
+/** Un punto llevado a la calle y la forma del camino desde el anterior: termina en `at`. `on` falso = no pasaba por ninguna calle conocida y queda donde lo dio el GPS. */
+export interface Step { at: Pt; via: Pt[]; on: boolean }
 export interface Path { distanceM: number; durationS: number; line: [lon: number, lat: number][] }
 
 /** Tramos que salen de cada esquina: tramo × 2, + 1 si se lo recorre al revés. */
@@ -53,6 +58,13 @@ export function unpackRoads(file: Buffer): RoadData {
   return { vLat, vLon, from, to, len, start, shape, speed, ways: new Uint8Array(buf, at, E) };
 }
 
+interface Spot { edge: number; d: number; off: number; at: Pt }
+/** Sin calle a esta distancia el punto queda como vino. */
+const NEAR_M = 45;
+/** Puntos más juntos que esto no dicen para dónde va: es el temblor del GPS. */
+const APART_M = 15;
+/** Lo que cuesta apartarse de las calles, entrar o salir de ellas, y cada metro de rodeo. Salieron de comparar con recorridos conocidos. */
+const OFF_COST = 7, SWAP_COST = 3, DETOUR_M = 15;
 interface Snap { edge: number; /** Metros desde el comienzo del tramo. */ d: number; off: number; heading: number }
 const turn = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
 
@@ -108,6 +120,92 @@ export class Roads {
     return back ? out.reverse() : out;
   }
 
+  /** Calles cerca de un punto, la más próxima primero. */
+  #near(p: At, radius: number): Spot[] {
+    const { shape, start } = this.#d, kx = Math.cos((p.lat * Math.PI) / 180) * 0.111195, ky = 0.111195, X = p.lon * 1e6, Y = p.lat * 1e6, my = radius / ky, mx = radius / kx, seen = new Set<number>(), out: Spot[] = [];
+    for (let y = this.#cell(Y - my); y <= this.#cell(Y + my); y++) for (let x = this.#cell(X - mx); x <= this.#cell(X + mx); x++) for (const e of this.#cells.get(y * 40_000 + x) ?? []) {
+      if (seen.has(e)) continue; seen.add(e);
+      let run = 0, best: Spot | null = null;
+      for (let i = start[e]! + 1; i < start[e + 1]!; i++) {
+        const ax = (shape[i * 2 - 1]! - X) * kx, ay = (shape[i * 2 - 2]! - Y) * ky, dx = (shape[i * 2 + 1]! - shape[i * 2 - 1]!) * kx, dy = (shape[i * 2]! - shape[i * 2 - 2]!) * ky, l2 = dx * dx + dy * dy, l = Math.sqrt(l2);
+        const k = l2 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / l2)) : 0, qx = ax + dx * k, qy = ay + dy * k, off = Math.hypot(qx, qy);
+        if (off <= radius && (!best || off < best.off)) best = { edge: e, d: run + l * k, off, at: [(X + qx / kx) / 1e6, (Y + qy / ky) / 1e6] };
+        run += l;
+      }
+      if (best) out.push(best);
+    }
+    return out.sort((a, b) => a.off - b.off).slice(0, 8);
+  }
+  /** Esquinas a las que se llega desde un punto de la calle sin pasar de `limit` metros, y por dónde. */
+  #around(a: Spot, limit: number): Map<number, { m: number; via: number }> {
+    const { from, to, len, ways } = this.#d, seen = new Map<number, { m: number; via: number }>(), heap = new Heap(), L = len[a.edge]!, d = Math.min(a.d, L);
+    const reach = (v: number, m: number, via: number) => { if (m <= limit && m < (seen.get(v)?.m ?? Infinity)) { seen.set(v, { m, via }); heap.push(m, v); } };
+    if (ways[a.edge]! & 1) reach(to[a.edge]!, L - d, -2);
+    if (ways[a.edge]! & 2) reach(from[a.edge]!, d, -3);
+    while (heap.size) { const m = heap.key, v = heap.pop(); if (m > seen.get(v)!.m) continue; for (let i = this.#first[v]!; i < this.#first[v + 1]!; i++) { const x = this.#out[i]!, e = x >> 1; reach(x & 1 ? from[e]! : to[e]!, m + len[e]!, x); } }
+    return seen;
+  }
+  /** Metros por la calle de un punto a otro, y por qué punta del último tramo se entra: 0 = `from`, 1 = `to`, -1 = es el mismo tramo. */
+  #hop(a: Spot, b: Spot, seen: Map<number, { m: number }>): { m: number; end: number } | null {
+    const { from, to, len, ways } = this.#d, e = b.edge, w = ways[e]!, L = len[e]!, d = Math.min(b.d, L); let best: { m: number; end: number } | null = null;
+    // Unos metros para atrás en una mano única son error del GPS, no una vuelta a la manzana.
+    if (a.edge === e && ((b.d >= a.d ? w & 1 : w & 2) || Math.abs(b.d - a.d) < APART_M)) best = { m: Math.abs(b.d - a.d), end: -1 };
+    const p = w & 1 ? seen.get(from[e]!) : undefined, q = w & 2 ? seen.get(to[e]!) : undefined;
+    if (p && p.m + d < (best?.m ?? Infinity)) best = { m: p.m + d, end: 0 };
+    if (q && q.m + L - d < (best?.m ?? Infinity)) best = { m: q.m + L - d, end: 1 };
+    return best;
+  }
+  #shape(a: Spot, b: Spot, limit: number): Pt[] {
+    const { from, to, len } = this.#d, seen = this.#around(a, limit), hop = this.#hop(a, b, seen);
+    if (!hop) return [b.at];
+    if (hop.end === -1) return [...this.#slice(b.edge, a.d, b.d).slice(1, -1), b.at];
+    const chain: number[] = []; let v = hop.end ? to[b.edge]! : from[b.edge]!, x = seen.get(v)!.via;
+    while (x >= 0) { chain.push(x); v = x & 1 ? to[x >> 1]! : from[x >> 1]!; x = seen.get(v)!.via; }
+    const line: Pt[] = this.#slice(a.edge, a.d, x === -3 ? 0 : len[a.edge]!).slice(1);
+    for (const y of chain.reverse()) { const e = y >> 1, L = len[e]! + 1; line.push(...(y & 1 ? this.#slice(e, L, 0) : this.#slice(e, 0, L)).slice(1)); }
+    line.push(...this.#slice(b.edge, hop.end ? len[b.edge]! + 1 : 0, b.d).slice(1, -1), b.at);
+    return line;
+  }
+
+  /**
+   * Lleva a las calles un recorrido ya hecho: de todos los caminos posibles queda el que mejor explica los puntos, no la calle más cercana de cada uno.
+   * Es solo para dibujar: los km del viaje salen de los puntos como llegaron.
+   */
+  match(points: readonly Fix[]): Step[] {
+    const kept: number[] = [], far = (a: At, b: At) => metersApart(a.lat, a.lon, b.lat, b.lon), pt = (p: At): Pt => [p.lon, p.lat];
+    points.forEach((p, i) => { if (!i || i === points.length - 1 || far(points[kept.at(-1)!]!, p) >= APART_M) kept.push(i); });
+    interface State { spot: Spot | null; cost: number; prev: number }
+    const steps: State[][] = [], reach = (i: number) => far(points[kept[i - 1]!]!, points[kept[i]!]!) * 1.8 + 120;
+    kept.forEach((n, i) => {
+      const p = points[n]!, sigma = Math.min(15, Math.max(7, p.acc ?? 10)), before = steps[i - 1];
+      const now: State[] = [...this.#near(p, NEAR_M).map((spot) => ({ spot, cost: 0.5 * (spot.off / sigma) ** 2, prev: -1 })), { spot: null, cost: OFF_COST, prev: -1 }];
+      if (before) {
+        const straight = far(points[kept[i - 1]!]!, p), best = now.map(() => Infinity);
+        before.forEach((a, k) => {
+          const seen = a.spot && this.#around(a.spot, reach(i));
+          now.forEach((b, j) => {
+            let c = a.cost;
+            if (a.spot && b.spot) { const hop = this.#hop(a.spot, b.spot, seen!); if (!hop) return; c += Math.abs(hop.m - straight) / DETOUR_M; } else if (a.spot || b.spot) c += SWAP_COST;
+            if (c < best[j]!) { best[j] = c; b.prev = k; }
+          });
+        });
+        now.forEach((b, j) => { b.cost += best[j]!; });
+      }
+      steps.push(now);
+    });
+    const chosen: (Spot | null)[] = []; let k = steps.at(-1)?.reduce((b, s, j, all) => (s.cost < all[b]!.cost ? j : b), 0) ?? 0;
+    for (let i = steps.length - 1; i >= 0; i--) { const s = steps[i]![k]!; chosen[i] = s.spot; k = s.prev; }
+    const out: Step[] = [];
+    chosen.forEach((b, i) => {
+      const at = b?.at ?? pt(points[kept[i]!]!), a = i ? chosen[i - 1]! : null, line = !i ? [] : a && b ? this.#shape(a, b, reach(i)) : [at];
+      // Los que se saltearon caen donde les toca, sobre la línea ya decidida.
+      const from = i ? kept[i - 1]! : 0; let rest: Pt[] = i ? [out[from]!.at, ...line] : [at];
+      for (let n = from + 1; n < (i ? kept[i]! : 0); n++) { const cut = split(rest, points[n]!); out[n] = { at: cut.at, via: cut.done, on: !!(a && b) }; rest = cut.rest; }
+      out[kept[i]!] = { at, via: i ? rest.slice(1) : [], on: !!b };
+    });
+    return out;
+  }
+
   route(a: At, b: At, heading: number | null = null): Path | null {
     const { from, to, len, speed, ways, vLat, vLon } = this.#d, s = this.#snap(a, heading), t = this.#snap(b, null);
     if (!s || !t) return null;
@@ -141,6 +239,16 @@ export class Roads {
   }
 }
 
+/** Parte una línea en el lugar más cercano a `p`. */
+function split(line: Pt[], p: At): { at: Pt; done: Pt[]; rest: Pt[] } {
+  const k = Math.cos((p.lat * Math.PI) / 180); let best = Infinity, n = 0, at = line[0]!;
+  for (let i = 0; i + 1 < line.length; i++) {
+    const [a, b] = [line[i]!, line[i + 1]!], dx = (b[0] - a[0]) * k, dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.min(1, Math.max(0, ((p.lon - a[0]) * k * dx + (p.lat - a[1]) * dy) / l2)) : 0, q: Pt = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], off = Math.hypot((q[0] - p.lon) * k, q[1] - p.lat);
+    if (off < best) { best = off; n = i; at = q; }
+  }
+  return { at, done: [...line.slice(1, n + 1), at], rest: [at, ...line.slice(n + 1)] };
+}
+
 class Heap {
   #k: number[] = []; #v: number[] = [];
   get size() { return this.#k.length; } get key() { return this.#k[0]!; }
@@ -152,23 +260,31 @@ export type RouteAnswer = { ready: false } | { ready: true; path: Path | null };
 /** Calcula en un hilo aparte: un trayecto largo no frena el mapa en vivo. Se carga al primer pedido y, sin uso, libera la memoria. */
 export function roadService(file = ROADS_FILE, idleMs = 20 * 60_000) {
   let worker: Worker | null = null, turnId = 0, idle: ReturnType<typeof setTimeout> | null = null;
-  const waiting = new Map<number, { ok: (p: Path | null) => void; no: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  const waiting = new Map<number, { ok: (p: any) => void; no: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   const stop = (why: string) => { const w = worker; worker = null; if (idle) clearTimeout(idle); for (const x of waiting.values()) { clearTimeout(x.timer); x.no(new Error(why)); } waiting.clear(); return w?.terminate(); };
   const open = () => {
     if (worker) return worker;
     const w = worker = new Worker(new URL('./roads-worker.ts', import.meta.url), { workerData: file }); w.unref();
-    w.on('message', (m: { id: number; path: Path | null }) => { const x = waiting.get(m.id); if (!x) return; waiting.delete(m.id); clearTimeout(x.timer); x.ok(m.path); });
+    w.on('message', (m: { id: number; path: unknown }) => { const x = waiting.get(m.id); if (!x) return; waiting.delete(m.id); clearTimeout(x.timer); x.ok(m.path); });
     w.on('error', (e) => { console.error('[trayecto]', e); if (worker === w) void stop('El cálculo del trayecto falló.'); });
     return w;
   };
+  const ask = async <T>(what: object): Promise<T> => {
+    if (waiting.size >= 30) throw new Error('Demasiados trayectos a la vez.');
+    const w = open(), id = ++turnId;
+    if (idle) clearTimeout(idle); idle = setTimeout(() => { if (!waiting.size) void stop(''); }, idleMs); idle.unref();
+    return new Promise<T>((ok, no) => { const timer = setTimeout(() => { waiting.delete(id); no(new Error('El trayecto tardó demasiado.')); }, 20_000); waiting.set(id, { ok, no, timer }); w.postMessage({ id, ...what }); });
+  };
+  const there = async () => worker !== null || access(file).then(() => true, () => false);
   return {
+    /** Lleva recorridos a las calles. null = falta la red de calles o no se pudo: se dibujan como llegaron. */
+    async match(runs: Fix[][]): Promise<Step[][] | null> {
+      if (!runs.some((x) => x.length) || !(await there())) return null;
+      return ask<Step[][]>({ runs }).catch((e: unknown) => { console.error('[calles]', (e as Error).message); return null; });
+    },
     async route(from: At, to: At, heading: number | null): Promise<RouteAnswer> {
-      if (!worker && !(await access(file).then(() => true, () => false))) return { ready: false };
-      if (waiting.size >= 30) throw new Error('Demasiados trayectos a la vez.');
-      const w = open(), id = ++turnId;
-      if (idle) clearTimeout(idle); idle = setTimeout(() => { if (!waiting.size) void stop(''); }, idleMs); idle.unref();
-      const path = await new Promise<Path | null>((ok, no) => { const timer = setTimeout(() => { waiting.delete(id); no(new Error('El trayecto tardó demasiado.')); }, 20_000); waiting.set(id, { ok, no, timer }); w.postMessage({ id, from, to, heading }); });
-      return { ready: true, path };
+      if (!(await there())) return { ready: false };
+      return { ready: true, path: await ask<Path | null>({ from, to, heading }) };
     },
     close: () => stop('Cerrando.'),
   };

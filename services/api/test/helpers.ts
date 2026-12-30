@@ -10,7 +10,7 @@ export async function setup(gatewayKey: string | null = null, over: Partial<AppO
   const db = await openPglite(); await migrate(db);
   if (odometer) await db.query(`insert into settings(key, value) values ('validation', '{"useOdometer": true}')`);
   const clock = { t: Date.parse('2026-06-10T12:00:00Z') };
-  const built = await buildApp({ db, now: () => new Date(clock.t), gatewayKey, loginLimit: 1000, ...over });
+  const built = await buildApp({ db, now: () => new Date(clock.t), gatewayKey, loginLimit: 1000, /* La red de calles de esta PC no puede cambiar el resultado de una prueba. */ roadsFile: 'sin-calles.bin', ...over });
   const hash = await hashPassword(PASS), users: Record<string, string> = {}, tokens: Record<string, string> = {};
   for (const [u, role] of [['admin', 'ADMIN'], ['admin2', 'ADMIN'], ['oper', 'OPERADOR'], ['fin', 'FINANZAS'], ['chofer', 'CONDUCTOR'], ['chofer2', 'CONDUCTOR']])
     users[u!] = (await db.query('insert into users(username, full_name, role, password_hash) values ($1,$1,$2,$3) returning id', [u, role, hash]))[0]!.id;

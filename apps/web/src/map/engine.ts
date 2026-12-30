@@ -511,7 +511,7 @@ export class FleetMapEngine implements FleetMapHandle {
     const view = this.#map.getBounds();
     // No se anima lo que en pantalla no se vería: menos de medio píxel, o fuera del cuadro.
     const animate = (from: LatLon, to: LatLon) => !still && approxMeters(from, to) > minMoveM && (view.contains(from) || view.contains(to));
-    this.#motion.receive(this.#props.trucks, performance.now(), { animate, onPosition: (id, to, known) => this.#book.received(id, to, known) });
+    this.#motion.receive(this.#props.trucks, performance.now(), { animate, onPosition: (id, path, known) => this.#book.received(id, path, known) });
     this.#book.keep(new Set(this.#props.trucks.map((t) => t.truckId)));
   }
 

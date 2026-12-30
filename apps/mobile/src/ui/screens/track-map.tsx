@@ -3,11 +3,11 @@ import { Text, useColorScheme, View } from 'react-native';
 import { Camera, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-native';
 import type { CameraRef } from '@maplibre/maplibre-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { segments } from '../../domain/track.ts';
 import { nameById } from '../../domain/truck.ts';
 import { fmtDateTime, fmtDuration, fmtKm, NO_DATA } from '../../domain/format.ts';
 import type { PointRow, TripRow } from '../../data/store.ts';
 import { useMapStyle } from '../map-style.ts';
+import { useStreets } from '../streets.ts';
 import { Page, Round, Row, Stat, T, useApp, useTheme } from '../kit.tsx';
 import { Rise, useCount, useStill } from '../motion.tsx';
 
@@ -21,14 +21,14 @@ export function TrackMap({ tripId }: { tripId: string }) {
 }
 function Track({ trip, last }: { trip: TripRow; last: PointRow }) {
   const { rt, back } = useApp(), c = useTheme(), i = useSafeAreaInsets(), night = useColorScheme() === 'dark', style = useMapStyle(night), quiet = useStill(), cam = useRef<CameraRef>(null), [ready, setReady] = useState(false), km = useCount(trip.distance_m, 0);
-  const view = useMemo(() => {
-    const cfg = rt.store.tracking(), lines = segments(rt.store.points(trip.id), cfg.gapS * 1000, cfg.maxAccuracyM), all = lines.flat(), lon = all.map((p) => p[0]), lat = all.map((p) => p[1]);
-    return { lines, first: all[0] ?? null, bounds: all.length ? [Math.min(...lon), Math.min(...lat), Math.max(...lon), Math.max(...lat)] as [number, number, number, number] : null };
-  }, [rt, trip.id]);
+  const streets = useStreets(trip.id, last), view = useMemo(() => {
+    const lines = streets?.lines ?? [], all = lines.flat(), lon = all.map((p) => p[0]), lat = all.map((p) => p[1]);
+    return { lines, first: all[0] ?? null, end: all.at(-1) ?? [last.lon, last.lat] as [number, number], bounds: all.length ? [Math.min(...lon), Math.min(...lat), Math.max(...lon), Math.max(...lat)] as [number, number, number, number] : null };
+  }, [streets]);
   useEffect(() => { const t = setTimeout(() => setReady(true), 3500); return () => clearTimeout(t); }, []);
   useEffect(() => { if (ready && view.bounds) cam.current?.fitBounds(view.bounds, { padding: { top: i.top + 90, right: 46, bottom: i.bottom + 230, left: 46 }, duration: quiet ? 0 : 1500 }); }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const track = useMemo<GeoJSON.Feature>(() => ({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: view.lines } }), [view]);
-  const ends = useMemo<GeoJSON.FeatureCollection>(() => ({ type: 'FeatureCollection', features: ([[view.first, 0], [[last.lon, last.lat], 1]] as const).filter(([p]) => p).map(([p, fin]) => ({ type: 'Feature', properties: { fin }, geometry: { type: 'Point', coordinates: [...p!] } })) }), [view, last.lon, last.lat]);
+  const ends = useMemo<GeoJSON.FeatureCollection>(() => ({ type: 'FeatureCollection', features: ([[view.first, 0], [view.end, 1]] as const).filter(([p]) => p).map(([p, fin]) => ({ type: 'Feature', properties: { fin }, geometry: { type: 'Point', coordinates: [...p!] } })) }), [view]);
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Map style={{ flex: 1 }} mapStyle={style} attribution={false} logo={false} compass={false} touchPitch={false} onDidFinishLoadingMap={() => setReady(true)}>

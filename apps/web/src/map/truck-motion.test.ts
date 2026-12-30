@@ -9,6 +9,18 @@ const A = { lat: -25.3, lon: -57.6 };
 const B = { lat: -25.3, lon: -57.599 };
 
 describe('movimiento', () => {
+  it('con la calle conocida dobla en la esquina en vez de cortar camino', () => {
+    const m = new TruckMotion();
+    const corner: [number, number] = [-57.599, -25.3], end: [number, number] = [-57.599, -25.301];
+    m.receive([truck({ ...A, gpsTime: gps(0), road: [[-57.6, -25.3]] })], 0, yes);
+    m.receive([truck({ lat: -25.30105, lon: -57.59895, gpsTime: gps(10), road: [[-57.601, -25.3], [-57.6, -25.3], corner, end] })], 0, yes);
+    for (let now = 0; now <= 12_000; now += 500) {
+      const p = m.position('t1', now)!;
+      expect(Math.min(Math.abs(p.lat + 25.3), Math.abs(p.lon + 57.599))).toBeLessThan(2e-5);
+    }
+    expect(m.position('t1', 20_000)).toMatchObject({ lon: end[0], lat: end[1] });
+  });
+
   it('va de la posición anterior a la nueva y se queda ahí, sin adelantarse', () => {
     const m = new TruckMotion();
     m.receive([truck({ ...A, gpsTime: gps(0) })], 0, yes);

@@ -32,6 +32,8 @@ export interface LiveTruck {
   speedMps: number | null;
   accuracyM: number | null;
   batteryPct: number | null;
+  /** Por dónde viene, sobre las calles, hasta donde está. Falta si no hay red de calles: se dibuja en `lat`, `lon`. [lon, lat] */
+  road?: [number, number][] | undefined;
   distanceM: number;
   startedAt: IsoTime | null;
   /** Hora del último punto GPS (reloj del dispositivo). */
@@ -65,6 +67,8 @@ export interface TrackPoint {
   speedMps: number | null;
   accuracyM: number | null;
   verdict: PointVerdict | null;
+  /** Forma de la calle desde el punto dibujado anterior; termina donde se dibuja este. [lon, lat] */
+  via?: [number, number][] | undefined;
   /** Metros acumulados; null en los puntos descartados. */
   cumM: number | null;
 }

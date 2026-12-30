@@ -8,8 +8,9 @@ import type { TruckSize } from './art.ts';
 import { GuideLine } from './guide.tsx';
 import { useMapStyle } from './map-style.ts';
 import { useStill } from './motion.tsx';
+import { along, rest } from '../domain/along.ts';
 
-export interface Spot { lat: number; lon: number; /** null: parado, o el teléfono no lo sabe. */ heading: number | null; /** Cambia con cada posición. */ key: number }
+export interface Spot { lat: number; lon: number; /** null: parado, o el teléfono no lo sabe. */ heading: number | null; /** Cambia con cada posición. */ key: number; /** Esquinas por donde llegó, si se conoce la calle. */ via?: [number, number][] | undefined }
 const PARAGUAY = { center: [-57.6, -23.6] as [number, number], zoom: 5.4 };
 const NEAR = { zoom: 15.6, pitch: 42, bearing: 0 }, DRIVE = { zoom: 16.6, pitch: 52 };
 const ROUND = { 'line-cap': 'round', 'line-join': 'round' } as const;
@@ -26,23 +27,32 @@ function useStep(at: Spot | null): number {
   return last.current.ms;
 }
 
+/** Hacia dónde mira el mapa, y cuánto tarda en girar hasta ahí. */
+interface Bearing { to: number; ms: number }
+/** El giro que el mapa ya hizo: con el del final, al doblar el camión se vería un momento de costado. */
+function useTurned(b: Bearing): () => number {
+  const r = useRef({ b, from: b.to, t0: 0 }), at = () => { const { b, from, t0 } = r.current; return b.ms ? turned(from, b.to, Math.min(1, (Date.now() - t0) / b.ms)) : b.to; };
+  if (r.current.b !== b) r.current = { from: at(), b, t0: Date.now() };
+  return at;
+}
+
 /** El camión del mapa: el mismo modelo de la web, en el dibujo que corresponde a su rumbo. */
-function TruckMark({ at, size, ms, bearing, live, night }: { at: Spot; size: TruckSize; ms: number; bearing: number; live: boolean; night: boolean }) {
-  const quiet = useStill(), [p, set] = useState(at), now = useRef(p); now.current = p;
+function TruckMark({ at, size, ms, bearing, live, night }: { at: Spot; size: TruckSize; ms: number; bearing: Bearing; live: boolean; night: boolean }) {
+  const quiet = useStill(), [p, set] = useState(at), faced = useTurned(bearing), now = useRef(p); now.current = p;
   useEffect(() => {
     const from = now.current, to = { ...at, heading: at.heading ?? from.heading }, far = Math.abs(to.lat - from.lat) + Math.abs(to.lon - from.lon) > 0.01;
     if (quiet || !ms || far || (from.lat === to.lat && from.lon === to.lon)) { set(to); return; }
-    const t0 = Date.now(), h0 = from.heading ?? to.heading; let frame = 0, painted = -40;
+    const t0 = Date.now(), h0 = from.heading ?? to.heading, path = along([[from.lon, from.lat], ...rest([...(at.via ?? []), [to.lon, to.lat]], [from.lon, from.lat])]); let frame = 0, painted = -40;
     // De a 30 cuadros por segundo y solo hasta llegar: parado no gasta nada.
     const tick = () => {
       const t = Date.now() - t0, x = Math.min(1, t / ms);
-      if (x === 1 || t - painted >= 32) { painted = t; set({ ...to, lat: from.lat + (to.lat - from.lat) * x, lon: from.lon + (to.lon - from.lon) * x, heading: h0 === null || to.heading === null ? to.heading : turned(h0, to.heading, Math.min(1, x * 2)) }); }
+      if (x === 1 || t - painted >= 32) { painted = t; const p = path(x); set({ ...to, lat: p.lat, lon: p.lon, heading: p.course !== null && to.heading !== null ? turned(now.current.heading ?? p.course, p.course, 0.3) : h0 === null || to.heading === null ? to.heading : turned(h0, to.heading, Math.min(1, x * 2)) }); }
       if (x < 1) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick); return () => cancelAnimationFrame(frame);
-  }, [at.key, quiet]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [at.key, at.lat, at.lon, quiet]); // eslint-disable-line react-hooks/exhaustive-deps
   // Sin rumbo se lo ve de costado y de frente a la persona.
-  const turn = p.heading === null ? 2 : ((p.heading - bearing) / 360) * TURNS, data = useMemo(() => point(p), [p.lat, p.lon]);
+  const turn = p.heading === null ? 2 : ((p.heading - faced()) / 360) * TURNS, data = useMemo(() => point(p), [p.lat, p.lon]);
   return (
     <GeoJSONSource id="camion" data={data}>
       <Layer id="camion-luz" type="circle" paint={{ 'circle-radius': live ? 40 : 34, 'circle-color': night ? '#7CC0E6' : '#0D5B83', 'circle-opacity': 0.16, 'circle-pitch-alignment': 'map' }} />
@@ -61,7 +71,7 @@ export interface DriveMapProps {
 /** El mapa del conductor. Es uno solo: al iniciar no se cambia de pantalla, la cámara baja hasta el camión. */
 export const DriveMap = memo(function DriveMap({ mapRef, at, size, live, night, lines, guide, to, top, bottom, follow, onFollow, picking, pickAt, onHold, overview, onMove }: DriveMapProps) {
   const style = useMapStyle(night), quiet = useStill(), cam = useRef<CameraRef>(null), [ready, setReady] = useState(false), ms = useStep(at);
-  const seen = useRef<'lejos' | 'cerca' | 'viaje'>('lejos'), busyUntil = useRef(0), heading = useRef(0), [bearing, setBearing] = useState(0), [landed, setLanded] = useState(0), start = useRef(at).current;
+  const seen = useRef<'lejos' | 'cerca' | 'viaje'>('lejos'), busyUntil = useRef(0), heading = useRef(0), [bearing, aim] = useState<Bearing>({ to: 0, ms: 0 }), setBearing = (to: number, ms: number) => aim((b) => (b.to === to && ms ? b : { to, ms: quiet ? 0 : ms })), [landed, setLanded] = useState(0), start = useRef(at).current;
   // Sin internet el fondo puede no cargar nunca: se acerca igual.
   useEffect(() => { const t = setTimeout(() => setReady(true), 3500); return () => clearTimeout(t); }, []);
   // Al terminar un acercamiento se acomoda con lo que haya cambiado mientras duraba.
@@ -82,14 +92,14 @@ export const DriveMap = memo(function DriveMap({ mapRef, at, size, live, night, 
       cam.current?.flyTo({ ...stop, duration: fly, easing: 'fly' });
     } else if (now < busyUntil.current - 200) return;
     else cam.current?.easeTo({ ...stop, duration: live ? Math.max(700, ms) : 900, easing: live ? 'linear' : 'ease' });
-    seen.current = want; setBearing(turn);
-  }, [ready, at?.key, live, follow, picking, top, bottom, quiet, landed]); // eslint-disable-line react-hooks/exhaustive-deps
+    setBearing(turn, seen.current !== want ? (seen.current === 'lejos' ? 2600 : 2200) : Math.max(700, ms)); seen.current = want;
+  }, [ready, at?.key, at?.lat, at?.lon, live, follow, picking, top, bottom, quiet, landed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Corregir un punto se hace de cerca, viendo las casas.
   useEffect(() => { const c = pickAt ?? at; if (picking) cam.current?.easeTo({ ...(c ? { center: [c.lon, c.lat] as [number, number] } : {}), pitch: 0, bearing: 0, zoom: pickAt ? 17 : 13.5, padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: quiet ? 0 : 900 } as never); }, [picking]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!overview || !guide) return;
-    const lon = guide.line.map((p) => p[0]), lat = guide.line.map((p) => p[1]); seen.current = 'lejos'; setBearing(0);
+    const lon = guide.line.map((p) => p[0]), lat = guide.line.map((p) => p[1]); seen.current = 'lejos'; setBearing(0, 1400);
     cam.current?.fitBounds([Math.min(...lon), Math.min(...lat), Math.max(...lon), Math.max(...lat)], { padding: { top: top + 30, right: 50, bottom: bottom + 40, left: 50 }, pitch: 0, bearing: 0, duration: quiet ? 0 : 1400 });
   }, [overview]); // eslint-disable-line react-hooks/exhaustive-deps
   // Al soltar el mapa y volver a seguir, se acerca de nuevo.
@@ -100,7 +110,7 @@ export const DriveMap = memo(function DriveMap({ mapRef, at, size, live, night, 
     <Map ref={mapRef} style={{ flex: 1 }} mapStyle={style} attribution={false} logo={false} compass={false} touchPitch={false} onDidFinishLoadingMap={() => setReady(true)}
       onLongPress={(e) => { const [lon, lat] = e.nativeEvent.lngLat; if (!picking && !live) onHold({ lat, lon }); }}
       onRegionWillChange={(e) => { if (picking) onMove(true); if (e.nativeEvent.userInteraction && !picking) onFollow(false); }}
-      onRegionDidChange={(e) => { if (picking) onMove(false); if (!follow || picking) setBearing(Math.round((e.nativeEvent.bearing ?? 0) / 6) * 6); }}>
+      onRegionDidChange={(e) => { if (picking) onMove(false); if (!follow || picking) setBearing(Math.round((e.nativeEvent.bearing ?? 0) / 6) * 6, 0); }}>
       <Camera ref={cam} initialViewState={start ? { center: [start.lon, start.lat], zoom: live ? 13 : 10 } : PARAGUAY} />
       <Images key={size} images={MAP_TRUCKS[size]} />
       <GuideLine guide={guide} night={night} still={quiet} />

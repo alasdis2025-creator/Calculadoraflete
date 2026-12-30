@@ -25,7 +25,7 @@ import { evaluateAlerts, processDirty } from './process.ts';
 import { odo, uuid } from './schemas.ts';
 import * as R from './reports.ts';
 import * as S from './settlements.ts';
-import { liveTrails } from './trails.ts';
+import { liveRoads, liveTrails } from './trails.ts';
 import * as F from './field.ts';
 import { AccessQuery, AuditQuery, listAccess, listAudit } from './access.ts';
 import * as M from './messages.ts';
@@ -57,7 +57,7 @@ export async function buildApp(o: AppOptions) {
   /** Paneles mirando el mapa. Los avisos de un cuarto de segundo se juntan: una consulta para todos. Con proveedor, el panel recibe solo sus camiones. */
   const panels = new Map<ServerResponse, string | undefined>(), moved = new Set<string>(); let timer: NodeJS.Timeout | null = null;
   /** Los camiones con la ciudad de su última posición. */
-  const live = async (ids?: string[], providerId?: string) => { const index = await geo(); return (await T.liveTrucks(ctx, ids, providerId)).map((t: any) => ({ ...t, city: t.lat === null || t.lon === null ? null : index?.cityAt(t.lat, t.lon) ?? null })); };
+  const live = async (ids?: string[], providerId?: string) => { const index = await geo(), trucks: any[] = await T.liveTrucks(ctx, ids, providerId), on = await liveRoads(ctx, trucks); return trucks.map((t) => ({ ...t, ...(on.has(t.truckId) ? { road: on.get(t.truckId) } : {}), city: t.lat === null || t.lon === null ? null : index?.cityAt(t.lat, t.lon) ?? null })); };
   const publish = async () => {
     const ids = [...moved]; moved.clear();
     try {
@@ -67,7 +67,7 @@ export async function buildApp(o: AppOptions) {
     timer = moved.size && panels.size ? setTimeout(publish, 250) : null;
   };
   const emitTruck = (id: string) => { if (!panels.size) return; moved.add(id); timer ??= setTimeout(publish, 250); };
-  const ctx: Ctx = { db: o.db, now: o.now ?? (() => new Date()), routing: o.routing ?? unconfiguredProvider, gatewayKey: o.gatewayKey ?? null, emitTruck };
+  const ctx: Ctx = { db: o.db, now: o.now ?? (() => new Date()), routing: o.routing ?? unconfiguredProvider, gatewayKey: o.gatewayKey ?? null, emitTruck, streets: roads.match };
   const push = createPush(ctx, { send: o.pushSend, onError: (e) => app.log.error(e, 'notificación'), ...(o.pushSend ? { retryMs: 1 } : {}) });
   app.addHook('onClose', async () => { if (timer) clearTimeout(timer); await roads.close(); });
   // Los mapas abiertos no se cierran solos: sin esto, apagar el servidor quedaría esperando.
@@ -169,6 +169,12 @@ export async function buildApp(o: AppOptions) {
       const at = z.string().regex(/^-?\d{1,3}(\.\d+)?,-?\d{1,3}(\.\d+)?$/).transform((s) => { const [lat, lon] = s.split(',').map(Number) as [number, number]; return { lat, lon }; }).refine((p) => Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180);
       const f = z.object({ from: at, to: at, heading: z.coerce.number().min(0).max(360).optional() }).parse(rq.query), found = await roads.route(f.from, f.to, f.heading ?? null);
       return found.ready ? found : { ready: false, path: null };
+    });
+    // El mismo camino que ve la oficina, para el teléfono que lo está recorriendo. No guarda nada ni toca los km.
+    r.post('/geo/match', roles([...AOP, 'CONDUCTOR']), async (rq) => {
+      const f = z.object({ points: z.array(z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180), z.number().min(0).nullable()])).min(1).max(500) }).parse(rq.body);
+      const found = await roads.match([f.points.map(([lat, lon, acc]) => ({ lat, lon, acc }))]);
+      return found ? { ready: true, steps: found[0]!.map((s, i) => (i ? s.via : [s.at])) } : { ready: false, steps: [] };
     });
     r.get('/geo/near', roles([...AOP, 'CONDUCTOR']), async (rq) => { const p = z.object({ lat: z.coerce.number().min(-90).max(90), lon: z.coerce.number().min(-180).max(180) }).parse(rq.query); const index = await geo(); return { item: index?.nearest(p.lat, p.lon) ?? null, city: index?.cityAt(p.lat, p.lon) ?? null }; });
     r.get('/geo/pois', roles(AOP), async () => { const index = await geo(); return { ready: index !== null, items: index?.pois ?? {} }; });

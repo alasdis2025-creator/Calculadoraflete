@@ -8,7 +8,9 @@ const RAD = Math.PI / 180;
 const NEAR_M = 60;
 /** El recorrido viene redondeado a 5 decimales, alrededor de un metro. */
 const SAME_M = 3;
-const MAX_SEEN = 400;
+const MAX_SEEN = 1_200;
+/** Con un punto más, la calle elegida puede corregirse: hasta acá sigue siendo el mismo lugar. */
+const ROAD_M = 30;
 
 const ll = (p: Pt): LatLon => ({ lon: p[0], lat: p[1] });
 export const metersBetween = (a: Pt, b: Pt) => approxMeters(ll(a), ll(b));
@@ -58,6 +60,13 @@ export function lastMeters(line: readonly Pt[], meters: number, step = 0): Pt[] 
   return out.reverse();
 }
 
+const closest = (seen: readonly Pt[], to: Pt): number => seen.reduce((b, p, i) => { const m = metersBetween(p, to); return m <= b.m ? { i, m } : b; }, { i: -1, m: ROAD_M }).i;
+/** Lo que sigue en la calle después de `p`, sin la punta. Vacío si `p` no está sobre ella. */
+export function roadFrom(road: readonly Pt[], p: Pt): Pt[] {
+  const n = nearest(road, p);
+  return n && n.meters <= ROAD_M ? road.slice(n.index + 1, -1) : [];
+}
+
 interface State {
   older: Pt[][];
   /** Tramo actual, ya recorrido: cambia solo cuando llega un recorrido nuevo. */
@@ -77,16 +86,16 @@ export class TrailBook {
   #seen = new Map<string, Pt[]>();
 
   /** `known`: se sabe que entre la posición anterior y esta no hubo un hueco. */
-  received(id: string, to: Pt, known: boolean): void {
+  received(id: string, path: readonly Pt[], known: boolean): void {
     const seen = this.#seen.get(id);
     if (known && seen) {
-      seen.push(to);
-      if (seen.length > MAX_SEEN) seen.shift();
+      seen.push(...path);
+      if (seen.length > MAX_SEEN) seen.splice(0, seen.length - MAX_SEEN);
       const s = this.#states.get(id);
-      if (s?.joined) s.tip.push(to);
+      if (s?.joined) s.tip.push(...path);
       return;
     }
-    this.#seen.set(id, [to]);
+    this.#seen.set(id, [path.at(-1)!]);
     const s = this.#states.get(id);
     if (s?.joined) Object.assign(s, { fixed: [...s.fixed, ...s.tip.slice(1)], tip: [], joined: false });
   }
@@ -102,7 +111,7 @@ export class TrailBook {
       if (!last) return [];
       const older = valid.slice(0, -1);
       const seen = this.#seen.get(truckId) ?? [];
-      const end = seen.findLastIndex((p) => metersBetween(p, last.at(-1)!) <= SAME_M);
+      const same = seen.findLastIndex((p) => metersBetween(p, last.at(-1)!) <= SAME_M), end = same < 0 ? closest(seen, last.at(-1)!) : same;
       const full = end < 0 ? last : [...last, ...seen.slice(end + 1)];
       const p = drawnAt(truckId);
       const split = p && splitLine(full, p);

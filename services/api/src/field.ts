@@ -11,7 +11,7 @@ import type { Q, Row } from './db.ts';
 import { ApiError, bad, conflict, notFound } from './errors.ts';
 import { processTrip } from './process.ts';
 import { odo, uuid } from './schemas.ts';
-import { phoneNo, releaseConflicts, updateLive } from './sync.ts';
+import { clearest, phoneNo, releaseConflicts, updateLive } from './sync.ts';
 import { closeTrip, getTrip } from './trips.ts';
 
 /** Proveedor al que está limitado el usuario; undefined = ve toda la flota. */
@@ -171,7 +171,7 @@ export async function addPoints(ctx: Ctx, me: Me, id: string, b: z.infer<typeof 
     }
     if (out.following) {
       const last = [...ok].sort((x, y) => Date.parse(x.deviceTime) - Date.parse(y.deviceTime)).at(-1) ?? null;
-      await updateLive(q, { truckId: t.truck_id, tripId: id, phone: { pending: b.pending }, now, state: last ? (last.accuracyM != null && last.accuracyM > tracking.maxAccuracyM ? 'IMPRECISO' : 'OK') : null, last });
+      await updateLive(q, { truckId: t.truck_id, tripId: id, phone: { pending: b.pending }, now, state: last ? (last.accuracyM != null && last.accuracyM > tracking.maxAccuracyM ? 'IMPRECISO' : 'OK') : null, last: clearest(ok, tracking), tracking });
     }
     return out;
   });

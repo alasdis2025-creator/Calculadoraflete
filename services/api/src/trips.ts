@@ -9,6 +9,7 @@ import { audit, loadSettings } from './context.ts';
 import type { Ctx } from './context.ts';
 import { ApiError, bad, conflict, notFound } from './errors.ts';
 import { measureTrip, processTrip } from './process.ts';
+import { streetShape } from './trails.ts';
 import type { Measured } from './process.ts';
 import { releaseConflicts } from './sync.ts';
 
@@ -82,7 +83,8 @@ export async function getTrack(ctx: Ctx, id: string) {
   const m = await measureTrip(ctx.db, ctx.db, id, await loadSettings(ctx.db));
   if (!m) return { source: null, points: [], gaps: [] };
   const verdict = new Map(m.result.verdicts.map((v) => [v.id, v.verdict])), cum = new Map(m.result.cumulative.map((c) => [c.id, c.distanceM]));
-  return { source: m.source, points: forDrawing(m, verdict).map((p) => ({ id: p.id, lat: p.lat, lon: p.lon, t: p.deviceTime, speedMps: p.speedMps, accuracyM: p.accuracyM, verdict: verdict.get(p.id)!, cumM: cum.get(p.id) ?? null })), gaps: m.result.gaps };
+  const drawn = forDrawing(m, verdict), shape = await streetShape(ctx, m, new Set(drawn.map((p) => p.id)));
+  return { source: m.source, points: drawn.map((p) => ({ id: p.id, lat: p.lat, lon: p.lon, t: p.deviceTime, speedMps: p.speedMps, accuracyM: p.accuracyM, verdict: verdict.get(p.id)!, cumM: cum.get(p.id) ?? null, ...(shape.has(p.id) ? { via: shape.get(p.id) } : {}) })), gaps: m.result.gaps };
 }
 
 const lock = async (q: Q, id: string) => { const [t] = await q.query('select * from trips where id = $1 for update', [id]); if (!t) throw notFound('el viaje'); return t; };

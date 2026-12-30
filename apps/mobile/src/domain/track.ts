@@ -1,30 +1,79 @@
 import { simplify } from '@alas/core/gps';
 import type { PointRow } from '../data/store.ts';
 
-type Line = [lon: number, lat: number][];
-/** Tramos con señal. Entre uno y otro no se dibuja nada: no se sabe por dónde fue. */
-export function segments(points: PointRow[], gapMs: number, maxAccuracyM: number): Line[] {
-  const out: PointRow[][] = [];
-  let prev: PointRow | null = null;
-  for (const p of points) {
-    if (p.accuracy_m !== null && p.accuracy_m > maxAccuracyM) continue;
-    if (!prev || p.t_ms - prev.t_ms > gapMs) out.push([]);
-    out.at(-1)!.push(p); prev = p;
-  }
-  return out.filter((s) => s.length > 1).map((s) => simplify(s, 6).map((p) => [p.lon, p.lat]));
-}
+export type Pt = [lon: number, lat: number];
+export interface TrailConfig { gapMs: number; maxAccuracyM: number }
+/** Lo que se le pregunta al servidor: puntos seguidos de un mismo tramo. */
+export interface StreetAsk { run: number; from: number; points: [lat: number, lon: number, accuracyM: number | null][] }
 
-/** Lo dibujado de un viaje en curso. */
-export interface Drawn { tripId: string; /** Hasta qué punto. */ seq: number; /** Último punto usado. */ tail: PointRow | null; /** Puntos sumados sin simplificar. */ raw: number; lines: Line[] }
-/** Un punto más no vuelve a leer todo el viaje: en un día largo son miles. Cada tanto, o si algo no encaja, se rehace. */
-export function grow(was: Drawn | null, tripId: string, last: PointRow | null, all: () => PointRow[], gapMs: number, maxAccuracyM: number): Drawn {
-  const good = (p: PointRow) => p.accuracy_m === null || p.accuracy_m <= maxAccuracyM;
-  if (was && last && was.tripId === tripId && last.seq === was.seq) return was;
-  if (was?.tail && last && was.tripId === tripId && last.seq === was.seq + 1 && was.raw < 60 && was.lines.length) {
-    if (!good(last)) return { ...was, seq: last.seq };
-    if (last.t_ms - was.tail.t_ms <= gapMs) return { tripId, seq: last.seq, tail: last, raw: was.raw + 1, lines: [...was.lines.slice(0, -1), [...was.lines.at(-1)!, [last.lon, last.lat]]] };
+/** Los últimos puntos se preguntan de nuevo con los que siguen: recién ahí se sabe bien por qué calle iba. */
+const AGAIN = 14, SETTLE = 6, CHUNK = 400;
+/** De a cuántos puntos se deja de rehacer lo ya dibujado. */
+const PACK = 60;
+interface Run { pts: PointRow[]; /** Por punto, el camino por la calle desde el anterior; termina donde va ese punto. */ via: (Pt[] | undefined)[]; /** Cuántos ya tienen respuesta. */ done: number; packed: { to: number; line: Pt[] }; rough: { from: number; to: number; line: Pt[] } | null }
+
+const raw = (p: PointRow): Pt => [p.lon, p.lat];
+const thin = (line: Pt[], m: number): Pt[] => simplify(line.map(([lon, lat]) => ({ lon, lat })), m).map((p) => [p.lon, p.lat]);
+
+/**
+ * El recorrido de un viaje para dibujar. Con internet va por las calles; sin internet, de punto a punto, y se corrige al volver.
+ * Entre dos tramos con señal no se dibuja nada: no se sabe por dónde fue. No toca los km ni lo guardado.
+ */
+export class Trail {
+  readonly tripId: string;
+  readonly #cfg: TrailConfig;
+  #runs: Run[] = [];
+  #seq = 0;
+  #open = false;
+
+  constructor(tripId: string, cfg: TrailConfig) { this.tripId = tripId; this.#cfg = cfg; }
+
+  /** Suma lo nuevo. `all` lee el viaje entero: solo al empezar o si faltan puntos en el medio, que en un día largo son miles. */
+  sync(last: PointRow | null, all: () => PointRow[]): void {
+    if (!last || last.seq === this.#seq) return;
+    if (this.#open && last.seq === this.#seq + 1) this.#add(last);
+    else { this.#runs = []; for (const p of all()) this.#add(p); }
+    this.#open = true; this.#seq = last.seq;
   }
-  const points = all(), lines = segments(points, gapMs, maxAccuracyM), tail = points.findLast(good) ?? null, end = lines.at(-1)?.at(-1);
-  // Recién vuelta la señal hay un solo punto, sin línea: el siguiente no puede sumarse a la de antes del corte.
-  return { tripId, seq: last?.seq ?? 0, tail: tail && end && end[0] === tail.lon && end[1] === tail.lat ? tail : null, raw: 0, lines };
+  #add(p: PointRow): void {
+    if (p.accuracy_m !== null && p.accuracy_m > this.#cfg.maxAccuracyM) return;
+    const run = this.#runs.at(-1), prev = run?.pts.at(-1);
+    if (!prev || p.t_ms - prev.t_ms > this.#cfg.gapMs) this.#runs.push({ pts: [p], via: [], done: 0, packed: { to: 0, line: [] }, rough: null });
+    else run!.pts.push(p);
+  }
+
+  /** Lo próximo para preguntar, primero lo más nuevo. null = está todo. */
+  ask(): StreetAsk | null {
+    for (let run = this.#runs.length - 1; run >= 0; run--) {
+      const { pts, done } = this.#runs[run]!; if (pts.length < 2 || done >= pts.length) continue;
+      const from = Math.max(0, done - AGAIN);
+      return { run, from, points: pts.slice(from, from + CHUNK).map((p) => [+p.lat.toFixed(6), +p.lon.toFixed(6), p.accuracy_m === null ? null : Math.round(p.accuracy_m)]) };
+    }
+    return null;
+  }
+  answer({ run, from, points }: StreetAsk, steps: readonly Pt[][]): void {
+    const r = this.#runs[run]; if (!r || steps.length !== points.length) return;
+    // Lo ya decidido no se mueve; solo lo último, que se eligió sin saber cómo seguía.
+    for (let i = from ? from + SETTLE : 0; i < from + steps.length; i++) if (steps[i - from]!.length) r.via[i] = steps[i - from]!;
+    r.done = Math.max(r.done, from + steps.length); r.rough = null;
+  }
+
+  /** Dónde dibujar el camión y por dónde llegó. Una lectura imprecisa no lo manda a otra cuadra si hay una buena reciente. */
+  spot(last: PointRow): { lat: number; lon: number; via: Pt[] } {
+    const run = this.#runs.at(-1), i = (run?.pts.length ?? 0) - 1, p = run?.pts[i];
+    if (!run || !p || last.t_ms - p.t_ms > this.#cfg.gapMs) return { lat: last.lat, lon: last.lon, via: [] };
+    const via = run.via[i], end = via?.at(-1) ?? raw(p);
+    return { lat: end[1], lon: end[0], via: via && i ? via.slice(0, -1) : [] };
+  }
+
+  lines(): Pt[][] { return this.#runs.filter((r) => r.pts.length > 1).map((r) => this.#line(r)); }
+  #line(r: Run): Pt[] {
+    const settled = Math.max(0, r.done - AGAIN), piece = (from: number, to: number) => { const out: Pt[] = []; for (let i = from; i < to; i++) out.push(...(r.via[i] ?? [raw(r.pts[i]!)])); return out; };
+    if (settled - r.packed.to >= PACK) r.packed = { to: settled, line: [...r.packed.line, ...thin(piece(r.packed.to, settled), 2)] };
+    const from = Math.max(r.done, r.packed.to), n = r.pts.length, line = [...r.packed.line, ...piece(r.packed.to, from)];
+    // Sin internet puede ser todo el día: lo crudo también se simplifica una vez cada tanto.
+    if (n - from >= PACK && (!r.rough || r.rough.from !== from || n - r.rough.to >= PACK)) r.rough = { from, to: n, line: thin(piece(from, n), 6) };
+    if (r.rough?.from === from) line.push(...r.rough.line, ...piece(r.rough.to, n)); else line.push(...piece(from, n));
+    return line;
+  }
 }

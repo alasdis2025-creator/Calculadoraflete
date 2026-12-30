@@ -58,22 +58,32 @@ describe('recorrido detrás del camión', () => {
   it('sigue con las posiciones en vivo si son consecutivas', () => {
     const b = new TrailBook();
     const pts = line(10);
-    b.received('t', pts[4]!, false);
-    b.received('t', pts[5]!, true);
+    b.received('t', [pts[4]!], false);
+    b.received('t', [pts[5]!], true);
     // El recorrido llegó hasta el punto 4; el 5 ya se vio en vivo.
     b.setTrails(trail(pts.slice(0, 5)), () => pts[4]!);
-    b.received('t', pts[6]!, true);
+    b.received('t', [pts[6]!], true);
     expect(b.ahead('t', pts[4]!)).toEqual([pts[5], pts[6]]);
     expect(b.tail('t', pts[6]!).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('con calles, el camino en vivo incluye las esquinas y la unión tolera una corrección chica', () => {
+    const b = new TrailBook();
+    const pts = line(10);
+    b.received('t', [pts[4]!], false);
+    b.received('t', [[pts[5]![0], pts[5]![1]], pts[6]!], true);
+    const nudged = pts.slice(0, 5).map(([x, y]) => [x, y + 0.0001] as Pt);
+    b.setTrails(trail(nudged), () => pts[4]!);
+    expect(b.ahead('t', pts[4]!)).toEqual([pts[5], pts[6]]);
   });
 
   it('un hueco corta: no une el recorrido viejo con la posición nueva', () => {
     const b = new TrailBook();
     const pts = line(5);
-    b.received('t', pts[4]!, false);
+    b.received('t', [pts[4]!], false);
     b.setTrails(trail(pts), () => pts[4]!);
     const far: Pt = [-57.4, -25.3];
-    b.received('t', far, false);
+    b.received('t', [far], false);
     expect(b.tail('t', far)).toEqual([]);
     b.setTrails(trail(pts), () => far);
     expect(b.tail('t', far)).toEqual([]);

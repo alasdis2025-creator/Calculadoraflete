@@ -61,10 +61,11 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | GET `/driver/trips` | CONDUCTOR | solo los propios |
 | GET `/dashboard` | A O F | `{ activeTrucks, tripsInProgress, stoppedTrucks, longStops, tripsFinished, distanceM, activeProviders, estimatedMinor:{PYG,USD}, openAlerts, pendingSync, tripsWithoutTariff, offlineAfterMin, generatedAt }` del mes en curso |
 | GET `/live` | A O | `{ items: LiveTruck[] }` |
-| GET `/live/tracks` | A O | `{ items: [{ truckId, tripId, lines: [lon,lat][][] }] }` de los viajes en curso; cada tramo entre huecos es una línea aparte |
+| GET `/live/tracks` | A O | `{ items: [{ truckId, tripId, lines: [lon,lat][][] }] }` de los viajes en curso; cada tramo entre huecos es una línea aparte, dibujada sobre las calles si está la red. `/live` agrega `road: [lon,lat][]`: por dónde viene el camión, sobre la calle; `lat` y `lon` siguen siendo los del GPS. En `/trips/:id/track` cada punto suma `via` con la forma de la calle desde el anterior. Solo dibujo: no cambia km ni importes |
 | GET `/geo/search?q=&limit=&lat=&lon=` | A O | `{ ready, items: [{ id, name, kind, detail, lat, lon }] }`. `lat`/`lon` acercan los resultados a esa zona. `ready: false` = falta la base de lugares |
 | GET `/geo/pois` | A O | `{ ready, items: { COMBUSTIBLE, TALLER, SALUD, POLICIA, COMIDA: [lon, lat, nombre, detalle][] } }` |
 | GET `/geo/route?from=lat,lon&to=lat,lon&heading=` | A O P C | `{ ready, path: { distanceM, durationS, line: [lon, lat][] } \| null }`. Guía por las calles; no suma km. `ready: false` = falta la red de calles; `path: null` = no hay camino |
+| POST `/geo/match` | A O P C | `{ points: [lat, lon, precisión \| null][] }` (1 a 500) → `{ ready, steps: [lon, lat][][] }`: por punto, el camino por la calle desde el anterior. Solo dibujo; no guarda nada. `ready: false` = falta la red de calles |
 | GET `/live/stream` | A O | Server-Sent Events, `event: truck`, dato `LiveTruck` (usar fetch con Bearer, no EventSource) |
 | GET `/trips` `?status&providerId&truckId&from&to&q` | A O F | |
 | POST `/trips` | A O | crea PROGRAMADO. Alcanza con camión, conductor y `scheduledFor`; origen, destino y ruta son opcionales |

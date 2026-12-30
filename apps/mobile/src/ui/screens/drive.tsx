@@ -10,8 +10,6 @@ import { placeAt } from '../../domain/place.ts';
 import { nextNeed } from '../../domain/ready.ts';
 import { goodFix, phoneGate } from '../../domain/start-gate.ts';
 import type { Gate } from '../../domain/start-gate.ts';
-import { grow } from '../../domain/track.ts';
-import type { Drawn } from '../../domain/track.ts';
 import { nameById, plateText, sizeOf, suggested, truckTitle } from '../../domain/truck.ts';
 import { AppError } from '../../data/error.ts';
 import type { PointRow, TripRow } from '../../data/store.ts';
@@ -35,6 +33,7 @@ import type { Tone } from '../kit.tsx';
 import { Pop, Rise, Slide, Touch, Waves, useCount } from '../motion.tsx';
 import { Ready } from '../ready.tsx';
 import { Setup } from '../setup.tsx';
+import { useStreets } from '../streets.ts';
 import { BAR } from '../tabs.tsx';
 import { TrucksPanel, TruckScene, TruckStrip } from '../trucks.tsx';
 
@@ -52,8 +51,8 @@ export function Drive({ shown }: { /** Nada la tapa. */ shown: boolean }) {
   const here = useHere(!trip && shown && allowed && phone.servicesOn !== false);
 
   const last = trip ? rt.store.lastPoint(trip.id) : null, fix = rt.recorder.lastFix, moving = (last?.speed_mps ?? 0) > 2;
-  const at = useMemo<Spot | null>(() => (trip ? last && { lat: last.lat, lon: last.lon, heading: moving ? fix?.headingDeg ?? null : null, key: last.seq } : here && { lat: here.lat, lon: here.lon, heading: null, key: here.t }), [trip?.id, last?.seq, here]); // eslint-disable-line react-hooks/exhaustive-deps
-  const drawn = useRef<Drawn | null>(null), lines = useMemo(() => { if (!trip) return null; const cfg = rt.store.tracking(); drawn.current = grow(drawn.current, trip.id, last, () => rt.store.points(trip.id), cfg.gapS * 1000, cfg.maxAccuracyM); return drawn.current.lines; }, [rt, trip?.id, last?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  const streets = useStreets(trip?.id ?? null, last), lines = streets?.lines ?? null, on = streets?.spot;
+  const at = useMemo<Spot | null>(() => (trip ? last && { lat: on?.lat ?? last.lat, lon: on?.lon ?? last.lon, via: on?.via, heading: moving ? fix?.headingDeg ?? null : null, key: last.seq } : here && { lat: here.lat, lon: here.lon, heading: null, key: here.t }), [trip?.id, last?.seq, on, here]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [to, setToState] = useState<Destination>(draft.to ?? NOWHERE), setTo = (d: Destination) => { draft.to = d; setToState(d); };
   const [truckId, setTruckState] = useState<string | null>(draft.truckId), setTruck = (id: string | null) => { draft.truckId = id; setTruckState(id); };

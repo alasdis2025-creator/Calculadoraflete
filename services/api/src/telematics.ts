@@ -29,7 +29,7 @@ export async function ingestTraccar(ctx: Ctx, body: unknown) {
     // Con teléfono en el mismo viaje, el rastreador no pisa sus pendientes ni su última comunicación.
     // Una posición atrasada de un viaje ya cerrado se guarda, pero no mueve el mapa.
     const { tracking } = await loadSettings(q);
-    if (t.status === 'EN_CURSO') await updateLive(q, { truckId: d.truck_id, tripId: t.id, phone: null, now, state: acc && acc > tracking.maxAccuracyM ? 'IMPRECISO' : 'OK', last: { lat: p.latitude, lon: p.longitude, speedMps: speed, headingDeg: p.course ?? null, accuracyM: acc, batteryPct: typeof batt === 'number' ? batt : null, deviceTime: p.fixTime } });
+    if (t.status === 'EN_CURSO') await updateLive(q, { truckId: d.truck_id, tripId: t.id, phone: null, now, state: acc && acc > tracking.maxAccuracyM ? 'IMPRECISO' : 'OK', last: { lat: p.latitude, lon: p.longitude, speedMps: speed, headingDeg: p.course ?? null, accuracyM: acc, batteryPct: typeof batt === 'number' ? batt : null, deviceTime: p.fixTime }, tracking });
     return { stored: true, truckId: d.truck_id };
   });
   if (out.truckId) ctx.emitTruck(out.truckId);

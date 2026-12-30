@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { metersApart } from '../src/geo.ts';
 import { roadOf } from '../src/roads-build.ts';
 import { packRoads, Roads, roadService, unpackRoads } from '../src/roads.ts';
-import { setup } from './helpers.ts';
+import { batch, drive, setup, start } from './helpers.ts';
 import type { Env } from './helpers.ts';
 
 // Esquinas cada 0,01°:   0 ─ 1 ─ 2     Arriba (3-4-5) es ruta rápida; 0-1-2 es calle lenta; 1→4 es de una sola mano.
@@ -34,6 +34,20 @@ test('sale y llega a mitad de cuadra, también dentro del mismo tramo', () => {
 });
 test('andando para un lado no manda a pegar la vuelta en el lugar si hay cómo seguir', () => { const p = roads.route(at(3, 0, 0.005), at(0, -0.002), 90)!; assert.ok(p.line[1]![0] > p.line[0]![0], 'sigue hacia el este'); });
 test('lejos de toda calle no hay trayecto: nunca una recta', () => { assert.equal(roads.route({ lat: -22, lon: -60 }, at(2)), null); assert.equal(roads.route(at(0), at(6)), null); });
+const flat = (s: { at: [number, number]; via: [number, number][] }[]) => [s[0]!.at, ...s.flatMap((x) => x.via)];
+test('un recorrido dobla por la esquina, no por encima de las casas', () => {
+  const s = roads.match([at(3, 0.0001, 0.006), at(3, -0.0001, 0.009), at(4, 0.001, 0.0001), at(4, 0.004, -0.0001)].reverse());
+  assert.ok(s.every((x) => x.on)); assert.ok(flat(s).some(([lon, lat]) => Math.abs(lat + 25.31) < 2e-6 && Math.abs(lon + 57.59) < 2e-6), 'pasa por la esquina');
+  for (const x of s) assert.deepEqual(x.via.at(-1) ?? x.at, x.at);
+});
+test('fuera de las calles queda donde lo dio el GPS, sin inventar', () => {
+  const p = [0, 1, 2, 3].map((i) => ({ lat: -25.35, lon: -57.5 + i * 0.001 })), s = roads.match(p);
+  assert.deepEqual(flat(s), p.map((x) => [x.lon, x.lat])); assert.ok(s.every((x) => !x.on)); assert.deepEqual(roads.match([]), []);
+});
+test('un punto por cada uno, aunque estén parados o pegados', () => {
+  const p = Array.from({ length: 12 }, (_, i) => at(3, (i % 3) * 0.00002, 0.003 + (i % 2) * 0.00002)), s = roads.match(p);
+  assert.equal(s.length, 12); assert.ok(s.every((x) => x && Math.abs(x.at[1] + 25.31) < 1e-6)); assert.ok(sum(flat(s)) < 40);
+});
 test('qué calles sirven para un camión', () => {
   const r = (t: Record<string, string>) => roadOf(new Map(Object.entries(t)));
   assert.equal(r({ highway: 'footway' }), null); assert.equal(r({ highway: 'primary', hgv: 'no' }), null); assert.equal(r({ highway: 'service', access: 'private' }), null);
@@ -51,4 +65,23 @@ test('el servidor lo calcula en un hilo aparte, varios a la vez, y sin la red lo
   assert.deepEqual(await e.ok('admin', 'GET', `/geo/route?from=-22,-60&to=${at(2).lat},${at(2).lon}`), { ready: true, path: null });
   assert.equal((await e.call('admin', 'GET', '/geo/route?from=x&to=1,2')).status, 400);
   assert.deepEqual(await roadService(join(dir, 'no-esta.bin')).route(at(0), at(2), null), { ready: false });
+});
+test('el teléfono pregunta por qué calles fue; sin la red lo avisa y no inventa', async () => {
+  const points = [at(3, 0.0001, 0.006), at(3, -0.0001, 0.009), at(4, 0.003)].map((p) => [p.lat, p.lon, 6]);
+  const r = await e.ok('chofer', 'POST', '/geo/match', { points }); assert.equal(r.ready, true); assert.equal(r.steps.length, 3); assert.equal(r.steps[0].length, 1); assert.ok(Math.abs(r.steps[1].at(-1)[1] + 25.31) < 1e-5);
+  assert.equal((await e.call('chofer', 'POST', '/geo/match', { points: [] })).status, 400); assert.equal((await e.call('chofer', 'POST', '/geo/match', { points: [[1, 2]] })).status, 400); assert.equal((await e.call(null, 'POST', '/geo/match', { points })).status, 401);
+});
+test('el mapa en vivo y el detalle van por la calle; los km y la posición del GPS no cambian', async () => {
+  const s = start(e.a, e.clock.t), pts = drive({ tripId: s.id, truckId: e.a.truck.id, startMs: e.clock.t, km: 1.5, kmh: 40, lon0: -57.5995 }).map((p) => ({ ...p, lat: -25.3101 })), last = pts.at(-1)!;
+  e.clock.t = Date.parse(last.deviceTime) + 1000;
+  await e.ok('chofer', 'POST', '/sync', batch({ starts: [s], points: pts })); await e.processDirty();
+  const t = (await e.ok('admin', 'GET', '/live')).items.find((x: any) => x.tripId === s.id);
+  assert.deepEqual([t.lat, t.lon], [last.lat, last.lon]); assert.ok(Math.abs(t.road.at(-1)[1] + 25.31) < 1e-5, JSON.stringify(t.road));
+  const { items } = await e.ok('admin', 'GET', '/live/tracks'); assert.ok(items[0].lines[0].every((p: any) => Math.abs(p[1] + 25.31) < 1e-5));
+  const track = await e.ok('admin', 'GET', `/trips/${s.id}/track`); assert.ok(track.points.every((p: any) => p.lat === -25.3101 && Math.abs(p.via.at(-1)[1] + 25.31) < 1e-5));
+  const trip = await e.ok('admin', 'GET', `/trips/${s.id}`); assert.ok(Math.abs(trip.gpsM - 1500) < 5, `los km salen del GPS: ${trip.gpsM}`);
+  // Una lectura de torre de celular no manda el camión a otra cuadra.
+  const bad = { ...last, id: crypto.randomUUID(), seq: last.seq + 1, lat: -25.306, accuracyM: 500, deviceTime: new Date(e.clock.t + 9_000).toISOString() }; e.clock.t += 10_000;
+  await e.ok('chofer', 'POST', '/sync', batch({ points: [bad] })); const after = (await e.ok('admin', 'GET', '/live')).items.find((x: any) => x.tripId === s.id);
+  assert.deepEqual([after.lat, after.gpsState], [last.lat, 'IMPRECISO']);
 });

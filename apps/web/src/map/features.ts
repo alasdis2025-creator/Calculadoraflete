@@ -146,6 +146,9 @@ export interface TrackLine {
   cut: boolean[];
 }
 
+/** Un punto con calle conocida se dibuja sobre ella. */
+const onRoad = (p: TrackPoint): TrackPoint => { const end = p.via?.at(-1); return end ? { ...p, lon: end[0], lat: end[1] } : p; };
+
 /** Ubica cada hueco entre los puntos válidos. Un hueco puede empezar o terminar en un punto que no se dibuja. */
 export function prepareTrack(track: Track): TrackLine {
   const { points } = track;
@@ -159,7 +162,7 @@ export function prepareTrack(track: Track): TrackLine {
     from: byId.get(g.fromPointId) ?? firstAt((t) => t > Date.parse(g.startedAt)) - 1,
     to: byId.get(g.toPointId) ?? firstAt((t) => t >= Date.parse(g.endedAt)),
   })).sort((a, b) => a.from - b.from);
-  const valid = points.flatMap((point, index) => (point.verdict === 'OK' && isValidPosition(point.lat, point.lon) ? [{ index, point }] : []));
+  const valid = points.flatMap((point, index) => (point.verdict === 'OK' && isValidPosition(point.lat, point.lon) ? [{ index, point: onRoad(point) }] : []));
   let g = 0;
   const cut = valid.map(({ index }, i) => {
     if (i === 0) return false;
@@ -186,7 +189,8 @@ export function trackFeatures(line: TrackLine, until: number | null = null, truc
       flush();
       out.push(lineFeature('HUECO', [run.at(-1)!, c]));
       run = [c];
-    } else run.push(c);
+    } else if (run.length && point.via) run.push(...point.via);
+    else run.push(c);
   }
   if (truck) run = splitLine(run, truck)?.done ?? run;
   flush();
@@ -210,9 +214,9 @@ export function courseAt(line: TrackLine, index: number): number | null {
   const at = line.valid[i];
   if (!at) return null;
   const p: Pt = [at.point.lon, at.point.lat];
-  for (let j = i - 1; j >= 0; j--) {
-    const q: Pt = [line.valid[j]!.point.lon, line.valid[j]!.point.lat];
-    if (metersBetween(q, p) > 15) return bearing(q, p);
+  for (let j = i; j >= 0; j--) {
+    const { point } = line.valid[j]!;
+    for (const q of [...(point.via ?? [[point.lon, point.lat] as Pt])].reverse()) if (metersBetween(q, p) > 15) return bearing(q, p);
   }
   return null;
 }

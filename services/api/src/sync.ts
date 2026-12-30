@@ -1,4 +1,4 @@
-import type { SyncAck, SyncReject } from '@alas/core/types';
+import type { SyncAck, SyncReject, TrackingConfig } from '@alas/core/types';
 import { freeDemo } from './free-demo.ts';
 import type { z } from 'zod';
 import type { Q, Row } from './db.ts';
@@ -145,7 +145,7 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
     const last = okPoints.filter((p) => p.truckId === t.truck_id && ms(p.deviceTime) <= +now + FUTURE_MS).sort((x, y) => ms(x.deviceTime) - ms(y.deviceTime)).at(-1) ?? null;
     const gps = events.filter((e) => e.tripId === t.active && (e.kind === 'GPS_PERDIDO' || e.kind === 'GPS_RECUPERADO')).sort((x, y) => ms(x.occurredAt) - ms(y.occurredAt)).at(-1);
     const state = gps?.kind === 'GPS_PERDIDO' && (!last || ms(gps.occurredAt) >= ms(last.deviceTime)) ? 'SIN_SENAL' : last ? (last.accuracyM != null && last.accuracyM > settings.tracking.maxAccuracyM ? 'IMPRECISO' : 'OK') : null;
-    await updateLive(q, { truckId: t.truck_id, tripId: t.active, phone: { pending: b.pendingAfter }, now, state, last });
+    await updateLive(q, { truckId: t.truck_id, tripId: t.active, phone: { pending: b.pendingAfter }, now, state, last: clearest(okPoints.filter((p) => p.truckId === t.truck_id && ms(p.deviceTime) <= +now + FUTURE_MS), settings.tracking), tracking: settings.tracking });
   }
   const back = (list: string[]) => list.map((i) => original.get(i) ?? i);
   const epoch = (await q.query("select value #>> '{}' as v from app_keys where name = 'epoch'"))[0]?.v as string | undefined;
@@ -246,16 +246,22 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
   }
 }
 
+/** La última posición clara. Una imprecisa (torre de celular, Wi-Fi) puede caer a cuadras: solo vale si no hay otra reciente. */
+export function clearest<P extends Last>(points: readonly P[], cfg: Pick<TrackingConfig, 'maxAccuracyM' | 'gapS'>): P | null {
+  const by = [...points].sort((x, y) => ms(y.deviceTime) - ms(x.deviceTime)), last = by[0] ?? null;
+  return last && (by.find((p) => (p.accuracyM ?? 0) <= cfg.maxAccuracyM && ms(last.deviceTime) - ms(p.deviceTime) <= cfg.gapS * 1000) ?? last);
+}
 type Last = { lat: number; lon: number; speedMps: number | null; headingDeg: number | null; accuracyM: number | null; batteryPct: number | null; deviceTime: string };
 /**
  * La posición solo avanza: puntos viejos que llegan tarde no mueven el camión hacia atrás en el mapa.
  * `phone` null = dato del rastreador: no cuenta como comunicación del teléfono, que puede tener el recorrido sin enviar.
  */
-export async function updateLive(q: Q, u: { truckId: string; tripId: string | null; phone: { pending: number } | null; now: Date; state: string | null; last: Last | null }) {
+export async function updateLive(q: Q, u: { truckId: string; tripId: string | null; phone: { pending: number } | null; now: Date; state: string | null; last: Last | null; tracking?: Pick<TrackingConfig, 'maxAccuracyM' | 'gapS'> }) {
   await q.query('insert into truck_live(truck_id) values ($1) on conflict do nothing', [u.truckId]);
   await q.query('update truck_live set trip_id = $2 where truck_id = $1', [u.truckId, u.tripId]);
   if (u.phone) await q.query('update truck_live set last_contact = greatest(last_contact, $2), pending_count = $3 where truck_id = $1', [u.truckId, u.now, u.phone.pending]);
-  if (u.last && ms(u.last.deviceTime) <= +u.now + FUTURE_MS) await q.query(`update truck_live set lat=$2, lon=$3, speed_mps=$4, heading_deg=$5, accuracy_m=$6, battery_pct=coalesce($7, battery_pct), gps_time=$8 where truck_id=$1 and (gps_time is null or gps_time <= $8)`,
-    [u.truckId, u.last.lat, u.last.lon, u.last.speedMps, u.last.headingDeg, u.last.accuracyM, u.last.batteryPct, u.last.deviceTime]);
+  if (u.last && ms(u.last.deviceTime) <= +u.now + FUTURE_MS) await q.query(`update truck_live set lat=$2, lon=$3, speed_mps=$4, heading_deg=$5, accuracy_m=$6, battery_pct=coalesce($7, battery_pct), gps_time=$8 where truck_id=$1 and (gps_time is null or gps_time <= $8)
+    and not (coalesce($6::float8, 0) > $9 and lat is not null and coalesce(accuracy_m, 0) <= $9 and gps_time > $8::timestamptz - make_interval(secs => $10))`,
+    [u.truckId, u.last.lat, u.last.lon, u.last.speedMps, u.last.headingDeg, u.last.accuracyM, u.last.batteryPct, u.last.deviceTime, u.tracking?.maxAccuracyM ?? 1e9, u.tracking?.gapS ?? 0]);
   if (u.state) await q.query('update truck_live set gps_state = $2 where truck_id = $1', [u.truckId, u.state]);
 }

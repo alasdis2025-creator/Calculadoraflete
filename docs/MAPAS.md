@@ -106,6 +106,8 @@ docker run -dt --name valhalla -p 127.0.0.1:8002:8002 -v $PWD/custom_files:/cust
 
 `GET /geo/route` calcula el camino por las calles en el propio servidor, sin servicios externos ni costo. **Es una guía para el conductor: no suma km ni toca liquidaciones**, y está separado del motor de rutas de arriba.
 
+**Recorrido sobre las calles.** El teléfono guarda un punto cada 10 s; unidos con rectas cortaban las esquinas. `Roads.match` elige, entre las calles cercanas a cada punto, el camino que mejor explica todo el recorrido. Es solo para dibujar.
+
 - Datos: OpenStreetMap, extracto de Paraguay de [Geofabrik](https://download.geofabrik.de/south-america/paraguay.html) (licencia ODbL; la atribución ya está en el mapa).
 - Para instalar o actualizar: bajar `paraguay-latest.osm.pbf` a `services/api/.data/roads/` y correr `node --max-old-space-size=1800 src/roads-build.ts` en `services/api` (unos 12 s). Reiniciar el servidor.
 - Sin ese archivo el sistema anda igual, sin trayecto. Si no hay camino, no se dibuja nada: nunca una recta.
