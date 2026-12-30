@@ -21,7 +21,7 @@ export function targetName(r: AuditRow, names: Names): string | null {
   return names[r.entityId ?? ''] ?? null;
 }
 /** Con "editó" o "agregó" falta decir qué; "aprobó el viaje" ya lo dice. */
-const BARE = new Set(['CREAR', 'EDITAR', 'ASIGNAR']);
+const BARE = new Set(['CREAR', 'EDITAR', 'BORRAR', 'ASIGNAR']);
 export function sentence(r: AuditRow): string {
   if (r.action === 'EXPORTAR') return r.entity === 'trips' ? 'Descargó el reporte' : actionLabel(r.action);
   return BARE.has(r.action) ? `${actionLabel(r.action)} ${(ENTITY[r.entity] ?? readable(r.entity)).toLowerCase()}` : actionLabel(r.action);
@@ -42,7 +42,7 @@ export function summary(r: AuditRow, list: Changed[]): string {
 }
 export type Mood = 'add' | 'edit' | 'ok' | 'bad' | 'file' | 'go' | 'key';
 export function mood(action: string): Mood {
-  if (/ANULAR|RETIRAR|CERRAR_TARIFA|NO_APLICADO/.test(action)) return 'bad';
+  if (/ANULAR|BORRAR|RETIRAR|CERRAR_TARIFA|NO_APLICADO/.test(action)) return 'bad';
   if (/CLAVE|PRIVACIDAD/.test(action)) return 'key';
   if (action === 'EXPORTAR') return 'file';
   if (/INICIAR|FINALIZAR|CERRAR_VIAJE|CIERRE/.test(action)) return 'go';

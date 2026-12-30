@@ -178,7 +178,7 @@ export function crudRoutes(app: FastifyInstance, ctx: Ctx) {
   };
   const USER = 'select id, username, full_name, role, provider_id, active, created_at, privacy_accepted_at from users';
   const pwd = z.string().min(10, 'La contraseña necesita al menos 10 caracteres').max(200);
-  app.get('/users', { config: { roles: ['ADMIN'] } }, async () => ({ items: (await ctx.db.query(`${USER} order by full_name`)).map((r) => toApi(r)), nextCursor: null }));
+  app.get('/users', { config: { roles: ['ADMIN'] } }, async () => ({ items: (await ctx.db.query(`${USER} where deleted_at is null order by full_name`)).map((r) => toApi(r)), nextCursor: null }));
   app.post('/users', { config: { roles: ['ADMIN'] } }, async (rq, rp) => {
     const b = z.object({ username: req(40).transform((v) => v.toLowerCase()), fullName: req(), role, providerId: uuid.nullish(), password: pwd }).parse(rq.body), hash = await hashPassword(b.password);
     rp.code(201);
@@ -195,7 +195,7 @@ export function crudRoutes(app: FastifyInstance, ctx: Ctx) {
     if (id === rq.me.id && (b.active === false || (b.role && b.role !== 'ADMIN'))) throw conflict('PROPIO_USUARIO', 'No podés quitarte el acceso a vos mismo.');
     const hash = b.password ? await hashPassword(b.password) : null;
     return ctx.db.tx(async (q) => {
-      const [u] = await q.query(`${USER} where id = $1 for update`, [id]);
+      const [u] = await q.query(`${USER} where id = $1 and deleted_at is null for update`, [id]);
       if (!u) throw notFound('el usuario');
       const providerId = providerFor(b.role ?? u.role, b.providerId === undefined ? u.provider_id : b.providerId);
       await q.query('update users set full_name = coalesce($2, full_name), role = coalesce($3, role), active = coalesce($4, active), password_hash = coalesce($5, password_hash), provider_id = $6 where id = $1', [id, b.fullName ?? null, b.role ?? null, b.active ?? null, hash, providerId]);
@@ -204,6 +204,23 @@ export function crudRoutes(app: FastifyInstance, ctx: Ctx) {
       const out = toApi((await q.query(`${USER} where id = $1`, [id]))[0]!);
       await audit(q, rq.me, hash ? 'EDITAR_Y_CAMBIAR_CLAVE' : 'EDITAR', 'users', id, toApi(u), out, rq.ip);
       return out;
+    });
+  });
+  /** La fila queda, sin clave y con el nombre de usuario libre: viajes, pagos y auditoría apuntan a ella. */
+  app.delete('/users/:id', { config: { roles: ['ADMIN'] } }, async (rq) => {
+    const { id } = idParam.parse(rq.params);
+    if (id === rq.me.id) throw conflict('PROPIO_USUARIO', 'No podés borrar tu propio usuario.');
+    return ctx.db.tx(async (q) => {
+      const [u] = await q.query(`${USER} where id = $1 and deleted_at is null for update`, [id]);
+      if (!u) throw notFound('el usuario');
+      // Sin su cuenta, el teléfono no puede enviar los puntos que tenga guardados.
+      if ((await q.query("select 1 from trips where status = 'EN_CURSO' and not demo and (started_by = $1 or driver_id in (select id from drivers where user_id = $1)) limit 1", [id]))[0]) throw conflict('VIAJE_EN_CURSO', 'Tiene un viaje en curso. Terminalo primero.');
+      await revokeAll(q, id, ctx.now());
+      await q.query('delete from push_subscriptions where user_id = $1', [id]);
+      await q.query('update drivers set user_id = null where user_id = $1', [id]);
+      await q.query("update users set deleted_at = $2, active = false, password_hash = '', locked_until = null, username = username || ' · borrado ' || left(id::text, 8) where id = $1", [id, ctx.now()]);
+      await audit(q, rq.me, 'BORRAR', 'users', id, toApi(u), null, rq.ip);
+      return { ok: true };
     });
   });
 }

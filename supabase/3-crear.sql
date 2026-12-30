@@ -553,9 +553,13 @@ alter table trips add column demo boolean not null default false;
 alter table drivers add column demo boolean not null default false;
 create index trips_demo on trips(truck_id) where demo;
 
+-- ── 016_delete_users.sql
+-- Usuario borrado: no entra más ni figura en la lista. La fila queda para que viajes, pagos y auditoría sigan diciendo quién fue.
+alter table users add column deleted_at timestamptz;
+
 -- ── Qué migraciones ya están: la API no las repite.
 create table schema_migrations (name text primary key, applied_at timestamptz not null default now());
-insert into schema_migrations(name) values ('001_schema.sql'), ('002_fixed_price_and_office_close.sql'), ('003_provider_accounts.sql'), ('004_messages.sql'), ('005_push.sql'), ('006_access.sql'), ('007_home.sql'), ('008_open_truck.sql'), ('009_preview.sql'), ('010_app_releases.sql'), ('011_request_keys.sql'), ('012_gps_only.sql'), ('013_phones.sql'), ('014_destination_point.sql'), ('015_demo_and_ruc.sql');
+insert into schema_migrations(name) values ('001_schema.sql'), ('002_fixed_price_and_office_close.sql'), ('003_provider_accounts.sql'), ('004_messages.sql'), ('005_push.sql'), ('006_access.sql'), ('007_home.sql'), ('008_open_truck.sql'), ('009_preview.sql'), ('010_app_releases.sql'), ('011_request_keys.sql'), ('012_gps_only.sql'), ('013_phones.sql'), ('014_destination_point.sql'), ('015_demo_and_ruc.sql'), ('016_delete_users.sql');
 
 -- ── Cierra las tablas a la clave pública de Supabase.
 do $$ declare t record; r text; begin

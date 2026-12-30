@@ -100,6 +100,7 @@ export function createApi(deps: ApiDeps) {
     get: <T>(path: string, params?: Params, signal?: AbortSignal) => json<T>('GET', path, { params, signal }),
     post: <T>(path: string, body: unknown = {}, o: Once = {}) => json<T>('POST', path, { body, ...o }),
     patch: <T>(path: string, body: unknown, o: Once = {}) => json<T>('PATCH', path, { body, ...o }),
+    remove: <T>(path: string) => json<T>('DELETE', path),
     put: <T>(path: string, body: unknown) => json<T>('PUT', path, { body }),
     stream: (path: string, signal: AbortSignal) => raw('GET', path, { signal, timeoutMs: null }),
     /** Recorre todas las páginas. Para listas cortas (proveedores, camiones): corta en 25 páginas de 200. */

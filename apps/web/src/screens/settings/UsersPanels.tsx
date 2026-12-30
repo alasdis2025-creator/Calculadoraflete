@@ -1,16 +1,21 @@
 // Usuarios: de un lado los de ALAS, del otro los de cada proveedor.
 import { useMemo, useRef, useState } from 'react';
-import { Building2, Pencil, Plus, ShieldCheck, UserRound, type LucideIcon } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Building2, Pencil, Plus, ShieldCheck, Trash2, UserRound, type LucideIcon } from 'lucide-react';
+import { api } from '../../lib/session.tsx';
 import type { FieldDef } from '../../lib/form.ts';
 import { ROLE, ROLE_NOTE } from '../../lib/labels.ts';
-import { useCatalog, useOptions } from '../../lib/queries.ts';
+import { refresh, useCatalog, useOptions } from '../../lib/queries.ts';
+import { useMe } from '../../lib/session.tsx';
 import type { UserRow } from '../../lib/types.ts';
 import { membersOf, TEAM, type Team } from '../../lib/users.ts';
 import { Pick } from '../../ui/FilterBar.tsx';
-import { Badge, Button, cx, Empty, ErrorState, Loading } from '../../ui/kit.tsx';
+import { Confirm } from '../../ui/dialog.tsx';
+import { Badge, Button, cx, Empty, ErrorState, IconButton, Loading } from '../../ui/kit.tsx';
 import { useAppear } from '../../ui/motion.tsx';
 import { RoleGlyph, RoleIcon } from '../../ui/RoleIcon.tsx';
 import type { Option } from '../../ui/Select.tsx';
+import { toast } from '../../ui/toast.tsx';
 import { activeField } from './fields.ts';
 import { CatalogForm, FindBox, SectionHead } from './Catalog.tsx';
 
@@ -35,7 +40,7 @@ export function UsersPanels() {
 
 function Panel({ team }: { team: Team }) {
   const q = useCatalog('users'), all = useCatalog('providers').data, drivers = useCatalog('drivers').data, { title, icon: Icon } = PANEL[team], list = useRef<HTMLUListElement>(null);
-  const [find, setFind] = useState(''), [pick, setPick] = useState(''), [editing, setEditing] = useState<UserRow | 'new' | null>(null);
+  const [find, setFind] = useState(''), [pick, setPick] = useState(''), [editing, setEditing] = useState<UserRow | 'new' | null>(null), [gone, setGone] = useState<UserRow | null>(null), me = useMe();
   const names = useMemo(() => new Map(all?.map((p) => [p.id, p.legalName])), [all]), active = useOptions(all?.filter((p) => p.active), (p) => p.legalName), companies = useOptions(all, (p) => p.legalName);
   const rows = useMemo(() => q.data && membersOf(team, q.data, drivers ?? [], names, find, pick), [q.data, drivers, names, team, find, pick]), total = q.data?.filter((u) => TEAM[team].includes(u.role)).length;
   useAppear(list, { from: { y: 10 }, each: 0.03, during: 600, key: rows !== undefined });
@@ -48,10 +53,25 @@ function Panel({ team }: { team: Team }) {
         {team === 'ALAS' ? <Pick label="Rol" all="Todos los roles" icon={UserRound} value={pick} options={rolesOf(team).filter((o) => !o.old || q.data?.some((u) => u.role === o.value))} onChange={setPick} /> : <Pick label="Proveedor" all="Todos los proveedores" icon={Building2} value={pick} options={companies} onChange={setPick} />}</div>
       {!rows ? (q.error ? <ErrorState error={q.error} retry={q.refetch} /> : <Loading rows={5} />) : !rows.length ? <Empty title={total ? 'Nada coincide' : 'Sin usuarios'} icon={<Icon size={20} />} />
         : <ul ref={list} className="min-h-0 flex-1 overflow-y-auto p-2 max-xl:overflow-visible">{rows.map((u) => (
-          <li key={u.id}><button type="button" aria-label={`Editar ${u.fullName}`} onClick={() => setEditing(u)} className={cx('group flex min-h-15 w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-tint', !u.active && 'opacity-60')}>
+          <li key={u.id} className="flex items-center rounded-xl pr-1 transition-colors hover:bg-tint"><button type="button" aria-label={`Editar ${u.fullName}`} onClick={() => setEditing(u)} className={cx('group flex min-h-15 min-w-0 flex-1 items-center gap-3 rounded-xl py-2 pl-3 pr-2 text-left', !u.active && 'opacity-60')}>
             <RoleIcon role={u.role} /><span className="min-w-0 flex-1"><b className="block truncate font-semibold text-ink-900">{u.fullName}</b><span className="block truncate text-meta text-ink-500">{u.username}{team === 'PROVEEDORES' && ` · ${u.company ?? 'Sin proveedor'}`}</span></span>
-            {u.active ? <Badge tone={u.role === 'ADMIN' || u.role === 'PROVEEDOR' ? 'brand' : 'slate'}>{ROLE[u.role]}</Badge> : <Badge>Inactivo</Badge>}<Pencil size={15} aria-hidden className="shrink-0 text-ink-400 transition group-hover:-rotate-12 group-hover:text-brand-700" /></button></li>))}</ul>}
+            {u.active ? <Badge tone={u.role === 'ADMIN' || u.role === 'PROVEEDOR' ? 'brand' : 'slate'}>{ROLE[u.role]}</Badge> : <Badge>Inactivo</Badge>}<Pencil size={15} aria-hidden className="shrink-0 text-ink-400 transition group-hover:-rotate-12 group-hover:text-brand-700" /></button>
+            {u.id === me.id ? <span aria-hidden className="w-9 shrink-0 max-md:w-11" /> : <IconButton label={`Borrar ${u.fullName}`} onClick={() => setGone(u)} className="!text-ink-400 enabled:hover:!bg-red-50 enabled:hover:!text-red-600"><Trash2 size={15} aria-hidden /></IconButton>}</li>))}</ul>}
       {editing && <CatalogForm name="users" icon={editing === 'new' ? <Plus size={19} /> : <Pencil size={18} />} title={editing === 'new' ? (team === 'ALAS' ? 'Nuevo usuario de ALAS' : 'Nuevo usuario de proveedor') : `Editar ${editing.fullName}`} row={editing === 'new' ? null : editing} fields={fieldsOf(team, active, active.some((o) => o.value === pick) ? pick : '', editing !== 'new' && Boolean(drivers?.some((d) => d.userId === editing.id)))} onClose={() => setEditing(null)} />}
+      {gone && <DeleteUser user={gone} lastPair={gone.role === 'ADMIN' && gone.active && q.data?.filter((u) => u.role === 'ADMIN' && u.active).length === 2} onClose={() => setGone(null)} />}
     </section>
+  );
+}
+
+/** `lastPair`: queda un solo administrador, y un pago lo aprueba otro que el que lo crea. */
+function DeleteUser({ user, lastPair, onClose }: { user: UserRow; lastPair: boolean; onClose: () => void }) {
+  const qc = useQueryClient();
+  return (
+    <Confirm title="Borrar usuario" submit="Borrar" danger onClose={onClose}
+      changes={[{ label: 'Usuario', to: `${user.fullName} (${user.username})`, strong: true }, { label: 'Acceso', from: user.active ? 'Activo' : 'Inactivo', to: 'Se cierra' }, { label: 'Historial', to: 'Se conserva' }]}
+      onConfirm={async () => { await api.remove(`/users/${user.id}`); await refresh(qc, 'catalog'); toast('Usuario borrado'); }}>
+      {lastPair && <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-body text-amber-800">Queda un solo Administrador: los pagos necesitan dos.</p>}
+      <p className="text-meta text-ink-500">No se puede deshacer.</p>
+    </Confirm>
   );
 }
