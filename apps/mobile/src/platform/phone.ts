@@ -4,6 +4,7 @@ import * as Network from 'expo-network';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import type { PhoneState } from '../domain/recorder.ts';
+import { autoStart } from './notice.ts';
 
 export const isOnline = (n: Network.NetworkState): boolean | null => n.isInternetReachable ?? n.isConnected ?? null;
 
@@ -21,7 +22,7 @@ export async function readPhone(full = false): Promise<PhoneState> {
     batteryPct: power && power.batteryLevel >= 0 ? Math.round(power.batteryLevel * 100) : null,
     charging: power?.batteryState === Battery.BatteryState.CHARGING || power?.batteryState === Battery.BatteryState.FULL,
     precise: fg?.granted ? isPrecise(fg) : null,
-    ...(full ? { notif: notif?.granted ?? null, saver } : {}),
+    ...(full ? { notif: notif?.granted ?? null, saver, autostart: autoStart() } : {}),
   };
 }
 

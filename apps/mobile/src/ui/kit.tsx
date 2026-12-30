@@ -21,7 +21,11 @@ export const useTheme = (): Theme => (useColorScheme() === 'dark' ? dark : light
 export type Screen = { name: 'inicio' | 'incidencia' | 'finalizar' | 'historial' | 'ajustes' | 'mapas' | 'problemas' | 'sesion' } | { name: 'recorrido' | 'listo'; tripId: string };
 /** Lo que ya se eligió para salir. Se conserva al ir a otra pantalla y volver. */
 export interface Draft { truckId: string | null; to: Destination | null; planned: ServerTrip | null; odo: string }
-export interface AppCtx { rt: Runtime; draft: Draft; go(s: Screen): void; back(): void; home(): void; /** Vuelve a leer la sesión y el estado general. */ refresh(): void }
+/** Las pantallas que están en el menú de abajo. */
+export type TabName = 'inicio' | 'historial' | 'ajustes';
+/** Lo que el mapa le dice al menú de abajo. */
+export interface BarState { middle: 'iniciar' | 'cerrar' | 'finalizar'; busy: boolean; hidden: boolean }
+export interface AppCtx { rt: Runtime; draft: Draft; go(s: Screen): void; back(): void; home(): void; setBar(b: BarState): void; /** Lo que el mapa hace cuando se toca el menú. */ onBar: { current: ((what: 'medio' | 'camiones') => void) | null }; /** Vuelve a leer la sesión y el estado general. */ refresh(): void }
 export const Ctx = createContext<AppCtx | null>(null);
 export const useApp = (): AppCtx => useContext(Ctx)!;
 
@@ -80,15 +84,15 @@ export function Round({ name, label, onPress, tone = 'none', size = 52, dot }: {
 }
 
 /** Los bloques de una pantalla entran uno detrás de otro. */
-export function Page({ title, children, footer, back = true }: { title: string; children: ReactNode; footer?: ReactNode; back?: boolean }) {
+export function Page({ title, children, footer, back = true, tab = false }: { title: string; children: ReactNode; footer?: ReactNode; back?: boolean; /** Está en el menú de abajo: sin volver, y le deja lugar. */ tab?: boolean }) {
   const c = useTheme(), i = useSafeAreaInsets(), app = useContext(Ctx);
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.bg, paddingTop: i.top }}>
       <View style={s.header}>
-        {back && app ? <Round name="atras" label="Volver" size={48} onPress={app.back} /> : null}
+        {back && !tab && app ? <Round name="atras" label="Volver" size={48} onPress={app.back} /> : null}
         <Text maxFontSizeMultiplier={1.3} style={{ color: c.text, fontSize: 27, fontWeight: '300', flexShrink: 1 }} accessibilityRole="header">{title}</Text>
       </View>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 12, paddingBottom: footer ? 20 : i.bottom + 28 }} keyboardShouldPersistTaps="handled">{Children.toArray(children).map((x, n) => <Rise key={(x as { key?: string }).key ?? n} at={n}>{x}</Rise>)}</ScrollView>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 12, paddingBottom: footer ? 20 : i.bottom + (tab ? 100 : 28) }} keyboardShouldPersistTaps="handled">{Children.toArray(children).map((x, n) => <Rise key={(x as { key?: string }).key ?? n} at={n}>{x}</Rise>)}</ScrollView>
       {footer ? <View style={[s.footer, { paddingBottom: i.bottom + 16, backgroundColor: c.card, boxShadow: c.shadow }]}>{footer}</View> : null}
     </KeyboardAvoidingView>
   );

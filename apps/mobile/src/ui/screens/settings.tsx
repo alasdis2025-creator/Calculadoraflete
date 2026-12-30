@@ -7,6 +7,7 @@ import type { NeedId } from '../../domain/ready.ts';
 import { ZONES } from '../../domain/zones.ts';
 import { deleteZone, downloadedZones } from '../../platform/offlineMap.ts';
 import type { ZoneState } from '../../platform/offlineMap.ts';
+import { autoStart } from '../../platform/notice.ts';
 import { isPrecise } from '../../platform/phone.ts';
 import { prepareZone, useJob } from '../../platform/prepare.ts';
 import { resolveNeed } from '../../platform/setup.ts';
@@ -15,23 +16,25 @@ import type { IconName } from '../art.ts';
 import { Badge, Button, Card, confirm, Icon, Item, messageOf, Notice, Page, T, useAction, useApp, useTheme } from '../kit.tsx';
 import { Bar, Pop } from '../motion.tsx';
 
-interface Checks { gps: boolean; fg: boolean; precise: boolean; bg: boolean; notif: boolean; saver: boolean | null }
+interface Checks { gps: boolean; fg: boolean; precise: boolean; bg: boolean; notif: boolean; saver: boolean | null; auto: boolean | null }
 export function Settings() {
   const { rt, go, home, refresh } = useApp(), c = useTheme(), user = rt.session?.user, update = availableUpdate();
   const [st, setSt] = useState<Checks | null>(null);
   const [busy, run] = useAction();
   const read = useCallback(async () => {
     const [gps, fg, bg, n, saver] = await Promise.all([Location.hasServicesEnabledAsync(), Location.getForegroundPermissionsAsync(), Location.getBackgroundPermissionsAsync(), Notifications.getPermissionsAsync(), Platform.OS === 'android' ? Battery.isBatteryOptimizationEnabledAsync().catch(() => null) : null]);
-    setSt({ gps, fg: fg.granted, precise: fg.granted && isPrecise(fg), bg: bg.granted, notif: n.granted, saver });
+    setSt({ gps, fg: fg.granted, precise: fg.granted && isPrecise(fg), bg: bg.granted, notif: n.granted, saver, auto: autoStart() });
   }, []);
   useEffect(() => { read().catch(() => {}); }, [read]);
   const fix = (id: NeedId) => () => run(async () => { await resolveNeed(id); await read(); await rt.refreshPhone(true); });
   const checks: [IconName, string, boolean | undefined, NeedId][] = [
-    ['gps', 'GPS encendido', st?.gps, 'GPS'], ['precisa', 'Ubicación precisa', st?.precise, st?.fg ? 'PRECISION' : 'PERMISO'], ['siempre', 'Ubicación todo el tiempo', st?.bg, st?.fg === false ? 'PERMISO' : 'SIEMPRE'], ['avisos', 'Avisos', st?.notif, 'AVISOS'],
+    ['gps', 'GPS encendido', st?.gps, 'GPS'], ['precisa', 'Ubicación precisa', st?.precise, st?.fg ? 'PRECISION' : 'PERMISO'], ['siempre', 'En segundo plano', st?.bg, st?.fg === false ? 'PERMISO' : 'SIEMPRE'], ['avisos', 'Notificación del viaje', st?.notif, 'AVISOS'],
     ...(Platform.OS === 'android' ? [['bateria', 'Batería sin límite', st ? st.saver === false : undefined, 'BATERIA'] as [IconName, string, boolean | undefined, NeedId]] : []),
+    // Android no deja leer cómo quedó: solo si ya se pasó por esa pantalla.
+    ...(st && st.auto !== null ? [['actualizar', 'Inicio automático', st.auto, 'INICIO'] as [IconName, string, boolean | undefined, NeedId]] : []),
   ];
   return (
-    <Page title="Ajustes">
+    <Page title="Ajustes" tab>
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <View style={{ width: 58, height: 58, borderRadius: 29, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' }}><Text maxFontSizeMultiplier={1} style={{ color: c.onPrimary, fontSize: 24, fontWeight: '600' }}>{user?.fullName.trim().charAt(0).toUpperCase()}</Text></View>

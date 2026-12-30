@@ -51,7 +51,7 @@ export class Runtime {
   async refreshPhone(full = false): Promise<void> {
     if (!full && Math.abs(Date.now() - this.lastPhoneMs) < PHONE_EVERY_MS) return;
     this.lastPhoneMs = Date.now();
-    const p = await readPhone(full), { notif, saver } = this.recorder.phone; this.recorder.check({ notif, saver, ...p });
+    const p = await readPhone(full), { notif, saver, autostart } = this.recorder.phone; this.recorder.check({ notif, saver, autostart, ...p });
   }
 
   /** Sin `force` respeta el ritmo y la espera entre reintentos. Nunca lanza: un error de envío no puede frenar la captura. */

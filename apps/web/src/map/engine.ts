@@ -96,6 +96,7 @@ export class FleetMapEngine implements FleetMapHandle {
   readonly #popup = new Popup({ closeButton: true, maxWidth: '260px' });
   readonly #tags: TruckTags;
   #pin: Marker | null = null;
+  #me: Marker | null = null;
   #veil: HTMLCanvasElement | null = null;
   #baseStyle: StyleSpecification | null = null;
   #props: EngineProps;
@@ -206,7 +207,7 @@ export class FleetMapEngine implements FleetMapHandle {
     if (props.threeD) map.jumpTo({ pitch: PITCH_3D });
     this.#applyPadding();
     if (props.track) this.#fitTrack(false);
-    this.#drawPin();
+    this.#drawPin(); this.#drawMe();
     void this.#loadStyle();
     import('./truck-layer.ts').then((m) => { this.#TruckLayer = m.TruckLayer; this.#addModels(); }, (error: unknown) => { console.error('[mapa]', error); });
   }
@@ -241,6 +242,7 @@ export class FleetMapEngine implements FleetMapHandle {
     if (next.pois !== prev.pois) { this.#set(SOURCE.pois, () => poiFeatures(next.pois ?? [])); void this.#solidPois(); this.#fadePois(); }
     if (next.guide !== prev.guide) this.#receiveGuide(prev.guide?.key ?? null);
     if (next.pin?.lat !== prev.pin?.lat || next.pin?.lon !== prev.pin?.lon) this.#drawPin();
+    if (next.me?.lat !== prev.me?.lat || next.me?.lon !== prev.me?.lon) this.#drawMe();
     if (next.places !== prev.places) { this.#set(SOURCE.places, () => placeFeatures(next.places)); void this.#drawHome(); }
     if (next.stops !== prev.stops) { this.#popup.remove(); this.#set(SOURCE.stops, () => stopFeatures(next.stops)); }
     if (track) {
@@ -471,6 +473,8 @@ export class FleetMapEngine implements FleetMapHandle {
       this.#map.jumpTo({ padding });
       this.#map.fitBounds(PARAGUAY, { padding: 24, animate: false });
     } else if (!samePadding(padding, { ...NO_PADDING, ...this.#map.getPadding() })) {
+      // En el teléfono la hoja cambia de alto: lo que estaba en el centro sigue en el centro de lo que queda libre.
+      if (width < 768) { if (this.#map.isMoving() && !this.#props.follow) { void this.#map.once('moveend', () => { if (!this.#abort.signal.aborted) this.#applyPadding(); }); return; } this.#map.easeTo({ padding, duration: this.#reducedMotion.matches ? 0 : 420 }); return; }
       const center = this.#map.unproject([(padding.left + width - padding.right) / 2, (padding.top + height - padding.bottom) / 2]);
       this.#map.jumpTo({ padding, center });
     }
@@ -677,12 +681,22 @@ export class FleetMapEngine implements FleetMapHandle {
     if (key) t.to(g, { k: 1, duration: 1.8, ease: 'expo.in' }, before ? '>' : '>0.15');
   }
   /** Aleja para ver entero lo que falta. */
+  at(x: number, y: number): { lat: number; lon: number } { const p = this.#map.unproject([x, y]); return { lat: p.lat, lon: p.lng }; }
   showGuide(): void {
     const box = this.#props.guide && boundsOf(this.#props.guide.line.map(([lon, lat]) => ({ lat, lon })));
     if (!box) return;
     // Es un movimiento pedido: soltar al camión no tiene que devolver la cámara.
     this.#dragged = true;
     this.#lookAhead(false); this.#camera().fitBounds(box, { padding: 60, maxZoom: 16, bearing: 0, pitch: 0, duration: this.#reducedMotion.matches ? 0 : 1300 });
+  }
+
+  #drawMe(): void {
+    const { me } = this.#props;
+    if (!me) { this.#me?.remove(); this.#me = null; return; }
+    if (this.#me) { this.#me.setLngLat([me.lon, me.lat]); return; }
+    const element = document.createElement('div');
+    element.className = 'alas-yo';
+    this.#me = new Marker({ element, anchor: 'center' }).setLngLat([me.lon, me.lat]).addTo(this.#map);
   }
 
   #drawPin(): void {

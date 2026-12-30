@@ -6,6 +6,7 @@ import type { LocationSource } from '@alas/core/types';
 import type { RawFix } from '../data/store.ts';
 import { AppError } from '../data/store.ts';
 import { systemIntervalS } from '../domain/recorder.ts';
+import { currentNotice, showTrip, showTripSoon } from './notice.ts';
 import { isPrecise } from './phone.ts';
 import { getRuntime } from './runtime.ts';
 import type { Runtime } from './runtime.ts';
@@ -48,6 +49,7 @@ TaskManager.defineTask<{ locations?: Location.LocationObject[] }>(TASK, async ({
     if (!trip) { await stopTracking(); return; }
     rt.store.distanceM(trip.id);
     await rt.refreshPhone();
+    showTrip(rt);
     await armWatchdog();
   } catch (e) { console.warn('Después de guardar', e); }
   // Android limita cuánto pueden durar estas tareas y, pasado el límite, no entrega más ubicaciones: el envío va aparte, sostenido por el aviso de viaje en curso.
@@ -74,15 +76,17 @@ export function ensureTracking(rt: Runtime): Promise<void> {
     // Con el GPS apagado Android acepta el pedido y no lo cumple: no cuenta como encendido y se pide de nuevo cuando vuelve.
     if (rt.recorder.phone.servicesOn === false) { applied = null; if (started) { if (!armedMs) await armWatchdog(true); return; } }
     const quietMs = Date.now() - Math.max(appliedMs, rt.recorder.lastFixAt ?? 0);
-    if (started && applied === every && Math.abs(quietMs) < cfg.gapS * 1000) return;
+    if (started && applied === every && Math.abs(quietMs) < cfg.gapS * 1000) { showTrip(rt); return; }
+    const notice = currentNotice(rt);
     await Location.startLocationUpdatesAsync(TASK, {
       accuracy: Location.Accuracy.BestForNavigation, timeInterval: every * 1000, distanceInterval: 0,
       // Con la pantalla bloqueada los puntos llegan juntos: cada entrega despierta a la app y Android limita cuántas veces. Se guardan todos.
       deferredUpdatesInterval: Math.max(every, Math.min(30, Math.floor(cfg.gapS / 3))) * 1000,
       activityType: Location.ActivityType.AutomotiveNavigation, pausesUpdatesAutomatically: false, showsBackgroundLocationIndicator: true,
-      foregroundService: { notificationTitle: 'Viaje en curso', notificationBody: 'Registrando tu ubicación', notificationColor: '#0D5B83', killServiceOnDestroy: false },
+      foregroundService: { notificationTitle: notice?.title ?? 'Viaje en curso', notificationBody: notice?.body ?? 'Registrando tu ubicación', notificationColor: '#0D5B83', killServiceOnDestroy: false },
     });
     applied = rt.recorder.phone.servicesOn === false ? null : every; appliedMs = Date.now();
+    showTripSoon(rt);
     await armWatchdog(true);
   })().finally(() => { starting = null; });
   return starting;
@@ -115,7 +119,7 @@ async function armWatchdog(force = false): Promise<void> {
 
 export async function setupNotifications(): Promise<void> {
   Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) });
-  if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Avisos del viaje', importance: Notifications.AndroidImportance.HIGH });
+  if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Avisos del viaje', importance: Notifications.AndroidImportance.HIGH, lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC });
 }
 
 /** Posición para la salida o la llegada. Sin señal devuelve null: el viaje puede empezar igual y queda sin coordenada inicial. */

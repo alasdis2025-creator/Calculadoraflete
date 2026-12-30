@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, Image, View } from 'react-native';
 import type { Place } from '../platform/api.ts';
 import { ICONS } from './art.ts';
-import { Button, Card, Field, Item, T, useApp } from './kit.tsx';
+import { Button, Card, Field, Item, Notice, T, useApp } from './kit.tsx';
 import { Rise } from './motion.tsx';
 import { Panel } from './panel.tsx';
 
@@ -13,7 +13,7 @@ export const nameOf = (d: Destination): string => d.place?.name ?? d.text.trim()
 export const spotOf = (d: Destination): { lat: number; lon: number } | null => d.place ?? d.spot;
 interface Found { id: string; name: string; detail: string; lat: number; lon: number }
 
-export function DestinationPanel({ near, onPick, onMap, onClose }: { near: { lat: number; lon: number } | null; onPick: (d: Destination) => void; onMap: () => void; onClose: () => void }) {
+export function DestinationPanel({ near, now, moving, onPick, onMap, onClose }: { near: { lat: number; lon: number } | null; /** El destino actual, si se puede mover. */ now: string | null; /** En marcha. */ moving: boolean; onPick: (d: Destination) => void; /** Con nombre: lo escrito, para ubicarlo a mano. */ onMap: (name: string | null) => void; onClose: () => void }) {
   const { rt } = useApp(), [text, setText] = useState(''), low = text.trim().toLowerCase(), [found, setFound] = useState<Found[]>([]), at = useRef(near); at.current = near;
   useEffect(() => {
     if (low.length < 2) { setFound([]); return; }
@@ -24,13 +24,17 @@ export function DestinationPanel({ near, onPick, onMap, onClose }: { near: { lat
   }, [rt, low]);
   const own = (rt.bootstrap()?.places ?? []).filter((p) => !low || p.name.toLowerCase().includes(low)).slice(0, low ? 4 : 6);
   return (
-    <Panel title="¿A dónde vas?" onClose={onClose} head={<Field label="Destino" icon="buscar" value={text} onChangeText={setText} maxLength={200} placeholder="Ciudad, calle o lugar" autoCorrect={false} autoFocus />}>
-      <Card style={{ paddingVertical: 4 }}><Item icon="mapa" label="Marcar en el mapa" onPress={onMap} last /></Card>
+    <Panel title="¿A dónde vas?" onClose={onClose} head={<Field label="Destino" icon="buscar" value={text} onChangeText={setText} maxLength={200} placeholder="Ciudad, calle o lugar" autoCorrect={false} autoFocus={!now} />}>
+      {moving ? <Notice tone="warn">Solo con el camión parado.</Notice> : null}
+      <Card style={{ paddingVertical: 4 }}>
+        {now && !low ? <Item icon="precisa" label="Mover el destino" note={now} onPress={() => onMap(now)} /> : null}
+        <Item icon="mapa" label={low.length > 1 ? `Ubicar "${text.trim()}" en el mapa` : 'Marcar en el mapa'} onPress={() => onMap(low.length > 1 ? text.trim() : null)} last />
+      </Card>
       {own.length || found.length ? <Card style={{ paddingVertical: 4 }}>
         {own.map((p, n) => <Rise key={p.id} at={n} by={8}><Item icon="bandera" label={p.name} note="ALAS" onPress={() => onPick({ text: '', place: p, spot: null })} last={n === own.length + found.length - 1} /></Rise>)}
         {found.map((p, n) => <Rise key={p.id} at={n} by={8}><Item icon="pin" label={p.name} note={p.detail} onPress={() => onPick({ text: p.name, place: null, spot: { lat: p.lat, lon: p.lon } })} last={n === found.length - 1} /></Rise>)}
       </Card> : null}
-      {low && !found.length ? <Button kind="plain" icon="nota" label={`Usar "${text.trim()}"`} onPress={() => onPick({ text: text.trim(), place: null, spot: null })} /> : null}
+      {low && !found.length ? <Button kind="plain" icon="nota" label="Usar sin ubicar" onPress={() => onPick({ text: text.trim(), place: null, spot: null })} /> : null}
       {!low && !own.length ? <T soft>Es opcional: podés salir sin destino.</T> : null}
     </Panel>
   );

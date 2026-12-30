@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
 import { guideColor } from '@alas/core/guide';
 import type { RoutePath } from '@alas/core/guide';
-import { Follower } from '../domain/follower.ts';
+import { Follower, GUIDE_AT as KEY_M, GUIDE_KEY as KEY, guideTarget as targetOf } from '../domain/follower.ts';
 import type { GuideView, Saved } from '../domain/follower.ts';
 import { fmtDuration, fmtKm } from '../domain/format.ts';
 import type { PointRow } from '../data/store.ts';
@@ -11,8 +11,6 @@ import type { Runtime } from '../platform/runtime.ts';
 import { useApp, useTheme } from './kit.tsx';
 import { Pop, Touch, useCount } from './motion.tsx';
 
-const KEY = 'trayecto', KEY_M = 'trayecto_m';
-const targetOf = (tripId: string, to: { lat: number; lon: number }) => `${tripId} ${to.lat} ${to.lon}`;
 /** Antes de salir ya se ve el camino. Al iniciar pasa a ser el del viaje, sin pedirlo de nuevo. */
 export const PREVIEW = 'previa';
 export function keepGuide(rt: Runtime, tripId: string, to: { lat: number; lon: number }): void {

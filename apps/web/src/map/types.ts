@@ -123,6 +123,8 @@ export interface FleetMapHandle {
   flyTo(lat: number, lon: number, zoom?: number): void;
   /** Muestra entero el trayecto que falta. */
   showGuide(): void;
+  /** Qué lugar hay en ese punto de la pantalla del mapa. */
+  at(x: number, y: number): { lat: number; lon: number } | null;
 }
 
 /** Píxeles tapados por los paneles de la pantalla. */
@@ -158,6 +160,8 @@ export interface FleetMapProps {
   onPickPoi?: ((p: Omit<PoiPoint, 'kind'> & { kind: PoiKind | 'OTRO' }) => void) | undefined;
   /** Destino buscado. */
   pin?: { lat: number; lon: number } | null | undefined;
+  /** Dónde está este teléfono. */
+  me?: { lat: number; lon: number } | null | undefined;
   /** Trayecto que falta. Con otra `key` se vuelve a dibujar; con la misma solo se acorta. */
   guide?: { key: string; line: [number, number][] } | null | undefined;
   padding?: MapPadding | undefined;

@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { Link } from 'react-router';
-import { BellRing, Check, CirclePause, Flag, MapPin, MessageCircle, Play, Route, type LucideIcon } from 'lucide-react';
+import { BellRing, Check, ChevronDown, CirclePause, Flag, MapPin, MessageCircle, Play, Route, type LucideIcon } from 'lucide-react';
 import { nameOf, fullName, under, byName } from '../lib/fleet.ts';
 import { REPORT_ICON } from '../chat/Chat.tsx';
 import { byDay, mapLink, tell } from '../lib/activity.ts';
@@ -10,23 +10,29 @@ import { useLive } from '../lib/live.ts';
 import { usePaged } from '../lib/queries.ts';
 import type { ActivityKind, ActivityRow, ReportKind } from '../lib/types.ts';
 import { statusText, TRUCK_STATUS, truckStatus } from '../map/truck-status.ts';
-import { Button, cx, Empty, ErrorState, Loading, useNow } from '../ui/kit.tsx';
+import { Button, cx, Empty, ErrorState, Loading, Popover, useNow } from '../ui/kit.tsx';
 import type { Filters } from '../ui/FilterBar.tsx';
 import { Leave, useAppear } from '../ui/motion.tsx';
 
-const ICON: Record<Exclude<ActivityKind, 'REPORTE'>, LucideIcon> = { INICIO: Play, PARADA: CirclePause, LLEGADA: Flag, FIN: Check, ALERTA: BellRing };
+export const ICON: Record<Exclude<ActivityKind, 'REPORTE'>, LucideIcon> = { INICIO: Play, PARADA: CirclePause, LLEGADA: Flag, FIN: Check, ALERTA: BellRing };
 const DOT = { slate: 'bg-ink-100 text-ink-600', brand: 'bg-brand-50 text-brand-700', green: 'bg-emerald-50 text-emerald-800', red: 'bg-red-50 text-red-700', amber: 'bg-ink-100 text-ink-600', violet: 'bg-ink-100 text-ink-600' } as const;
 
-/** Quién está en viaje en este momento. */
-function Now({ providerId, now }: { providerId: string; now: number }) {
-  const trucks = useLive().trucks, box = useRef<HTMLUListElement>(null);
-  const on = useMemo(() => (trucks ?? []).filter((t) => t.tripId && (!providerId || t.providerId === providerId)).sort(byName), [trucks, providerId]);
-  useAppear(box, { from: { y: 10, scale: 0.96 } });
+/** Quién está en viaje en este momento: dos números a la vista y la lista al tocarlos. */
+export function OnRoad({ providerId }: { providerId: string }) {
+  const trucks = useLive().trucks, now = useNow(20_000);
+  const on = useMemo(() => (trucks ?? []).filter((t) => t.tripId && (!providerId || t.providerId === providerId)).map((t) => ({ t, s: truckStatus(t) })).sort((a, b) => Number(a.s === 'EN_MOVIMIENTO') - Number(b.s === 'EN_MOVIMIENTO') || byName(a.t, b.t)), [trucks, providerId]);
   if (!on.length) return null;
+  // Primero lo que hay que mirar: los que no se mueven.
+  const groups = [...new Set(on.map((x) => x.s))].map((s) => ({ s, n: on.filter((x) => x.s === s).length })).reverse();
   return (
-    <section aria-label="En curso" className="flex shrink-0 flex-wrap items-center gap-2 max-md:-mx-4 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0"><h2 className="mr-1 text-meta font-semibold text-ink-600">En curso</h2>
-      <ul ref={box} className="contents">{on.map((t) => { const s = truckStatus(t); return <li key={t.truckId}><Link to={`/?camion=${t.truckId}`} title={under(t, t.driverName, t.providerName)} className="panel flex h-9 items-center gap-2 !rounded-full px-3.5 text-body text-ink-600 transition-colors hover:text-brand-700"><i aria-hidden className={cx('h-2 w-2 rounded-full', s === 'EN_MOVIMIENTO' && 'live-dot')} style={{ background: TRUCK_STATUS[s].color, color: TRUCK_STATUS[s].color }} /><b className="font-semibold text-ink-900">{nameOf(t)}</b>{statusText(t, now)}</Link></li>; })}</ul>
-    </section>
+    <Popover sheet label="En viaje ahora" align="right" className="w-[340px] p-1.5" button={({ props }) => (
+      <button type="button" {...props} aria-label={`En viaje ahora: ${on.length}. Ver la lista`} className="group flex h-9 shrink-0 items-center gap-3 rounded-xl bg-tint px-3 text-body font-semibold tabular-nums text-ink-900 transition-colors hover:bg-brand-50 max-md:h-10">
+        {groups.map(({ s, n }) => <span key={s} title={TRUCK_STATUS[s].label} className="flex items-center gap-1.5"><i aria-hidden className={cx('h-2 w-2 rounded-full', s === 'EN_MOVIMIENTO' && 'live-dot')} style={{ background: TRUCK_STATUS[s].color, color: TRUCK_STATUS[s].color }} />{n}<span className="font-medium text-ink-600 angosto:hidden">{TRUCK_STATUS[s].label.toLowerCase()}{s === 'DETENIDO' && n > 1 && 's'}</span></span>)}
+        <ChevronDown size={14} aria-hidden className="shrink-0 opacity-60 transition-transform group-aria-expanded:rotate-180" />
+      </button>)}>
+      {() => <><h2 className="px-3 pb-1.5 pt-2 text-meta font-semibold text-ink-600">En viaje ahora</h2>
+        <ul className="max-h-[min(380px,50vh)] overflow-y-auto">{on.map(({ t, s }) => <li key={t.truckId}><Link to={`/?camion=${t.truckId}`} title={under(t, t.driverName, t.providerName)} className="flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-1.5 text-body transition-colors hover:bg-tint"><i aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: TRUCK_STATUS[s].color }} /><b className="min-w-0 flex-1 truncate font-semibold text-ink-900">{nameOf(t)}</b><span className="shrink-0 text-meta text-ink-600">{statusText(t, now)}</span></Link></li>)}</ul></>}
+    </Popover>
   );
 }
 
@@ -34,8 +40,7 @@ export function Activity({ f }: { f: Filters }) {
   const now = useNow(20_000), box = useRef<HTMLDivElement>(null), { q, providerId, truckId, status, from, to } = f.values;
   const { rows, error, retry, hasMore, loadMore, loadingMore } = usePaged<ActivityRow>('/activity', { q, providerId, truckId, kind: status, from, to }, { refetchMs: 15_000 });
   useAppear(box, { select: 'li', from: { x: -14 }, each: 0.03 });
-  return <>
-    <Now providerId={providerId} now={now} />
+  return (
     <Leave className="panel min-h-0 flex-1 overflow-y-auto px-6 py-4 angosto:px-3">
       {!rows ? (error ? <ErrorState error={error} retry={retry} /> : <Loading flush />) : !rows.length ? <Empty icon={<Route size={20} />} title={f.count ? 'Nada coincide' : 'Sin actividad'} /> : (
         <div ref={box}>
@@ -48,7 +53,7 @@ export function Activity({ f }: { f: Filters }) {
         </div>
       )}
     </Leave>
-  </>;
+  );
 }
 /** Botón redondo que se llena de azul al pasar. El ícono crece un poco. */
 export const action = 'group/a grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-brand-700 shadow-e1 ring-1 ring-inset ring-ink-200/70 transition duration-200 hover:-translate-y-0.5 hover:bg-brand-600 hover:text-white hover:shadow-pill hover:ring-brand-600 focus-visible:bg-brand-600 focus-visible:text-white active:translate-y-0 active:scale-90 motion-reduce:transition-none motion-reduce:hover:translate-y-0 [&>svg]:transition-transform [&>svg]:duration-200 hover:[&>svg]:scale-110';

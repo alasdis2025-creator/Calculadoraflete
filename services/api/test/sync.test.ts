@@ -141,3 +141,25 @@ test('internet y GPS se informan por separado; parada larga genera un solo aviso
   e.advance(3600); await e.relogin(); await e.evaluateAlerts(); await e.evaluateAlerts();
   assert.equal((await e.ok('oper', 'GET', '/alerts?kind=SIN_SINCRONIZAR')).items.filter((a: any) => a.tripId === s.id).length, 1);
 });
+
+const move = (tripId: string, at: number, d: object) => ({ id: randomUUID(), tripId, kind: 'OBSERVACION', occurredAt: new Date(at).toISOString(), lat: null, lon: null, note: 'Nuevo destino', destination: { placeId: null, text: null, lat: null, lon: null, ...d } }) as any;
+test('cambiar el destino en viaje: queda el nuevo, auditado, y el reenvío no lo repite', async () => {
+  const s = start(e.a, e.clock.t); await e.ok('chofer', 'POST', '/sync', batch({ starts: [s] }));
+  const one = move(s.id, e.clock.t, { text: 'Depósito nuevo', lat: -25.4, lon: -57.2 }), two = move(s.id, e.clock.t + 1000, { text: 'Otro portón', lat: -25.41, lon: -57.21 });
+  await e.ok('chofer', 'POST', '/sync', batch({ events: [one] })); await e.ok('chofer', 'POST', '/sync', batch({ events: [two] }));
+  await e.ok('chofer', 'POST', '/sync', batch({ starts: [s], events: [one] }));
+  const row = async () => (await e.db.query('select destination_text, destination_lat, destination_lon, destination_place_id from trips where id = $1', [s.id]))[0];
+  assert.deepEqual(await row(), { destination_text: 'Otro portón', destination_lat: -25.41, destination_lon: -57.21, destination_place_id: null });
+  assert.equal((await e.db.query("select count(*)::int as n from audit_log where action = 'CAMBIAR_DESTINO' and entity_id = $1", [s.id]))[0]!.n, 2);
+  // El de otro conductor no se toca.
+  const r = await e.ok('chofer2', 'POST', '/sync', batch({ events: [move(s.id, e.clock.t, { text: 'Ajeno' })] }));
+  assert.equal(r.rejected[0].code, 'VIAJE_AJENO'); assert.equal((await row())!.destination_text, 'Otro portón');
+});
+test('viaje programado con el destino corrido antes de salir', async () => {
+  const place = await e.ok('admin', 'POST', '/places', { name: 'Cliente Movido', kind: 'CLIENTE', lat: -25.6, lon: -57.1, radiusM: 200 });
+  const p = await e.ok('oper', 'POST', '/trips', { truckId: e.a.truck.id, driverId: e.a.driver.id, scheduledFor: new Date(e.clock.t).toISOString(), originText: 'X', destinationPlaceId: place.id });
+  const s = { ...start(e.a, e.clock.t), plannedTripId: p.id, destinationText: 'Cliente Movido', destinationLat: -25.601, destinationLon: -57.101 };
+  await e.ok('chofer', 'POST', '/sync', batch({ starts: [s] }));
+  const [t] = await e.db.query('select destination_place_id, destination_text, destination_lat from trips where id = $1', [s.id]);
+  assert.deepEqual(t, { destination_place_id: null, destination_text: 'Cliente Movido', destination_lat: -25.601 });
+});

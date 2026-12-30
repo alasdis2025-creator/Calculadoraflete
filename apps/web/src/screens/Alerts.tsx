@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Bell, Building2, Check, MessageCircle } from 'lucide-react';
+import { Bell, Building2, Check, MessageCircle, Megaphone } from 'lucide-react';
 import { nameOf, plateOf, fullName } from '../lib/fleet.ts';
 import { openChat } from '../lib/chat.ts';
 import { ago, dateTime, NO_DATA } from '../lib/format.ts';
@@ -10,17 +10,17 @@ import { useKeep } from '../lib/pending.ts';
 import type { AlertRow } from '../lib/types.ts';
 import { Button, cx, Empty, Fact, Field, Page, Segmented, StateBadge, Textarea, useNow, Val } from '../ui/kit.tsx';
 import { Dialog, DialogBody, FormDialog } from '../ui/dialog.tsx';
-import { FilterBar, Pick, PickPeriod, useFilters, type Filters } from '../ui/FilterBar.tsx';
+import { FilterBar, Pick, PickPeriod, PickRow, useFilters, type Filters } from '../ui/FilterBar.tsx';
 import { DataTable, type Column } from '../ui/table.tsx';
-import { action, Activity } from './Activity.tsx';
+import { action, Activity, ICON, OnRoad } from './Activity.tsx';
 
 export function Alerts() {
   const f = useFilters('todo'), [params] = useSearchParams(), ver = params.get('ver'), view = ver === 'abiertas' || ver === 'resueltas' ? ver : 'actividad', open = useDashboard().data?.openAlerts;
-  const providers = useOptions(useCatalog('providers').data, (p) => p.legalName), kinds = view === 'actividad' ? options(ACTIVITY_KIND) : options(ALERT_KIND);
+  const providers = useOptions(useCatalog('providers').data, (p) => p.legalName), kinds = view === 'actividad' ? options(ACTIVITY_KIND).map((o) => { const Icon = ICON[o.value as keyof typeof ICON] ?? Megaphone; return { ...o, icon: <Icon size={15} aria-hidden /> }; }) : options(ALERT_KIND);
   return (
     <Page title="Alertas" right={<Segmented label="Mostrar" value={view} onChange={(v) => f.set({ ver: v === 'actividad' ? '' : v, estado: '' })} options={[{ value: 'actividad', label: 'Actividad' }, { value: 'abiertas', label: 'Por resolver', count: open || undefined }, { value: 'resueltas', label: 'Resueltas' }]} />}>
-      <FilterBar f={f} placeholder="Camión, conductor o proveedor">
-        <Pick label="Tipo" all="Todos los tipos" icon={Bell} value={f.values.status} options={kinds} onChange={(v) => f.set({ estado: v })} />
+      <FilterBar f={f} placeholder="Camión, conductor o proveedor"
+        below={<><PickRow label="Tipo" all="Todo" value={f.values.status} options={kinds} onChange={(v) => f.set({ estado: v })} />{view === 'actividad' && <OnRoad providerId={f.values.providerId} />}</>}>
         <Pick label="Proveedor" all="Todos los proveedores" icon={Building2} value={f.values.providerId} options={providers} onChange={(v) => f.set({ proveedor: v })} />
         <PickPeriod f={f} initial="todo" />
       </FilterBar>

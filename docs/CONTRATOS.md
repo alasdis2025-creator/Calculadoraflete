@@ -57,7 +57,7 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | POST `/auth/login` `{username,password,deviceId?}` | — | `{ token, expiresAt, user:{id,username,fullName,role,driverId?,privacyAcceptedAt} }` |
 | POST `/auth/logout`, GET `/auth/me`, POST `/auth/privacy-accept` | todos | `/auth/me` incluye `odometer`: se trabaja con odómetro |
 | GET `/driver/bootstrap` | CONDUCTOR | `{ driver, trucks[], places[], plannedTrips[], activeTrip|null, config }`. `trucks`: los activos de su proveedor (id, plate, brand, model, vehicleType, size, odometerRefKm, `mine`: el que suele llevar, `inUse`: en viaje con otro conductor). `places`: id, name, kind, lat, lon, radiusM. `plannedTrips` y `activeTrip`: `Trip` |
-| POST `/sync` `SyncBatch` | CONDUCTOR | responde `SyncAck`; idempotente; máx. 500 puntos |
+| POST `/sync` `SyncBatch` | CONDUCTOR | responde `SyncAck`; idempotente; máx. 500 puntos. Un evento con `destination` mueve el destino del viaje y queda en auditoría |
 | GET `/driver/trips` | CONDUCTOR | solo los propios |
 | GET `/dashboard` | A O F | `{ activeTrucks, tripsInProgress, stoppedTrucks, longStops, tripsFinished, distanceM, activeProviders, estimatedMinor:{PYG,USD}, openAlerts, pendingSync, tripsWithoutTariff, offlineAfterMin, generatedAt }` del mes en curso |
 | GET `/live` | A O | `{ items: LiveTruck[] }` |
@@ -79,6 +79,7 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 | POST `/trips/:id/adjust-km` `{correctedM,reason}` | A | motivo ≥ 10 caracteres |
 | POST `/trips/:id/approve` | A | exige tarifa resuelta y, si es por km, `recognizedM` |
 | POST `/trips/:id/close` `{finishedAt,odometerEndKm|null,reason}` | A O | solo EN_CURSO; motivo ≥ 10 caracteres. Queda en revisión y sin km reconocidos. Si después llega el cierre del teléfono, lo reemplaza, salvo que haya ajuste de km o aprobación; las dos cosas quedan en la auditoría |
+| DELETE `/trips/:id` | A | borra un viaje de prueba con su recorrido; no si está EN_CURSO, aprobado, en un pago o con km ajustados. Lo que un teléfono reenvíe de ese viaje se confirma y se descarta |
 | POST `/trips/:id/void` `{reason}` · POST `/trips/:id/notes` `{operatorNotes}` · POST `/stops/:id/notes` `{operatorNote}` | A O | |
 | POST `/trips/:id/extras` `{kind,amountMinor,currency,reason}` | A F | antes de liquidar; en la moneda de la tarifa |
 | GET/POST `/providers`, PATCH `/providers/:id` | leer A O F · escribir A | igual para `/trucks`, `/drivers`, `/places`, `/routes`, `/tariffs`, `/users` (solo A), `/devices` (solo A) |

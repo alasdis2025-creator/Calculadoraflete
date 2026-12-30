@@ -220,6 +220,7 @@ export async function buildApp(o: AppOptions) {
     r.post('/trips/:id/adjust-km', roles(A), async (rq) => { const b = reason.extend({ correctedM: z.int().min(0).max(10_000_000) }).parse(rq.body); return T.adjustKm(ctx, rq.me, id(rq.params), b.correctedM, b.reason); });
     r.post('/trips/:id/approve', roles(A), async (rq) => T.approveTrip(ctx, rq.me, id(rq.params)));
     r.post('/trips/:id/void', roles(AO), async (rq) => T.voidTrip(ctx, rq.me, id(rq.params), reason.parse(rq.body).reason));
+    r.delete('/trips/:id', roles(A), async (rq) => T.deleteTrip(ctx, rq.me, id(rq.params)));
     r.post('/trips/:id/close', roles(AO), async (rq) => T.closeTrip(ctx, rq.me, id(rq.params), reason.extend({ finishedAt: z.iso.datetime({ offset: true }), odometerEndKm: odo.nullable() }).parse(rq.body)));
     r.post('/trips/:id/notes', roles(AO), async (rq) => T.noteOn(ctx, rq.me, 'trips', id(rq.params), 'operator_notes', z.object({ operatorNotes: z.string().max(2000).nullable() }).parse(rq.body).operatorNotes));
     r.post('/stops/:id/notes', roles(AO), async (rq) => T.noteOn(ctx, rq.me, 'stops', id(rq.params), 'operator_note', z.object({ operatorNote: z.string().max(2000).nullable() }).parse(rq.body).operatorNote));

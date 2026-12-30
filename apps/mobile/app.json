@@ -2,20 +2,20 @@
   "expo": {
     "name": "ALAS FLEET",
     "slug": "alas-fleet-conductor",
-    "version": "0.4.0",
+    "version": "0.4.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#F4F7F9",
     "ios": {
       "bundleIdentifier": "com.alas.fleet.conductor",
-      "buildNumber": "4",
+      "buildNumber": "5",
       "supportsTablet": false,
       "config": { "usesNonExemptEncryption": false }
     },
     "android": {
       "package": "com.alas.fleet.conductor",
-      "versionCode": 7,
+      "versionCode": 8,
       "allowBackup": false,
       "adaptiveIcon": { "foregroundImage": "./assets/icon-foreground.png", "backgroundColor": "#0D5B83" },
       "blockedPermissions": ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.ACTIVITY_RECOGNITION"]

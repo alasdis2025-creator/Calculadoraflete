@@ -154,6 +154,41 @@ export async function voidTrip(ctx: Ctx, me: Me, id: string, reason: string) {
   });
   return getTrip(ctx, id);
 }
+/**
+ * Borra un viaje hecho para probar, con su recorrido, y saca al camión del mapa si estaba ahí solo por ese viaje.
+ * Con plata o km decididos no se borra nunca. Lo que se borró queda anotado en la auditoría.
+ */
+export async function deleteTrip(ctx: Ctx, me: Me, id: string) {
+  const truck = await ctx.db.tx(async (q) => {
+    const t = await lock(q, id), has = async (sql: string) => Boolean((await q.query(sql, [id]))[0]);
+    if (t.demo) throw conflict('ES_DEMO', 'Es de la demostración: se quita entera desde Ajustes, Datos.');
+    if (t.status === 'EN_CURSO') throw conflict('VIAJE_EN_CURSO', 'Está en curso. Primero cerralo o anulalo.');
+    if (!['PROGRAMADO', 'FINALIZADO', 'EN_REVISION', 'ANULADO'].includes(t.status)) throw conflict('ESTADO', 'Ya está aprobado para pagar: no se puede borrar.');
+    if (await has('select 1 from settlement_items where trip_id = $1') || await has('select 1 from settlement_extras where trip_id = $1')) throw conflict('EN_LIQUIDACION', 'Figura en un pago: no se puede borrar.');
+    if (await has('select 1 from km_adjustments where trip_id = $1')) throw conflict('KM_DECIDIDOS', 'Tiene km ajustados a mano: no se puede borrar. Anulalo.');
+    await releaseConflicts(q, id, new Date(0), ctx.now(), 'El otro viaje se borró.');
+    await q.query('update trips set conflict_with = null where conflict_with = $1', [id]);
+    await q.query('update messages set trip_id = null where trip_id = $1', [id]);
+    await q.query('update truck_live set trip_id = null where trip_id = $1', [id]);
+    for (const table of ['alerts', 'stops', 'trip_events']) await q.query(`delete from ${table} where trip_id = $1`, [id]);
+    const gone = await q.query('delete from gps_points where trip_id = $1 returning device_time', [id]);
+    await q.query('delete from trips where id = $1', [id]);
+    await q.query('insert into deleted_trips(id, deleted_at, deleted_by) values ($1,$2,$3) on conflict do nothing', [id, ctx.now(), me.id]);
+    // La posición que dejó ese viaje vuelve a la anterior; si no había otra, el camión no está en el mapa.
+    if (gone.length) {
+      const [live] = await q.query('select gps_time from truck_live where truck_id = $1 for update', [t.truck_id]);
+      if (live?.gps_time && gone.some((g) => +g.device_time === +live.gps_time)) {
+        const [was] = await q.query('select lat, lon, speed_mps, heading_deg, accuracy_m, battery_pct, device_time, received_at from gps_points where truck_id = $1 order by device_time desc limit 1', [t.truck_id]);
+        if (was) await q.query('update truck_live set lat = $2, lon = $3, speed_mps = $4, heading_deg = $5, accuracy_m = $6, battery_pct = $7, gps_time = $8, last_contact = $9 where truck_id = $1', [t.truck_id, was.lat, was.lon, was.speed_mps, was.heading_deg, was.accuracy_m, was.battery_pct, was.device_time, was.received_at]);
+        else await q.query('delete from truck_live where truck_id = $1', [t.truck_id]);
+      }
+    }
+    await audit(q, me, 'BORRAR_VIAJE', 'trips', id, { code: t.code, status: t.status, truckId: t.truck_id, driverId: t.driver_id, startedAt: t.started_at, finishedAt: t.finished_at, gpsM: t.gps_m, points: gone.length, voidReason: t.void_reason }, null);
+    return t.truck_id as string;
+  });
+  ctx.emitTruck(truck);
+  return { ok: true };
+}
 /** Cierre desde la oficina, cuando el teléfono no puede: perdido, roto o el conductor olvidó finalizar. Siempre pasa por revisión. */
 export async function closeTrip(ctx: Ctx, me: Me, id: string, b: { finishedAt: string; odometerEndKm: number | null; reason: string }) {
   const end = new Date(b.finishedAt);

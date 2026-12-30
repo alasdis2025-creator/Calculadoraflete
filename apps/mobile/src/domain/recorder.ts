@@ -4,7 +4,7 @@ import { tx } from '../data/db.ts';
 import type { FixContext, RawFix, Store, TripRow } from '../data/store.ts';
 
 export interface PhoneState { permission: 'SIEMPRE' | 'EN_USO' | 'NEGADO' | null; servicesOn: boolean | null; online: boolean | null; batteryPct: number | null; charging: boolean;
-  /** Solo se leen con la app a la vista. */ precise?: boolean | null; notif?: boolean | null; saver?: boolean | null }
+  /** Solo se leen con la app a la vista. */ precise?: boolean | null; notif?: boolean | null; saver?: boolean | null; /** false: esta marca corta las apps y falta pasar por su ajuste. */ autostart?: boolean | null }
 export const UNKNOWN_PHONE: PhoneState = { permission: null, servicesOn: null, online: null, batteryPct: null, charging: false };
 
 /** Situación que ya se informó, para registrar cada cambio una sola vez. Vive en la base: sobrevive al cierre de la app. */

@@ -7,7 +7,7 @@ const RULES = {
   'live.view': AOP, 'dashboard.view': AOF,
   /** Iniciar y finalizar desde el mapa. */ 'trips.start': AOP, /** Este equipo va siempre en el camión: manda la ubicación. La oficina lo elige al iniciar. */ 'trips.drive': ['PROVEEDOR'],
   /** Viajes terminados y su PDF, que se baja solo desde Reportes; el proveedor, solo los suyos. */ 'reports.view': ['ADMIN', 'OPERADOR', 'FINANZAS', 'PROVEEDOR'],
-  'trips.view': AOF, 'trips.create': AO, 'trips.track': AO, 'trips.adjust': A, 'trips.approve': A, 'trips.void': AO, 'trips.close': AO, 'trips.notes': AO, 'trips.extras': AF,
+  'trips.view': AOF, 'trips.create': AO, 'trips.track': AO, 'trips.adjust': A, 'trips.approve': A, 'trips.void': AO, /** Los hechos para probar. */ 'trips.delete': A, 'trips.close': AO, 'trips.notes': AO, 'trips.extras': AF,
   'settlements.view': AF, 'settlements.create': AF, 'settlements.approve': A, 'settlements.pay': AF, 'settlements.void': A,
   'alerts.view': AO, /** Conversación entre la oficina y el proveedor. */ 'chat.use': AOP, 'audit.view': A, /** Importes en el mapa. */ 'prices.view': A,
   /** Ajustes: los maestros para la oficina, lo propio para el proveedor. */ 'settings.view': ['ADMIN', 'OPERADOR', 'FINANZAS', 'PROVEEDOR'], /** Actualizar sus camiones, conductores y contacto. */ 'own.edit': ['PROVEEDOR'],
@@ -26,6 +26,8 @@ export const tripAllows = {
   approve: (t: TripLike, fixed = false) => canTransition(t.status, 'APROBADO') && t.status !== 'LIQUIDADO' && (fixed || t.recognizedM !== null),
   close: (t: TripLike) => t.status === 'EN_CURSO',
   void: (t: TripLike) => canTransition(t.status, 'ANULADO'),
+  /** Uno en curso primero se cierra o se anula; uno aprobado o pagado no se borra. */
+  remove: (t: TripLike) => ['PROGRAMADO', 'FINALIZADO', 'EN_REVISION', 'ANULADO'].includes(t.status),
   extras: (t: TripLike) => !['PROGRAMADO', 'LIQUIDADO', 'ANULADO'].includes(t.status),
 };
 

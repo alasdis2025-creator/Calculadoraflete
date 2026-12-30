@@ -55,11 +55,11 @@ export interface DriveMapProps {
   mapRef: RefObject<MapRef | null>; at: Spot | null; size: TruckSize; live: boolean; night: boolean;
   /** Recorrido ya hecho, por tramos con señal. */ lines: [number, number][][] | null; guide: GuideView | null; to: { lat: number; lon: number } | null;
   /** Lo que tapan los paneles. */ top: number; bottom: number;
-  follow: boolean; onFollow: (on: boolean) => void; /** Eligiendo un punto: el mapa queda libre y plano. */ picking: boolean; /** Cambia para mostrar el trayecto entero. */ overview: number;
+  follow: boolean; onFollow: (on: boolean) => void; /** Eligiendo un punto: el mapa queda libre y plano. */ picking: boolean; /** Desde dónde se empieza a elegir, si ya había un punto. */ pickAt: { lat: number; lon: number } | null; onHold: (at: { lat: number; lon: number }) => void; /** Cambia para mostrar el trayecto entero. */ overview: number;
   onMove: (moving: boolean) => void;
 }
 /** El mapa del conductor. Es uno solo: al iniciar no se cambia de pantalla, la cámara baja hasta el camión. */
-export const DriveMap = memo(function DriveMap({ mapRef, at, size, live, night, lines, guide, to, top, bottom, follow, onFollow, picking, overview, onMove }: DriveMapProps) {
+export const DriveMap = memo(function DriveMap({ mapRef, at, size, live, night, lines, guide, to, top, bottom, follow, onFollow, picking, pickAt, onHold, overview, onMove }: DriveMapProps) {
   const style = useMapStyle(night), quiet = useStill(), cam = useRef<CameraRef>(null), [ready, setReady] = useState(false), ms = useStep(at);
   const seen = useRef<'lejos' | 'cerca' | 'viaje'>('lejos'), busyUntil = useRef(0), heading = useRef(0), [bearing, setBearing] = useState(0), [landed, setLanded] = useState(0), start = useRef(at).current;
   // Sin internet el fondo puede no cargar nunca: se acerca igual.
@@ -85,7 +85,8 @@ export const DriveMap = memo(function DriveMap({ mapRef, at, size, live, night, 
     seen.current = want; setBearing(turn);
   }, [ready, at?.key, live, follow, picking, top, bottom, quiet, landed]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { if (picking) cam.current?.easeTo({ ...(at ? { center: [at.lon, at.lat] as [number, number] } : {}), pitch: 0, bearing: 0, zoom: 13.5, padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: quiet ? 0 : 900 } as never); }, [picking]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Corregir un punto se hace de cerca, viendo las casas.
+  useEffect(() => { const c = pickAt ?? at; if (picking) cam.current?.easeTo({ ...(c ? { center: [c.lon, c.lat] as [number, number] } : {}), pitch: 0, bearing: 0, zoom: pickAt ? 17 : 13.5, padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: quiet ? 0 : 900 } as never); }, [picking]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!overview || !guide) return;
     const lon = guide.line.map((p) => p[0]), lat = guide.line.map((p) => p[1]); seen.current = 'lejos'; setBearing(0);
@@ -97,6 +98,7 @@ export const DriveMap = memo(function DriveMap({ mapRef, at, size, live, night, 
   const trail = useMemo<GeoJSON.Feature>(() => ({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: lines ?? [] } }), [lines]), end = useMemo(() => to && point(to), [to?.lat, to?.lon]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Map ref={mapRef} style={{ flex: 1 }} mapStyle={style} attribution={false} logo={false} compass={false} touchPitch={false} onDidFinishLoadingMap={() => setReady(true)}
+      onLongPress={(e) => { const [lon, lat] = e.nativeEvent.lngLat; if (!picking && !live) onHold({ lat, lon }); }}
       onRegionWillChange={(e) => { if (picking) onMove(true); if (e.nativeEvent.userInteraction && !picking) onFollow(false); }}
       onRegionDidChange={(e) => { if (picking) onMove(false); if (!follow || picking) setBearing(Math.round((e.nativeEvent.bearing ?? 0) / 6) * 6); }}>
       <Camera ref={cam} initialViewState={start ? { center: [start.lon, start.lat], zoom: live ? 13 : 10 } : PARAGUAY} />

@@ -67,6 +67,9 @@
 @keyframes alas-pin-in { from { opacity: 0; translate: 0 -36px; } }
 @keyframes alas-pin-wave { from { scale: .2; opacity: .5; } 80%, to { scale: 1.9; opacity: 0; } }
 
+.alas-yo { width: 20px; height: 20px; border-radius: 50%; background: #1D7FF2; border: 3.5px solid #fff; box-shadow: 0 2px 8px rgba(11, 58, 85, .4); pointer-events: none; }
+.alas-yo::before { content: ''; position: absolute; inset: -14px; border-radius: 50%; background: rgba(29, 127, 242, .18); z-index: -1; }
+
 /* Foto del mapa anterior mientras se funde con el nuevo. */
 .alas-veil { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 

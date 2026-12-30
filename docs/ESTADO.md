@@ -35,6 +35,12 @@ Al 30/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado
 | App 0.4.0: el mapa es la pantalla principal, entrada con permisos de a uno, elección del camión, viaje, cierre e historial rediseñados | Código hecho | Tipos y 73 tests; pantallas miradas en un navegador con datos simulados, de día y de noche, en 360 y 390 px. **No se vio en un teléfono** |
 | El conductor sale con cualquier camión activo de su proveedor | Hecho | Tests del servidor: otro proveedor se rechaza; el que ya está en viaje se avisa |
 | Ajustes → Proveedores: ficha con sus camiones y conductores, altas cortas y usuario de la app en el mismo paso | Hecho | Tests y recorrido en navegador a 1416 y 390 px, comprobando lo guardado |
+| Mover el destino en el mapa, antes de salir y en viaje (app 0.4.1) | Código hecho | Tests del servidor y de la app; pantallas miradas en un navegador con datos simulados. **No se vio en un teléfono** |
+| Borrar viajes de prueba, solo el Administrador | Hecho | Tests de permisos, posición en el mapa, pagos y reenvío del teléfono; recorrido en navegador |
+| Mapa: solo los camiones en viaje; los demás quedan en la lista | Hecho | Mirado en navegador |
+| Web del teléfono y app con el mismo diseño: buscador, filtros, hoja con las fotos de los camiones y menú de abajo con Iniciar en el medio (app 0.4.1) | Web hecha, app con código hecho | Web: salir, mover el destino, viaje y cierre recorridos en navegador a tamaño teléfono. App: tipos, 78 tests y pantallas miradas en navegador con datos simulados, de día y de noche. **No se vio en un teléfono** |
+| Notificación del viaje: camión, destino y km, también con la pantalla bloqueada; y en la entrada, los pasos de segundo plano, batería e inicio automático (app 0.4.1) | Código hecho | Tests de los textos y compilada. **La notificación no se vio en un teléfono**: acá no hay emulador. Las pantallas de «Inicio automático» de cada marca están sin comprobar; si no existen se abre la configuración de la app |
+| Alertas: tipos a la vista en una línea y los camiones en viaje en un botón | Hecho | Recorrido en navegador |
 | App en iPhone | Configurada | El código se empaqueta en esta PC. **Sin compilar**: hace falta cuenta de Apple y una Mac o la nube |
 | Ajuste a rutas (`packages/routing`) | Hecho | Tests con respuestas simuladas. **Sin motor real instalado** |
 | Rastreadores con SIM (Traccar) | Entrada de datos hecha | **Sin equipo ni servidor Traccar real** |

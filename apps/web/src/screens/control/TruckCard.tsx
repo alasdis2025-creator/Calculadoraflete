@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { BatteryMedium, ChevronLeft, ChevronRight, CirclePause, MessageCircle, Clock3, Gauge, MapPin, Satellite, TriangleAlert, UserRound, Wifi, type LucideIcon } from 'lucide-react';
 import { openChat } from '../../lib/chat.ts';
@@ -7,7 +8,7 @@ import { ago, dateTime, dec, duration, int, km, money, NO_DATA, price, speed, ti
 import { GPS_STATE, LINK_STATE, type Tone } from '../../lib/labels.ts';
 import { estimateTrip } from '../../lib/estimate.ts';
 import { useCatalog } from '../../lib/queries.ts';
-import { useMe } from '../../lib/session.tsx';
+import { api, useMe } from '../../lib/session.tsx';
 import type { LiveTruck, TripDetail } from '../../lib/types.ts';
 import { statusText, TRUCK_STATUS, truckStatus } from '../../map/truck-status.ts';
 import { TruckLive } from '../../map/TruckPreview.tsx';
@@ -26,7 +27,7 @@ export function StatusPill({ t }: { t: LiveTruck }) {
 
 const PYG = (v: number | null | undefined) => money(Math.round(v ?? 0), 'PYG'), USD = (v: number | null | undefined) => money(Math.round(v ?? 0), 'USD');
 /** Lo que va sumando el viaje con los km de ahora, con la misma cuenta que el pago. El definitivo sale de los km reconocidos. */
-function Price({ t, trip }: { t: LiveTruck; trip: TripDetail }) {
+export function Price({ t, trip }: { t: LiveTruck; trip: TripDetail }) {
   const tariffs = useCatalog('tariffs'), e = useMemo(() => (tariffs.data ? estimateTrip({ ...trip, recognizedM: trip.recognizedM ?? t.distanceM }, tariffs.data) : null), [trip, t.distanceM, tariffs.data]);
   if (tariffs.error) return <div className="mt-4"><ErrorState compact error={tariffs.error} retry={tariffs.refetch} /></div>;
   if (!e) return null;
@@ -51,6 +52,11 @@ function Signal({ icon: Icon, title, meta, when, now }: { icon: LucideIcon; titl
   return <div data-a title={when ? `${title}: último dato ${timeS(when)}` : title} className="min-w-0 flex-1 rounded-xl px-3 py-2 ring-1 ring-inset ring-ink-200"><p className="flex items-center gap-1.5 text-meta font-semibold text-ink-800"><Icon size={14} aria-hidden className="text-ink-500" />{title}<span className="ml-auto"><Dot tone={meta.tone} /></span></p><p className="truncate text-caption tabular-nums text-ink-500">{meta.label}{when && ` · ${ago(when, now)}`}</p></div>;
 }
 
+/** Sin viaje en curso, el que lo dejó en ese lugar: desde ahí se revisa o, si era una prueba, se borra. */
+export function LastTrip({ truckId, className = cx(buttonClass(), 'mt-4 w-full') }: { truckId: string; className?: string }) {
+  const last = useQuery({ queryKey: ['/trips', 'ultimo', truckId], queryFn: ({ signal }) => api.get<{ items: { id: string }[] }>('/trips', { truckId, limit: 1 }, signal) }).data?.items[0];
+  return last ? <Link data-a to={`/viajes/${last.id}`} className={className}>Ver último viaje<ChevronRight size={15} aria-hidden /></Link> : null;
+}
 /** Ficha en vivo del camión elegido. `trip`: undefined mientras no llegó su detalle. */
 export function TruckCard({ t, trip, now, open, fold, onBack, bare }: { /** Sin encabezado: en el teléfono ya está en lo que asoma de la hoja. */ bare?: boolean; t: LiveTruck; trip: TripDetail | undefined; now: number; open: boolean; fold: ReactNode; onBack: () => void }) {
   const me = useMe(), stops = trip?.stops, seconds = t.startedAt ? Math.max(0, (now - Date.parse(t.startedAt)) / 1000) : null;
@@ -77,6 +83,7 @@ export function TruckCard({ t, trip, now, open, fold, onBack, bare }: { /** Sin 
           <Tile icon={BatteryMedium} label="Batería">{t.batteryPct === null ? NO_DATA : `${dec(t.batteryPct)} %`}</Tile>
         </dl>}
         {!t.tripId && <dl className="mt-4 space-y-2.5"><Person icon={UserRound} label="Conductor">{t.driverName ?? NO_DATA}</Person><Person icon={MapPin} label="Última posición">{dateTime(t.gpsTime)}</Person></dl>}
+        {!t.tripId && me.can('trips.view') && <LastTrip truckId={t.truckId} />}
         {t.tripId && <div className="mt-4 flex gap-2"><Signal icon={Satellite} title="GPS" meta={GPS_STATE[t.gpsState]} when={t.gpsTime} now={now} /><Signal icon={Wifi} title="Internet" meta={LINK_STATE[t.linkState]} when={t.lastContact} now={now} /></div>}
         {t.pendingCount > 0 && <p className="mt-3 flex gap-2 text-meta text-amber-800"><TriangleAlert size={15} aria-hidden className="mt-px shrink-0" />{int(t.pendingCount)} {t.pendingCount === 1 ? 'dato' : 'datos'} por llegar</p>}
         {/* Siempre a la vista, aunque la ficha no entre entera. */}

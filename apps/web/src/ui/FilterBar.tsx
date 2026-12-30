@@ -1,10 +1,11 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { CalendarDays, Check, ChevronDown, Search, X, type LucideIcon } from 'lucide-react';
 import { date } from '../lib/format.ts';
 import { PERIODS, periodRange, type Period } from '../lib/report.ts';
 import { api } from '../lib/session.tsx';
 import { cx, FilterField, IconButton, Input, Popover, useDebounced, type Option } from './kit.tsx';
+import { useMarker } from './motion.tsx';
 
 /** Filtros en la dirección: se pueden compartir y sobreviven al botón Atrás. */
 export function useFilters(period: Period) {
@@ -19,12 +20,12 @@ export function useFilters(period: Period) {
 }
 export type Filters = ReturnType<typeof useFilters>;
 
-export const FilterBar = ({ f, placeholder, children }: { f: Filters; placeholder: string; children: ReactNode }) => (
-  <div role="search" className="panel relative z-20 flex shrink-0 flex-wrap items-center gap-1 p-1.5">
+export const FilterBar = ({ f, placeholder, children, below }: { f: Filters; placeholder: string; children: ReactNode; /** Segunda fila de la misma tarjeta. */ below?: ReactNode }) => (
+  <div role="search" className="panel relative z-20 shrink-0 p-1.5"><div className="flex flex-wrap items-center gap-1">
     <label className="flex h-10 min-w-52 flex-1 items-center gap-2.5 rounded-xl px-3 text-ink-500 transition-colors focus-within:bg-tint"><Search size={17} aria-hidden /><input type="search" aria-label="Buscar" placeholder={placeholder} value={f.text} onChange={(e) => f.setText(e.target.value)} className="h-full min-w-0 flex-1 bg-transparent text-body max-md:text-base text-ink-900 outline-none placeholder:text-ink-500" /></label>
     {children}
     {f.count > 0 && <IconButton label="Limpiar filtros" onClick={f.clear}><X size={17} aria-hidden /></IconButton>}
-  </div>
+  </div>{below && <div className="mt-1.5 flex items-center gap-2 border-t border-ink-100 pt-1.5">{below}</div>}</div>
 );
 
 const PillButton = ({ icon: Icon, text, on, ...props }: { icon: LucideIcon; text: string; on: boolean; 'aria-expanded': boolean; 'aria-haspopup': 'dialog'; onClick: () => void }) => (
@@ -43,6 +44,19 @@ export function Pick({ label, all, icon, value, options, onChange }: { label: st
         <ul className="max-h-72 overflow-y-auto">{!word && <Choice on={!value} onClick={() => choose('')}>{all}</Choice>}{options.filter((o) => o.label.toLowerCase().includes(word)).map((o) => <Choice key={o.value} on={o.value === value} onClick={() => choose(o.value)}>{o.label}</Choice>)}</ul>
       </>; }}
     </Popover>
+  );
+}
+/** Las opciones a la vista, en una sola línea: se elige con un toque y otro la saca. */
+export function PickRow({ label, all, value, options, onChange }: { label: string; all: string; value: string; options: Option[]; onChange: (v: string) => void }) {
+  const box = useRef<HTMLDivElement>(null), mark = useRef<HTMLSpanElement>(null);
+  useMarker(box, mark, `${value} ${options.length}`);
+  useEffect(() => { box.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [value]);
+  return (
+    <div ref={box} role="group" aria-label={label} className="relative flex min-w-0 flex-1 gap-0.5 overflow-x-auto [scrollbar-width:none]">
+      <span ref={mark} aria-hidden className="pointer-events-none invisible absolute left-0 top-0 rounded-xl bg-linear-to-b from-brand-500 to-brand-700 shadow-pill" />
+      {[{ value: '', label: all } as Option, ...options].map(({ value: v, label: text, icon }) => { const on = v === value; return (
+        <button key={v || 'todo'} type="button" aria-pressed={on} onClick={() => onChange(on ? '' : v)} className={cx('relative flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-body font-semibold transition-[color,background-color,scale] duration-200 active:scale-95 max-md:h-10', on ? 'text-white' : 'text-ink-600 hover:bg-tint hover:text-brand-700')}>{icon}{text}</button>); })}
+    </div>
   );
 }
 /** Períodos de un toque o fechas a mano. `initial`: el que rige si no se eligió ninguno. */

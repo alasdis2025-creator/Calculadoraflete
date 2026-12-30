@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, Map as MapIcon, MapPin, Pencil, Plus, TriangleAlert } from 'lucide-react';
+import { ChevronLeft, Map as MapIcon, MapPin, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { Currency, ExtraKind } from '@alas/core/types';
 import { estimateTrip, type Estimate } from '../lib/estimate.ts';
 import { priceText } from '../lib/tariffs.ts';
@@ -19,7 +19,7 @@ import { MapView } from '../ui/MapView.tsx';
 import { toast } from '../ui/toast.tsx';
 import { Playback } from './Playback.tsx';
 
-type Action = 'approve' | 'void' | 'close' | 'adjust' | 'extra' | 'note' | null;
+type Action = 'approve' | 'remove' | 'void' | 'close' | 'adjust' | 'extra' | 'note' | null;
 const odometerM = (t: TripDetail) => t.validation?.odometerM ?? (t.odometerStartKm !== null && t.odometerEndKm !== null && Number(t.odometerEndKm) >= Number(t.odometerStartKm) ? Math.round((Number(t.odometerEndKm) - Number(t.odometerStartKm)) * 1000) : null);
 /** Con la forma de trabajo de solo GPS el odómetro no se muestra, salvo donde ya definió los km. */
 const showsOdometer = (t: TripDetail, me: { odometer?: boolean }) => !!me.odometer || (t.recognizedM !== null && t.recognizedSource === 'SUGERIDO' && t.validation?.odometerM != null);
@@ -29,7 +29,7 @@ const gpsM = (t: TripDetail) => (t.gpsSource === null ? null : t.gpsM);
 /** Aire alrededor del recorrido: los rótulos de salida y último punto entran enteros. */
 const AROUND = { top: 40, right: 80, bottom: 40, left: 80 };
 export function TripPage() {
-  const { id = '' } = useParams(), me = useMe(), qc = useQueryClient();
+  const { id = '' } = useParams(), me = useMe(), qc = useQueryClient(), go = useNavigate();
   const q = useQuery({ queryKey: ['trip', id], queryFn: ({ signal }) => api.get<TripDetail>(`/trips/${id}`, undefined, signal), refetchInterval: (x) => (x.state.data?.status === 'EN_CURSO' ? 30_000 : false) });
   const track = useQuery({ queryKey: ['track', id], enabled: me.can('trips.track'), staleTime: 60_000, queryFn: ({ signal }) => api.get<Track>(`/trips/${id}/track`, undefined, signal), refetchInterval: q.data?.status === 'EN_CURSO' ? 30_000 : false });
   const tariffs = useCatalog('tariffs'), trucks = useCatalog('trucks').data;
@@ -46,6 +46,7 @@ export function TripPage() {
   const fixed = !!estimate?.ok && estimate.line.fixedMinor !== null, finished = t.finishedAt !== null, canAdjust = me.can('trips.adjust') && tripAllows.adjust(t);
   return (
     <Page scroll back={back} title={<><span className="flex min-w-0 flex-wrap items-baseline gap-x-3">{nameOf(t)}<span className="text-lg font-normal text-ink-500">{under(t, t.providerName)}</span></span><StateBadge chip meta={TRIP_STATUS[t.status]} live={t.status === 'EN_CURSO'} />{t.demo && <Badge tone="violet">Prueba</Badge>}{t.linkState && <StateBadge meta={LINK_STATE[t.linkState]} />}</>} right={<>
+      {me.can('trips.delete') && !t.demo && tripAllows.remove(t) && <Button kind="ghost" icon={<Trash2 size={15} aria-hidden />} onClick={() => setAction('remove')}>Borrar</Button>}
       {me.can('trips.void') && tripAllows.void(t) && <Button kind="ghost" onClick={() => setAction('void')}>Anular</Button>}
       {me.can('trips.close') && tripAllows.close(t) && <Button onClick={() => setAction('close')}>Cerrar viaje</Button>}
       {canAdjust && <Button icon={<Pencil size={15} aria-hidden />} onClick={() => setAction('adjust')}>{t.recognizedM === null ? 'Reconocer km' : 'Ajustar km'}</Button>}
@@ -93,6 +94,10 @@ export function TripPage() {
       </Confirm>}
       {action === 'void' && <Confirm danger title={`Anular viaje de ${nameOf(t)}`} submit="Anular viaje" reason={{ label: 'Motivo', min: 10 }} onClose={() => setAction(null)} onConfirm={(reason) => post(`/trips/${id}/void`, { reason }, 'Viaje anulado')}
         changes={[{ label: 'Estado', from: TRIP_STATUS[t.status].label, to: 'Anulado' }, ...(estimate?.ok ? [{ label: 'Se deja de pagar', to: money(estimate.line.totalMinor, estimate.currency), strong: true }] : [])]}><p className="text-body text-ink-600">No se puede deshacer.</p></Confirm>}
+      {action === 'remove' && <Confirm danger title={`Borrar viaje de ${nameOf(t)}`} submit="Borrar viaje" changes={[]} onClose={() => setAction(null)} onConfirm={async () => {
+        await api.remove(`/trips/${id}`); go('/viajes', { replace: true }); toast('Viaje borrado');
+        qc.removeQueries({ queryKey: ['trip', id] }); void refresh(qc, '/trips', 'live', 'dashboard', 'monthly');
+      }}><p className="text-body text-ink-600">Es para viajes de prueba. Se borra con su recorrido y sale del mapa. No se puede deshacer.</p></Confirm>}
       {action === 'close' && <CloseTrip t={t} last={track.data?.points.at(-1)?.t ?? null} onClose={() => setAction(null)} save={(b) => post(`/trips/${id}/close`, b, 'Viaje cerrado')} />}
       {action === 'adjust' && <AdjustKm t={t} onClose={() => setAction(null)} save={(b) => post(`/trips/${id}/adjust-km`, b, 'Km actualizados')} />}
       {action === 'extra' && <Extra t={t} currency={estimate?.ok ? estimate.currency : 'PYG'} onClose={() => setAction(null)} save={(b) => post(`/trips/${id}/extras`, b, 'Adicional agregado')} />}

@@ -102,7 +102,8 @@ export interface TripStart {
 }
 export interface TripFinish { tripId: Uuid; finishedAt: IsoTime; odometerEndKm: number | null; notes: string | null; lastSeq: number; }
 export type DriverEventKind = 'INCIDENCIA' | 'OBSERVACION' | 'GPS_PERDIDO' | 'GPS_RECUPERADO' | 'RED_PERDIDA' | 'RED_RECUPERADA' | 'APP_REINICIADA' | 'PERMISO_REVOCADO';
-export interface DriverEvent { id: Uuid; tripId: Uuid; kind: DriverEventKind; occurredAt: IsoTime; lat: number | null; lon: number | null; note: string | null; }
+export interface DriverEvent { id: Uuid; tripId: Uuid; kind: DriverEventKind; occurredAt: IsoTime; lat: number | null; lon: number | null; note: string | null; /** El conductor cambió o corrió el destino en viaje. */ destination?: TripDestination | null; }
+export interface TripDestination { placeId: Uuid | null; text: string | null; lat: number | null; lon: number | null }
 /** Un lote. Todo lleva id generado en el dispositivo: reenviarlo no duplica. */
 export interface SyncBatch { batchId: Uuid; deviceId: string; sentAt: IsoTime; pendingAfter: number; starts: TripStart[]; points: GpsPoint[]; events: DriverEvent[]; finishes: TripFinish[]; }
 export interface SyncReject { id: Uuid; code: string; message: string; /** false: no reintentar; conservar en el teléfono y mostrarlo. */ retryable: boolean; }

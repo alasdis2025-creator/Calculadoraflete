@@ -25,8 +25,7 @@ import { ProviderList } from './control/Providers.tsx';
 import { useGuide } from '../lib/guide.ts';
 import type { Spot } from './control/Destination.tsx';
 import { Drive } from './control/Drive.tsx';
-import { MapButtons, Peek } from './control/PhoneMap.tsx';
-import { Sheet } from '../ui/Sheet.tsx';
+import { PhoneControl, phonePadding } from './control/PhoneControl.tsx';
 import { usePhone } from '../ui/phone.ts';
 import { TruckCard } from './control/TruckCard.tsx';
 import { tracker, useTracker } from '../lib/tracker.ts';
@@ -128,7 +127,7 @@ type Tab = 'camiones' | 'proveedores' | 'resumen';
 export function Control() {
   const me = useMe(), admin = me.can('users.view');
   const live = useLive(), now = useNow(), places = useCatalog('places').data, wide = useMedia('(min-width: 1100px)'), phone = usePhone();
-  const [selected, setSelected] = useState<string | null>(null), [filter, setFilter] = useState<Filter>('TODOS'), [provider, setProvider] = useState<{ id: string; name: string } | null>(null), [found, setFound] = useState<Found | null>(null), [searching, setSearching] = useState(false), [panel, setPanel] = useState<Panel>(null), [unfolded, setUnfolded] = useState(false), [tab, setTab] = useState<Tab>('camiones');
+  const [selected, setSelected] = useState<string | null>(null), [filter, setFilter] = useState<Filter>('TODOS'), [provider, setProvider] = useState<{ id: string; name: string } | null>(null), [found, setFound] = useState<Found | null>(null), [searching, setSearching] = useState(false), [panel, setPanel] = useState<Panel>(null), [sheet, setSheet] = useState(220), [pinning, onPicking] = useState(false), [begun, setBegun] = useState(0), [unfolded, setUnfolded] = useState(false), [tab, setTab] = useState<Tab>('camiones');
   const map = useRef<FleetMapHandle>(null), [mapReady, setMapReady] = useState(false), framed = useRef(false), card = useRef<HTMLDivElement>(null), listButton = useRef<HTMLDivElement>(null);
   const trails = useTrails().data ?? NONE, trucks = live.trucks ?? NONE, truck = trucks.find((t) => t.truckId === selected) ?? null, tripId = truck?.tripId ?? null;
   const track = useQuery({ queryKey: ['track', tripId], enabled: !!tripId, refetchInterval: 30_000, queryFn: ({ signal }) => api.get<Track>(`/trips/${tripId}/track`, undefined, signal) });
@@ -140,12 +139,12 @@ export function Control() {
   useEffect(() => { if (greeted.current || !wide || !admin) return; greeted.current = true; setPanel('proveedores'); }, [wide, admin]);
   const scoped = useMemo(() => (provider ? trucks.filter((t) => t.providerId === provider.id) : trucks), [trucks, provider]);
   const listed = useMemo(() => scoped.filter((t) => matches(t, filter)).sort((a, b) => Number(!!b.tripId) - Number(!!a.tripId) || byName(a, b)), [scoped, filter]);
-  // El elegido queda siempre a la vista, aunque el filtro lo deje afuera.
-  const shown = useMemo(() => (listed.length === trucks.length ? trucks : trucks.filter((t) => t.truckId === selected || listed.includes(t))), [trucks, listed, selected]);
+  // En el mapa van solo los que están en viaje. Uno sin viaje se ve únicamente si se lo eligió en la lista.
+  const shown = useMemo(() => trucks.filter((t) => t.truckId === selected || (t.tripId !== null && listed.includes(t))), [trucks, listed, selected]);
   const shownIds = shown.map((t) => t.truckId).join();
   const lines = useMemo(() => { const ids = new Set(shownIds.split(',')); return pref.trails ? trails.filter((t) => ids.has(t.truckId)) : NONE; }, [trails, shownIds, pref.trails]);
   const active = useMemo(() => places?.filter((p) => p.active) ?? NONE, [places]);
-  const padding = useMemo(() => (wide ? { top: 92, right: 372, bottom: 92, left: panel || found ? 376 : 16 } : phone ? { top: 124, right: 16, bottom: 190, left: 16 } : { top: 84, right: 16, bottom: 300, left: 16 }), [wide, phone, panel, found]);
+  const padding = useMemo(() => (wide ? { top: 92, right: 372, bottom: 92, left: panel || found ? 376 : 16 } : phone ? phonePadding(sheet) : { top: 84, right: 16, bottom: 300, left: 16 }), [wide, phone, panel, found, sheet]);
   const view = useRef<MapViewState | null>(null), near = useCallback(() => { const b = view.current?.bounds; return b ? { lat: (b[1] + b[3]) / 2, lon: (b[0] + b[2]) / 2 } : null; }, []);
   const onView = useCallback((v: MapViewState) => { view.current = v; }, []);
   const attach = useCallback((h: FleetMapHandle | null) => { map.current = h; setMapReady(!!h); }, []), loaded = !!live.trucks;
@@ -183,6 +182,9 @@ export function Control() {
   const [mark, setMark] = useState<Spot | null>(null), [picking, setPicking] = useState<{ done: (s: Spot) => void } | null>(null);
   useEffect(() => { if (!starting) setPicking(null); }, [starting]);
   const goal = useMemo(() => { const lat = truck?.tripId ? truck.destinationLat : null, lon = truck?.destinationLon; return lat != null && lon != null && !active.some((p) => Math.abs(p.lat - lat) < 0.0005 && Math.abs(p.lon - lon) < 0.0005) ? { lat, lon } : null; }, [truck?.tripId, truck?.destinationLat, truck?.destinationLon, active]);
+  // El teléfono del que va a salir: el mapa abre ahí, como en la app.
+  const [spot, setSpot] = useState<Spot | null>(null), centred = useRef(false);
+  useEffect(() => { if (!spot || !mapReady || !loaded || arriving || centred.current) return; centred.current = true; if (!selected && !trucks.some((t) => t.tripId)) map.current?.flyTo(spot.lat, spot.lon, 15); }, [spot, mapReady, loaded, arriving]); // eslint-disable-line react-hooks/exhaustive-deps
   const guide = useGuide(truck, own && truck?.truckId === own ? fix : null);
   const pin = found ? (found.home ? null : found) : mark ?? goal;
   // Enlaces de otras pantallas: ver un camión en vivo o abrir la salida. Se usan una vez.
@@ -194,7 +196,7 @@ export function Control() {
     framed.current = true; setParams({}, { replace: true });
     if (lat && lon && Math.abs(at.lat) <= 90 && Math.abs(at.lon) <= 180) { setSelected(null); setFollow(false); goTo({ ...at, name: name.join(',') || 'Punto del aviso', kind: 'OTRO', detail: '' }); }
   }, [point, mapReady]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!wanted && !begin) return; if (wanted) followTruck(wanted); if (begin) setStarting(true); setParams({}, { replace: true }); }, [wanted, begin, followTruck, setParams]);
+  useEffect(() => { if (!wanted && !begin) return; if (wanted) followTruck(wanted); if (begin) { setBegun((n) => n + 1); if (!phone) setStarting(true); } setParams({}, { replace: true }); }, [wanted, begin, followTruck, setParams, phone]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return;
@@ -207,44 +209,46 @@ export function Control() {
   const select = (id: string | null) => { setSelected(id); setFollow(false); if (id || phone) setUnfolded(false); };
   const home = () => { setSelected(null); setFound(null); setFilter('TODOS'); setProvider(null); lastFilter.current = 'TODOS '; map.current?.home(); };
   const tabs = [{ value: 'camiones' as const, label: 'Camiones' }, ...(admin ? [{ value: 'proveedores' as const, label: 'Proveedores' }] : []), ...(me.can('dashboard.view') ? [{ value: 'resumen' as const, label: 'Resumen' }] : [])];
-  // Mientras se sale, se mira un destino o se busca, la hoja deja el lugar.
-  const away = starting || !!done || !!found || searching;
   const fold = { open: wide || unfolded, onToggle: () => setUnfolded((x) => !x) };
+  const placeCard = found && <PlaceCard key={`${found.lat},${found.lon}`} found={found} trucks={trucks} onClose={() => setFound(null)} onSaved={(placeId, home) => setFound({ ...found, placeId, home, detail: home ? 'Casa central' : found.detail })} onTruck={(id) => { setFound(null); select(id); }} />;
+  const status = <DataStatus connected={live.connected} failed={!!live.error} lastData={live.lastData} updatedAt={live.updatedAt} inTrip={trucks.some((t) => t.tripId)} />;
   return (
     <div ref={root} className="glass h-full">
       <h1 className="sr-only">Centro de control</h1>
-      <MapView bare ref={attach} className="absolute inset-0" trucks={shown} selectedTruckId={selected} onSelectTruck={select} places={active} trails={lines} pois={pois} onPickPoi={setFound} pin={pin} guide={guide} onPickLocation={picking ? (lat, lon) => { const { done } = picking; setPicking(null); done({ lat, lon }); } : undefined} follow={follow} onFollowEnd={() => setFollow(false)} padding={padding} onView={onView} track={tripId ? track.data ?? null : null} stops={tripId ? trip.data?.stops ?? NONE : NONE} />
+      <MapView bare ref={attach} className="absolute inset-0" trucks={shown} selectedTruckId={selected} onSelectTruck={pinning ? undefined : select} places={active} trails={lines} pois={pois} onPickPoi={pinning ? undefined : setFound} pin={pin} me={spot} guide={guide} onPickLocation={picking ? (lat, lon) => { const { done } = picking; setPicking(null); done({ lat, lon }); } : undefined} follow={follow && !pinning} onFollowEnd={() => setFollow(false)} padding={padding} onView={onView} track={tripId ? track.data ?? null : null} stops={tripId ? trip.data?.stops ?? NONE : NONE} />
 
-      {phone ? <>
-        <Sheet label={truck ? `Camión ${fullName(truck)}` : 'Flota'} open={unfolded && !away} away={away} onOpen={setUnfolded} peek={<Peek trucks={live.trucks} truck={truck} open={unfolded} onToggle={() => setUnfolded((x) => !x)} onBack={() => { setSelected(null); setFollow(false); }} />}>
-          <div ref={card} className="flex min-h-0 flex-1 flex-col">{truck ? <TruckCard bare t={truck} trip={trip.data} now={now} open fold={null} onBack={() => setSelected(null)} /> : <>
-            {tabs.length > 1 && <div className="mb-2 shrink-0 tira"><Segmented label="Qué ver" value={tab} options={tabs} onChange={(v) => { setTab(v); setProvider(null); }} /></div>}
-            <div className={cx('flex min-h-0 flex-col [&>header]:hidden', tab === 'resumen' ? 'overflow-y-auto pb-2' : '-mx-2')} style={tab === 'camiones' ? { height: Math.max(3, listed.length) * 60 } : undefined}>
+      {phone ? <PhoneControl map={map} trucks={trucks} loaded={!!live.trucks} error={live.error ? <ErrorState compact error={live.error} retry={live.refetch} /> : null} truck={truck} trip={trip.data} now={now} places={active} near={near} onSelect={select} onFollowTrip={followTruck} follow={follow} onFollow={setFollow} onHome={home}
+        guide={guide} onGuide={() => { setFollow(false); map.current?.showGuide(); }} onHere={setSpot} onMark={setMark} onPicking={onPicking} sheet={sheet} onSheet={setSheet} status={status} begin={begun}
+        searching={searching} top={<><SearchBox inputRef={input} trucks={trucks} places={active} near={near} onOpen={setSearching} onTruck={(id) => { setFound(null); select(id); }} onPlace={goTo} />{!searching && !found && <FilterChips trucks={scoped} value={filter} onChange={setFilter} provider={provider?.name ?? null} onClearProvider={() => setProvider(null)} />}</>}
+        place={found && <div className="[&_.panel]:!bg-transparent [&_.panel]:!p-0 [&_.panel]:!shadow-none">{placeCard}</div>}
+        explorer={(close) => <>
+            {tabs.length > 1 && <div className="shrink-0 tira"><Segmented label="Qué ver" value={tab} options={tabs} onChange={(v) => { setTab(v); setProvider(null); }} /></div>}
+            {tab === 'camiones' && <div className="mt-3 shrink-0"><FilterChips trucks={scoped} value={filter} onChange={setFilter} provider={provider?.name ?? null} onClearProvider={() => setProvider(null)} /></div>}
+            <div className={cx('mt-3 flex min-h-0 flex-1 flex-col rounded-[24px] bg-(--m-card) shadow-(--m-sombra) [&>header]:hidden', tab === 'resumen' ? 'overflow-y-auto p-4' : 'overflow-hidden py-2')}>
               {tab === 'resumen' ? <Summary trucks={live.trucks} error={live.error} retry={live.refetch} open onToggle={() => { /* sin plegar */ }} onFilter={(f, p) => { setFilter(f); setProvider(p ?? null); setTab('camiones'); }} />
-                : tab === 'proveedores' ? (providers.data ? <ProviderList rows={rows} trucks={trucks} openId={provider?.id ?? null} selected={selected} onClose={() => setTab('camiones')} onOpen={(p) => { setFilter('TODOS'); setProvider(p); }} onSelect={select} /> : providers.error ? <ErrorState error={providers.error} retry={providers.refetch} /> : <Loading />)
-                : live.trucks ? <TruckList oneProvider={!!provider || !me.can('dashboard.view')} trucks={listed} selected={selected} onSelect={select} now={now} /> : live.error ? <ErrorState error={live.error} retry={live.refetch} /> : <Loading />}
-            </div></>}</div>
-        </Sheet>
-        <MapButtons hidden={unfolded || away} follow={truck?.tripId ? follow : null} onFollow={() => setFollow(!follow)} onHome={home} />
-      </> : <section data-in="right" data-tarjeta aria-label={truck ? `Camión ${fullName(truck)}` : 'Resumen de camiones'} className={cx('panel absolute z-10 overflow-y-auto overflow-x-hidden p-5 ancho:right-4 ancho:top-1/2 ancho:max-h-[calc(100%-184px)] ancho:w-[340px] ancho:-translate-y-1/2 angosto:inset-x-4 angosto:bottom-[194px] angosto:max-h-[calc(100%-412px)]', panel && !found && 'angosto:hidden')}>
+                : tab === 'proveedores' ? (providers.data ? <ProviderList rows={rows} trucks={trucks} openId={provider?.id ?? null} selected={selected} onClose={() => setTab('camiones')} onOpen={(p) => { setFilter('TODOS'); setProvider(p); }} onSelect={(id) => { select(id); close(); }} /> : providers.error ? <ErrorState error={providers.error} retry={providers.refetch} /> : <Loading />)
+                : live.trucks ? <TruckList oneProvider={!!provider || !me.can('dashboard.view')} trucks={listed} selected={selected} onSelect={(id) => { select(id); close(); }} now={now} /> : live.error ? <ErrorState error={live.error} retry={live.refetch} /> : <Loading />}
+            </div>
+        </>} />
+      : <section data-in="right" data-tarjeta aria-label={truck ? `Camión ${fullName(truck)}` : 'Resumen de camiones'} className={cx('panel absolute z-10 overflow-y-auto overflow-x-hidden p-5 ancho:right-4 ancho:top-1/2 ancho:max-h-[calc(100%-184px)] ancho:w-[340px] ancho:-translate-y-1/2 angosto:inset-x-4 angosto:bottom-[194px] angosto:max-h-[calc(100%-412px)]', panel && !found && 'angosto:hidden')}>
         <div ref={card}>{truck ? <TruckCard t={truck} trip={trip.data} now={now} open={fold.open} fold={<Fold {...fold} />} onBack={() => setSelected(null)} />
           : <Summary trucks={live.trucks} error={live.error} retry={live.refetch} onFilter={(f, p) => { setFilter(f); setProvider(p ?? null); setFound(null); setPanel('camiones'); }} {...fold} />}</div>
       </section>}
 
-      <div className="pointer-events-none absolute z-20 flex flex-col gap-2.5 [&>*]:pointer-events-auto ancho:bottom-[100px] ancho:left-4 ancho:top-[92px] ancho:w-[344px] angosto:inset-x-4 angosto:bottom-[88px] angosto:top-[76px] max-md:!bottom-[calc(var(--barra)+24px)] max-md:!top-[max(12px,env(safe-area-inset-top))]">
+      {!phone && <div className="pointer-events-none absolute z-20 flex flex-col gap-2.5 [&>*]:pointer-events-auto ancho:bottom-[100px] ancho:left-4 ancho:top-[92px] ancho:w-[344px] angosto:inset-x-4 angosto:bottom-[88px] angosto:top-[76px]">
         <SearchBox inputRef={input} trucks={trucks} places={active} near={near} onOpen={setSearching} onTruck={(id) => { setFound(null); select(id); }} onPlace={goTo} />
-        {!searching && !(phone && found) && <FilterChips trucks={scoped} value={filter} onChange={setFilter} provider={panel === 'proveedores' ? null : provider?.name ?? null} onClearProvider={() => setProvider(null)} />}
-        {!searching && found && <PlaceCard key={`${found.lat},${found.lon}`} found={found} trucks={trucks} onClose={() => setFound(null)} onSaved={(placeId, home) => setFound({ ...found, placeId, home, detail: home ? 'Casa central' : found.detail })} onTruck={(id) => { setFound(null); select(id); }} />}
-        {!searching && !found && !phone && panel && <Appear as="section" from={{ x: -28 }} key={panel === 'camiones' ? panel + (provider?.id ?? '') : panel} id="camiones" aria-label={panel === 'proveedores' ? 'Proveedores' : 'Lista de camiones'} className="panel flex min-h-0 flex-col overflow-hidden">
+        {!searching && <FilterChips trucks={scoped} value={filter} onChange={setFilter} provider={panel === 'proveedores' ? null : provider?.name ?? null} onClearProvider={() => setProvider(null)} />}
+        {!searching && placeCard}
+        {!searching && !found && panel && <Appear as="section" from={{ x: -28 }} key={panel === 'camiones' ? panel + (provider?.id ?? '') : panel} id="camiones" aria-label={panel === 'proveedores' ? 'Proveedores' : 'Lista de camiones'} className="panel flex min-h-0 flex-col overflow-hidden">
           {panel === 'proveedores' ? (providers.data ? <ProviderList rows={rows} trucks={trucks} openId={provider?.id ?? null} selected={selected} onClose={closePanel} onOpen={(p) => { setSelected(null); setFilter('TODOS'); setProvider(p); }} onSelect={(id) => { select(id === selected ? null : id); if (!wide) setPanel(null); }} /> : providers.error ? <ErrorState error={providers.error} retry={providers.refetch} /> : <Loading />)
             : <>
               <header className="flex items-center justify-between py-1.5 pl-5 pr-2"><h2 className="eyebrow">Camiones · {listed.length}</h2><IconButton label="Cerrar lista" onClick={closePanel}><X size={17} aria-hidden /></IconButton></header>
               {live.trucks ? <TruckList oneProvider={!!provider} trucks={listed} selected={selected} onSelect={(id) => { select(id === selected ? null : id); if (!wide) setPanel(null); }} now={now} /> : live.error ? <ErrorState error={live.error} retry={live.refetch} /> : <Loading />}
             </>}
         </Appear>}
-      </div>
+      </div>}
 
-      <Drive guide={guide} onGuide={() => { setFollow(false); map.current?.showGuide(); }} picking={!!picking} onMark={setMark} onPickOnMap={(done) => setPicking({ done })} onCancelPick={() => setPicking(null)} trucks={trucks} selected={truck} open={starting} onOpen={setStarting} onFollowTrip={followTruck} follow={follow} onFollow={setFollow} covered={unfolded || !!found || searching} />
+      {!phone && <Drive guide={guide} onGuide={() => { setFollow(false); map.current?.showGuide(); }} picking={!!picking} onMark={setMark} onPickOnMap={(done) => setPicking({ done })} onCancelPick={() => setPicking(null)} trucks={trucks} selected={truck} open={starting} onOpen={setStarting} onFollowTrip={followTruck} follow={follow} onFollow={setFollow} />}
 
       {!phone && <div className="pointer-events-none absolute inset-x-0 bottom-7 z-40 flex justify-center gap-2 px-2 [&>*]:pointer-events-auto">
         <div data-in="up" role="toolbar" aria-label="Mapa" className="panel flex items-center p-1.5">
@@ -256,7 +260,7 @@ export function Control() {
         </div>
         <div data-in="up" role="group" aria-label="Tipo de mapa" className="panel flex items-center p-1.5 max-md:hidden"><StyleButtons /></div>
       </div>}
-      <div className={cx('absolute z-10 ancho:bottom-7 ancho:right-4 angosto:left-4 angosto:top-[222px] max-md:!top-[calc(120px+env(safe-area-inset-top))]', !phone && panel && !found && 'angosto:hidden')}><DataStatus connected={live.connected} failed={!!live.error} lastData={live.lastData} updatedAt={live.updatedAt} inTrip={trucks.some((t) => t.tripId)} /></div>
+      {!phone && <div className={cx('absolute z-10 ancho:bottom-7 ancho:right-4 angosto:left-4 angosto:top-[222px]', panel && !found && 'angosto:hidden')}>{status}</div>}
     </div>
   );
 }

@@ -307,3 +307,14 @@ test('error 500: conserva todo y muestra el motivo', async () => {
   assert.equal(p.store.pendingCount(), 6);
   assert.match(p.engine.state().lastError!, /500/);
 });
+
+test('cambiar el destino en viaje: viaja como evento y no toca el inicio que se puede reenviar', async () => {
+  const s = new FakeServer(), p = phone(s), id = trip(p, 5), before = p.store.trip(id)!.payload;
+  p.store.changeDestination(id, { placeId: null, text: null, lat: -25.4, lon: -57.2 }, 'Portón 2');
+  assert.equal(p.store.trip(id)!.payload, before); assert.equal(p.store.trip(id)!.destination, 'Portón 2');
+  assert.deepEqual(p.store.movedTo(id), { placeId: null, text: 'Portón 2', lat: -25.4, lon: -57.2 }); assert.equal(p.store.movedTo('otro'), null);
+  assert.equal(await p.engine.sync(), 'AL_DIA');
+  const [e] = [...s.events.values()] as any[];
+  assert.deepEqual(e.destination, { placeId: null, text: 'Portón 2', lat: -25.4, lon: -57.2 }); assert.equal(e.note, 'Nuevo destino: Portón 2');
+  assert.equal(p.store.pendingCount(), 0);
+});

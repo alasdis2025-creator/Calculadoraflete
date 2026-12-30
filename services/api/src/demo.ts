@@ -8,12 +8,17 @@ import type { AppOptions } from './app.ts';
 import { hashPassword } from './auth.ts';
 import type { Me } from './auth.ts';
 import type { Ctx } from './context.ts';
-import type { Db } from './db.ts';
+import type { Db, Q } from './db.ts';
 import { handleSync } from './sync.ts';
 
-export type Dest = 'cde' | 'ovi' | 'enc';
+export type Dest = 'cde' | 'ovi' | 'enc' | 'con' | 'pjc' | 'pil' | 'fil' | 'sgu' | 'eca' | 'vil' | 'san';
+/** De dónde a dónde va cada ruta. */
+export const TOWNS: Record<Dest, [from: string, to: string]> = {
+  cde: ['San Lorenzo', 'Ciudad del Este'], ovi: ['San Lorenzo', 'Coronel Oviedo'], enc: ['San Lorenzo', 'Encarnación'], con: ['San Lorenzo', 'Concepción'], pjc: ['Concepción', 'Pedro Juan Caballero'], pil: ['San Lorenzo', 'Pilar'],
+  fil: ['San Lorenzo', 'Filadelfia'], sgu: ['Ciudad del Este', 'Salto del Guairá'], eca: ['Encarnación', 'Ciudad del Este'], vil: ['San Lorenzo', 'Villarrica'], san: ['San Lorenzo', 'San Estanislao'],
+};
 /** Viaje de la demo que sigue avanzando. `still`: detenido, comunica sin moverse. */
-export interface Moving { tripId: string; truckId: string; driverId: string; userId: string; dest: Dest; still?: boolean; /** Termina al llegar, en vez de volver. */ once?: boolean }
+export interface Moving { tripId: string; truckId: string; driverId: string; userId: string; dest: Dest; still?: boolean; /** Hasta cuándo sigue detenido. */ until?: number; /** Al llegar termina el viaje y sale otro de vuelta. */ once?: boolean; /** -1: va de vuelta. */ dir?: 1 | -1 }
 export interface DemoOptions { db: Db; password: string; /** Antepuesto a los usuarios, para no chocar con los reales. */ prefix?: string; log?: (s: string) => void; app?: Partial<AppOptions> }
 const R = 6_371_008.8, rad = Math.PI / 180;
 const dist = (a: number[], b: number[]) => { const x = (b[1]! - a[1]!) * rad * Math.cos(((a[0]! + b[0]!) / 2) * rad), y = (b[0]! - a[0]!) * rad; return Math.hypot(x, y) * R; };
@@ -129,33 +134,63 @@ function locate(d: Dest, at: [number, number]): number {
   return s;
 }
 export const routeLength = (d: Dest) => LINES[d].cum.at(-1)!;
-export const routeEnd = (d: Dest) => { const [lat, lon] = LINES[d].line.at(-1)!; return { lat, lon }; };
+export const routeEnd = (d: Dest, dir: 1 | -1 = 1) => { const [lat, lon] = LINES[d].line.at(dir > 0 ? -1 : 0)!; return { lat, lon }; };
 export function pointAt(d: Dest, s: number, dir: 1 | -1) {
   const { line, cum } = LINES[d]; let i = 0; while (i < line.length - 2 && cum[i + 1]! <= s) i++;
   const a = line[i]!, b = line[i + 1]!, f = (s - cum[i]!) / (cum[i + 1]! - cum[i]! || 1), h = Math.atan2((b[1] - a[1]) * Math.cos(a[0] * rad), b[0] - a[0]) / rad;
   return { lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f, heading: (h + (dir < 0 ? 180 : 0) + 360) % 360 };
 }
-/** Hace avanzar los viajes en curso de la demo hasta ahora. Al llegar, el camión vuelve por la misma ruta.
+/** Un viaje de prueba en curso sobre una de las rutas. */
+export async function demoTrip(q: Q, k: { providerId: string; truckId: string; driverId: string }, dest: Dest, dir: 1 | -1, started: Date): Promise<string> {
+  const id = randomUUID(), at = routeEnd(dest, dir > 0 ? -1 : 1), end = routeEnd(dest, dir), [a, b] = TOWNS[dest];
+  const [n] = await q.query("select coalesce(max(substr(code, 8)::int), 0) + 1 as n from trips where demo and code ~ '^PRUEBA-[0-9]+$'");
+  await q.query(`insert into trips(id, code, status, provider_id, truck_id, driver_id, origin_text, destination_text, destination_lat, destination_lon, started_at, start_lat, start_lon, created_at, received_at, dirty, demo)
+    values ($1,$2,'EN_CURSO',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$10,$10,true,true)`, [id, `PRUEBA-${String(n!.n).padStart(2, '0')}`, k.providerId, k.truckId, k.driverId, dir > 0 ? a : b, dir > 0 ? b : a, end.lat, end.lon, started, at.lat, at.lon]);
+  return id;
+}
+/** Llegó: sale de vuelta en un viaje nuevo. De cada camión quedan sus últimos dos viajes terminados, para no llenar la base. */
+async function comeBack(ctx: Ctx, m: Moving, arrived: number) {
+  await ctx.db.tx(async (q) => {
+    await q.query('select pg_advisory_xact_lock(7102)');
+    const [row] = await q.query(`select value from settings where key = 'demo' for update`), [was] = await q.query('select provider_id, status from trips where id = $1', [m.tripId]);
+    // Entretanto se pudo quitar la demostración o salir de verdad con el camión.
+    if (!row || !was || was.status === 'ANULADO' || (await q.query(`select 1 from trips where truck_id = $1 and (status = 'EN_CURSO' or not demo) limit 1`, [m.truckId]))[0]) return;
+    const dir = m.dir === -1 ? 1 : -1, tripId = await demoTrip(q, { providerId: was.provider_id, truckId: m.truckId, driverId: m.driverId }, m.dest, dir, new Date(arrived + 60_000));
+    await q.query(`update settings set value = $1::jsonb, updated_at = now() where key = 'demo'`, [JSON.stringify({ ...row.value, moving: row.value.moving.map((x: Moving) => (x.tripId === m.tripId ? { ...m, tripId, dir } : x)) })]);
+    const old = (await q.query(`select id from trips where demo and truck_id = $1 and status = 'FINALIZADO' order by started_at desc offset 2`, [m.truckId])).map((r) => r.id);
+    if (!old.length) return;
+    for (const t of ['alerts', 'stops', 'trip_events', 'gps_points']) await q.query(`delete from ${t} where trip_id = any($1::uuid[])`, [old]);
+    await q.query('update messages set trip_id = null where trip_id = any($1::uuid[])', [old]);
+    await q.query('delete from trips where demo and id = any($1::uuid[])', [old]);
+  });
+}
+/** Hace avanzar los viajes en curso de la demo hasta ahora. Al llegar, el camión vuelve por la misma ruta en un viaje nuevo.
  *  Solo mientras alguien usa el sistema: con nadie mirando no llena la base. Sigue donde estaba aunque el servidor se haya reiniciado. */
 export async function moveDemo(ctx: Ctx, progress: Progress): Promise<void> {
   const [row] = await ctx.db.query(`select value from settings where key = 'demo'`), moving = (row?.value?.moving ?? []) as Moving[], now = +ctx.now();
   if (!moving.length || !(await ctx.db.query('select 1 from sessions where revoked_at is null and last_seen_at > $1 limit 1', [new Date(now - WATCHED_MS)]))[0]) return;
-  for (const m of moving) {
-    const [last] = await ctx.db.query(`select p.seq, p.lat, p.lon, p.device_time from gps_points p join trips t on t.id = p.trip_id where p.trip_id = $1 and t.status = 'EN_CURSO' order by p.device_time desc, p.seq desc limit 1`, [m.tripId]);
+  for (const x of moving) {
+    const [last] = await ctx.db.query(`select coalesce(p.seq, 0) as seq, coalesce(p.lat, t.start_lat) as lat, coalesce(p.lon, t.start_lon) as lon, coalesce(p.device_time, t.started_at) as device_time from trips t left join gps_points p on p.trip_id = t.id where t.id = $1 and t.status = 'EN_CURSO' order by p.device_time desc, p.seq desc limit 1`, [x.tripId]);
     if (!last) continue;
+    const m = { ...x, still: Boolean(x.still) && !(x.until && now > x.until) }, dir = m.dir ?? 1;
     let t = Math.max(+last.device_time, now - MAX_BACK_MS), seq = last.seq as number; const every = (m.still || now - t > 120_000 ? SLOW_STEP_S : STEP_S) * 1000, points: GpsPoint[] = [];
-    const total = LINES[m.dest].cum.at(-1)!, at = progress.get(m.tripId) ?? { s: locate(m.dest, [last.lat, last.lon]), dir: 1 as 1 | -1 };
+    const total = LINES[m.dest].cum.at(-1)!, at = progress.get(m.tripId) ?? { s: locate(m.dest, [last.lat, last.lon]), dir };
+    const arrived = (s: number) => (dir > 0 ? s >= total : s <= 0);
     while (t + every <= now) {
       t += every;
       if (!m.still) { at.s += at.dir * (KMH / 3.6) * (every / 1000); if (at.s >= total) { at.s = total; at.dir = -1; } else if (at.s <= 0) { at.s = 0; at.dir = 1; } }
       const p = m.still ? { lat: last.lat as number, lon: last.lon as number, heading: 0 } : pointAt(m.dest, at.s, at.dir);
       points.push({ id: randomUUID(), tripId: m.tripId, truckId: m.truckId, seq: ++seq, lat: p.lat, lon: p.lon, deviceTime: new Date(t).toISOString(), accuracyM: 6, speedMps: m.still ? 0 : KMH / 3.6, headingDeg: p.heading, altitudeM: 150, source: 'APP_ANDROID', batteryPct: 85, online: true, mocked: false });
-      if (m.once && !m.still && at.s >= total) break;
+      if (m.once && !m.still && arrived(at.s)) break;
     }
     if (!points.length) continue;
     const me: Me = { id: m.userId, username: 'demo', fullName: 'DEMO', role: 'CONDUCTOR', driverId: m.driverId, providerId: null, privacyAcceptedAt: null };
     await handleSync(ctx, me, { batchId: randomUUID(), deviceId: 'demo', sentAt: new Date(now).toISOString(), pendingAfter: 0, starts: [], points, events: [], finishes: [] });
     progress.set(m.tripId, at);
-    if (m.once && !m.still && at.s >= total) await handleSync(ctx, me, { batchId: randomUUID(), deviceId: 'demo', sentAt: new Date(now).toISOString(), pendingAfter: 0, starts: [], points: [], events: [], finishes: [{ tripId: m.tripId, finishedAt: points.at(-1)!.deviceTime, odometerEndKm: null, notes: null, lastSeq: seq }] });
+    if (m.once && !m.still && arrived(at.s)) {
+      progress.delete(m.tripId);
+      await handleSync(ctx, me, { batchId: randomUUID(), deviceId: 'demo', sentAt: new Date(now).toISOString(), pendingAfter: 0, starts: [], points: [], events: [], finishes: [{ tripId: m.tripId, finishedAt: points.at(-1)!.deviceTime, odometerEndKm: null, notes: null, lastSeq: seq }] });
+      await comeBack(ctx, x, Date.parse(points.at(-1)!.deviceTime));
+    }
   }
 }

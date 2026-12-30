@@ -1,3 +1,5 @@
+import { haversineM } from './gps/geo.ts';
+
 /** Enlaces gratis a Google Maps y Waze: sin clave ni cuenta. Abren la app si está instalada; si no, la web. */
 export interface LatLon { lat: number; lon: number }
 /** Destino para abrir: coordenadas del lugar o, si no hay, el texto que se escribió. */
@@ -9,6 +11,8 @@ export function mapTarget(lat: number | null | undefined, lon: number | null | u
   // Solo el nombre puede llevar a otro país.
   return text?.trim() ? `${text.trim()}, Paraguay` : null;
 }
+/** Un lugar corrido unos metros se sigue llamando igual. Un punto que no tiene nombre propio lo busca de nuevo. `from` null: solo estaba escrito. */
+export const sameName = (name: string, from: LatLon | null, to: LatLon): boolean => Boolean(name.trim()) && !/^(Cerca de |Punto en el mapa$)/.test(name) && (!from || haversineM(from, to) <= 400);
 /** `from` ausente = desde donde está quien lo abre. */
 export function googleMapsUrl(to: MapTarget, from?: LatLon | null): string {
   const q = new URLSearchParams({ api: '1', ...(from ? { origin: at(from) } : {}), destination: typeof to === 'string' ? to : at(to), travelmode: 'driving' });

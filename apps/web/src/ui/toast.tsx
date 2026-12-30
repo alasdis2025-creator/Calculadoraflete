@@ -67,6 +67,6 @@ export function Toasts() {
   const list = useSyncExternalStore(subscribe, () => items), news = useSyncExternalStore(subscribe, () => notices);
   return <>
     <div role="log" aria-label="Avisos" aria-live="polite" className="pointer-events-none fixed inset-x-4 top-[90px] z-50 flex flex-col items-center angosto:top-16 max-md:top-[calc(68px+env(safe-area-inset-top))]">{news.map((n) => <News key={n.id} n={n} />)}</div>
-    <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center max-md:bottom-[calc(var(--barra)+92px)]">{list.map((x) => <Done key={x.id} {...x} />)}</div>
+    <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center max-md:bottom-[calc(var(--barra)+var(--asoma)+20px)]">{list.map((x) => <Done key={x.id} {...x} />)}</div>
   </>;
 }

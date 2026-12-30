@@ -24,6 +24,7 @@ export const SFinish = z.object({ tripId: uid, finishedAt: time, odometerEndKm: 
 export const SEvent = z.object({
   id: uid, tripId: uid, kind: z.enum(['INCIDENCIA', 'OBSERVACION', 'GPS_PERDIDO', 'GPS_RECUPERADO', 'RED_PERDIDA', 'RED_RECUPERADA', 'APP_REINICIADA', 'PERMISO_REVOCADO']),
   occurredAt: time, lat: lat.nullable(), lon: lon.nullable(), note: note(2000),
+  /** Nuevo destino del viaje. */ destination: z.object({ placeId: uid.nullable(), text: note(200), lat: lat.nullable(), lon: lon.nullable() }).nullish(),
 });
 /** Los ítems se validan de a uno en sync.ts: uno malo no frena al resto del lote. */
 export const SBatch = z.object({

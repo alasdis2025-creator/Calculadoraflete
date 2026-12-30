@@ -1,6 +1,9 @@
 import { ahead, ARRIVED_M, measured, progress, strayed } from '@alas/core/guide';
 import type { Route, RoutePath } from '@alas/core/guide';
 
+/** El trayecto guardado y cuánto se anduvo: los usan la pantalla y la notificación del viaje. */
+export const GUIDE_KEY = 'trayecto', GUIDE_AT = 'trayecto_m';
+export const guideTarget = (tripId: string, to: { lat: number; lon: number }): string => `${tripId} ${to.lat} ${to.lon}`;
 const AGAIN_MS = 15_000, RETRY_MS = 30_000, NO_WAY_MS = 5 * 60_000;
 export interface GuideView { /** Cambia cuando hay que volver a dibujarlo. */ key: string; line: [number, number][]; leftM: number; leftS: number }
 export interface Saved { path: RoutePath; m: number }

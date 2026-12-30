@@ -9,7 +9,7 @@ export function History() {
   const trucks = rt.bootstrap()?.trucks, trips = rt.store.trips(rt.session?.user.driverId ?? '');
   const waiting = new Set(rt.store.db.all<{ id: string }>(`SELECT id FROM trips WHERE sync <> 1 UNION SELECT trip_id FROM points WHERE sync <> 1 UNION SELECT trip_id FROM events WHERE sync <> 1 UNION SELECT trip_id FROM finishes WHERE sync <> 1`).map((r) => r.id));
   return (
-    <Page title="Historial">
+    <Page title="Viajes" tab>
       {trips.length ? trips.map((t) => { const late = !t.active && waiting.has(t.id); return (
         <Card key={t.id} onPress={() => (t.active ? home() : go({ name: 'recorrido', tripId: t.id }))}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>

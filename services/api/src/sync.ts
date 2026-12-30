@@ -62,8 +62,15 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
     reject(raw, 'DATO_INVALIDO', r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ').slice(0, 300));
     return [];
   });
+  // De un viaje que el Administrador borró no se guarda nada más: se confirma para que el teléfono no insista.
   const starts = parseAll(b.starts, SStart, 'id').sort((x, y) => ms(x.startedAt) - ms(y.startedAt)), points = parseAll(b.points, SPoint, 'id');
   const events = parseAll(b.events, SEvent, 'id'), finishes = parseAll(b.finishes, SFinish, 'tripId').sort((x, y) => ms(x.finishedAt) - ms(y.finishedAt));
+  const sent = [...new Set([...starts.map((s) => s.id), ...[...points, ...events, ...finishes].map((x) => x.tripId)].filter((x): x is string => !!x))];
+  const erased = new Set((await q.query('select id from deleted_trips where id = any($1::uuid[])', [sent])).map((r) => r.id as string)), ignored: SyncAck['acked'] = { starts: [], points: [], events: [], finishes: [] };
+  if (erased.size) {
+    const drop = <T>(list: T[], trip: (x: T) => string | null, key: (x: T) => string, to: string[]) => { for (let i = list.length - 1; i >= 0; i--) if (erased.has(trip(list[i]!) ?? '')) to.push(key(list.splice(i, 1)[0]!)); };
+    drop(starts, (x) => x.id, (x) => x.id, ignored.starts); drop(points, (x) => x.tripId, (x) => x.id, ignored.points); drop(events, (x) => x.tripId, (x) => x.id, ignored.events); drop(finishes, (x) => x.tripId, (x) => x.tripId, ignored.finishes);
+  }
   /** Aísla un ítem: si la base lo rechaza, se deshace solo eso. Un interbloqueo sí corta todo, para repetir la transacción. */
   const guard = async (fn: () => Promise<void>): Promise<string | null> => {
     await q.query('savepoint item');
@@ -115,7 +122,10 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
   }
   for (const e of events) {
     if (!own(e.id, trips.get(e.tripId))) continue;
-    const err = await guard(async () => { await q.query('insert into trip_events(id, trip_id, kind, occurred_at, received_at, lat, lon, note) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (id) do nothing', [e.id, e.tripId, e.kind, e.occurredAt, now, e.lat, e.lon, e.note]); });
+    const err = await guard(async () => {
+      const isNew = await q.query('insert into trip_events(id, trip_id, kind, occurred_at, received_at, lat, lon, note) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (id) do nothing returning id', [e.id, e.tripId, e.kind, e.occurredAt, now, e.lat, e.lon, e.note]);
+      if (isNew.length && e.destination) await moveDestination(e.tripId, e.destination);
+    });
     if (err) { reject(e.id, 'NO_GUARDADO', NOT_STORED + err); continue; }
     const [r] = await q.query('select trip_id from trip_events where id = $1', [e.id]);
     if (r!.trip_id === e.tripId) acked.events.push(e.id); else reject(e.id, 'ID_EN_USO', 'Ese identificador ya pertenece a otro evento.');
@@ -139,7 +149,7 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
   }
   const back = (list: string[]) => list.map((i) => original.get(i) ?? i);
   const epoch = (await q.query("select value #>> '{}' as v from app_keys where name = 'epoch'"))[0]?.v as string | undefined;
-  const ack: SyncAck = { batchId: b.batchId, serverTime: now.toISOString(), acked: { starts: back(acked.starts), points: back(acked.points), events: back(acked.events), finishes: back(acked.finishes) }, rejected: rejected.map((r) => ({ ...r, id: original.get(r.id) ?? r.id })), config: settings.tracking, ...(epoch ? { epoch } : {}) };
+  const ack: SyncAck = { batchId: b.batchId, serverTime: now.toISOString(), acked: { starts: back([...acked.starts, ...ignored.starts]), points: back([...acked.points, ...ignored.points]), events: back([...acked.events, ...ignored.events]), finishes: back([...acked.finishes, ...ignored.finishes]) }, rejected: rejected.map((r) => ({ ...r, id: original.get(r.id) ?? r.id })), config: settings.tracking, ...(epoch ? { epoch } : {}) };
   return { ack, trucks: live.map((t) => t.truck_id as string) };
 
   function own(id: string, t: Row | undefined): Row | null {
@@ -155,6 +165,15 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
       on conflict (id) do nothing`, [JSON.stringify(list.map((p) => ({ ...p, phone: phone.get(p.tripId!) }))), now]);
   }
 
+  /** Un viaje que ya entró en un pago queda como se liquidó: el aviso se guarda igual entre sus eventos. */
+  async function moveDestination(tripId: string, d: NonNullable<z.infer<typeof SEvent>['destination']>) {
+    const [was] = await q.query('select destination_place_id, destination_text, destination_lat, destination_lon from trips t where id = $1 and not exists (select 1 from settlement_items i where i.trip_id = t.id)', [tripId]);
+    if (!was) return;
+    const [place] = d.placeId ? await q.query('select id from places where id = $1', [d.placeId]) : [], spot = !place && d.text && d.lat !== null && d.lon !== null;
+    if (!place && !d.text) return;
+    await q.query('update trips set destination_place_id = $2, destination_text = $3, destination_lat = $4, destination_lon = $5 where id = $1', [tripId, place?.id ?? null, place ? null : d.text, spot ? d.lat : null, spot ? d.lon : null]);
+    await audit(q, me, 'CAMBIAR_DESTINO', 'trips', tripId, { destinationPlaceId: was.destination_place_id, destinationText: was.destination_text, destinationLat: was.destination_lat, destinationLon: was.destination_lon }, { destinationPlaceId: place?.id ?? null, destinationText: place ? null : d.text, destinationLat: spot ? d.lat : null, destinationLon: spot ? d.lon : null });
+  }
   async function applyStart(s: Start) {
     if (s.driverId !== driverId) return reject(s.id, 'CONDUCTOR_DISTINTO', 'El viaje es de otro conductor.');
     const [dup] = await q.query('select driver_id, truck_id, status from trips where id = $1', [s.id]);
@@ -185,7 +204,7 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
     const planned = s.plannedTripId ? (await q.query(`select id from trips where id = $1 and status = 'PROGRAMADO' and driver_id = $2 and truck_id = $3 for update`, [s.plannedTripId, driverId, s.truckId]))[0] : null;
     if (!planned && dup) return reject(s.id, 'ID_EN_USO', 'El viaje programado es de otro conductor o camión.');
     // El viaje programado pasa a ser este mismo viaje y conserva su código.
-    if (planned) await q.query(`update trips set id = $1, status = 'EN_CURSO', provider_id = $2, truck_id = $3, driver_id = $4, origin_place_id = coalesce((select id from places where id = $5), origin_place_id), destination_place_id = coalesce((select id from places where id = $6), destination_place_id),
+    if (planned) await q.query(`update trips set id = $1, status = 'EN_CURSO', provider_id = $2, truck_id = $3, driver_id = $4, origin_place_id = coalesce((select id from places where id = $5), origin_place_id), destination_place_id = coalesce((select id from places where id = $6), case when $8::text is null then destination_place_id end),
       origin_text = coalesce($7, origin_text), destination_text = coalesce($8, destination_text), destination_lat = case when $8::text is null then destination_lat else $16::float8 end, destination_lon = case when $8::text is null then destination_lon else $17::float8 end, started_at = $9, start_lat = $10, start_lon = $11, odometer_start_km = $12, conflict_with = $13, review_reasons = $14::jsonb, received_at = $15, dirty = true
       where id = $18`, [...vals, planned.id]);
     else await q.query(`insert into trips(id, status, provider_id, truck_id, driver_id, origin_place_id, destination_place_id, origin_text, destination_text, started_at, start_lat, start_lon, odometer_start_km, conflict_with, review_reasons, received_at, destination_lat, destination_lon, dirty)

@@ -1,5 +1,5 @@
 import { DEFAULT_TRACKING } from '@alas/core/types';
-import type { DriverEvent, DriverEventKind, GpsPoint, LocationSource, TrackingConfig, TripFinish, TripStart } from '@alas/core/types';
+import type { DriverEvent, DriverEventKind, GpsPoint, LocationSource, TrackingConfig, TripDestination, TripFinish, TripStart } from '@alas/core/types';
 import { TrackAccumulator } from '@alas/core/gps';
 import { tx } from './db.ts';
 import type { Db } from './db.ts';
@@ -176,6 +176,17 @@ export class Store {
     this.db.run('INSERT INTO events(id, trip_id, kind, t_ms, payload) VALUES (?,?,?,?,?)', e.id, tripId, kind, atMs, JSON.stringify(e));
     return e;
   }
+  /** Cambia el destino de un viaje en curso. Viaja como un evento más: sin señal se guarda y llega después. El inicio, que pudo haberse enviado, no se toca. */
+  changeDestination(tripId: string, d: TripDestination, label: string): void {
+    tx(this.db, () => {
+      const p = this.lastPoint(tripId), at = this.deps.now(), name = text(label, 200) ?? 'Punto en el mapa';
+      const e: DriverEvent = { id: this.deps.uuid(), tripId, kind: 'OBSERVACION', occurredAt: iso(at), lat: p?.lat ?? null, lon: p?.lon ?? null, note: `Nuevo destino: ${name}`, destination: { ...d, text: d.placeId ? null : name } };
+      this.db.run('INSERT INTO events(id, trip_id, kind, t_ms, payload) VALUES (?,?,?,?,?)', e.id, tripId, e.kind, at, JSON.stringify(e));
+      this.db.run('UPDATE trips SET destination = ? WHERE id = ?', name, tripId);
+      this.set('destino', { tripId, d: { ...d, text: name } });
+    });
+  }
+  movedTo(tripId: string): TripDestination | null { const m = this.get<{ tripId: string; d: TripDestination }>('destino'); return m?.tripId === tripId ? m.d : null; }
   events(tripId: string): (DriverEvent & { sync: number })[] {
     return this.db.all<{ payload: string; sync: number }>('SELECT payload, sync FROM events WHERE trip_id = ? ORDER BY t_ms DESC, rowid DESC', tripId).map((r) => ({ ...JSON.parse(r.payload) as DriverEvent, sync: r.sync }));
   }
