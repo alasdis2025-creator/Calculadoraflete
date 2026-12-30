@@ -56,7 +56,7 @@ Prioridad de tarifas: camión → proveedor (primero la específica por ruta, de
 |---|---|---|
 | POST `/auth/login` `{username,password,deviceId?}` | — | `{ token, expiresAt, user:{id,username,fullName,role,driverId?,privacyAcceptedAt} }` |
 | POST `/auth/logout`, GET `/auth/me`, POST `/auth/privacy-accept` | todos | `/auth/me` incluye `odometer`: se trabaja con odómetro |
-| GET `/driver/bootstrap` | CONDUCTOR | `{ driver, trucks[], places[], plannedTrips[], activeTrip|null, config }` solo lo asignado. `trucks`: id, plate, brand, model, vehicleType, odometerRefKm. `places`: id, name, kind, lat, lon, radiusM. `plannedTrips` y `activeTrip`: `Trip` |
+| GET `/driver/bootstrap` | CONDUCTOR | `{ driver, trucks[], places[], plannedTrips[], activeTrip|null, config }`. `trucks`: los activos de su proveedor (id, plate, brand, model, vehicleType, size, odometerRefKm, `mine`: el que suele llevar, `inUse`: en viaje con otro conductor). `places`: id, name, kind, lat, lon, radiusM. `plannedTrips` y `activeTrip`: `Trip` |
 | POST `/sync` `SyncBatch` | CONDUCTOR | responde `SyncAck`; idempotente; máx. 500 puntos |
 | GET `/driver/trips` | CONDUCTOR | solo los propios |
 | GET `/dashboard` | A O F | `{ activeTrucks, tripsInProgress, stoppedTrucks, longStops, tripsFinished, distanceM, activeProviders, estimatedMinor:{PYG,USD}, openAlerts, pendingSync, tripsWithoutTariff, offlineAfterMin, generatedAt }` del mes en curso |

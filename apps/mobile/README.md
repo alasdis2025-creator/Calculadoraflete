@@ -133,7 +133,7 @@ Lo hace la oficina antes de entregarlo; la pantalla Ajustes muestra qué falta.
 1. Ubicación precisa y "Permitir todo el tiempo", notificaciones y batería sin restricciones.
 2. Xiaomi, Redmi y POCO: activar "Inicio automático". Huawei: "Inicio de aplicaciones", administrar manualmente. Samsung: sacar ALAS FLEET de "Aplicaciones en suspensión".
 3. Hora automática activada.
-4. Descargar con wifi las zonas de mapa que va a recorrer.
+4. Tocar «Preparar y entrar» con wifi: baja el mapa de la zona. Las otras zonas, en Ajustes → Mapas sin internet.
 
 Los nombres de los menús cambian según el modelo y la versión.
 

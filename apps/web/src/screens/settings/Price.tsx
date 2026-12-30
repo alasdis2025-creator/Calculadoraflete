@@ -15,11 +15,12 @@ import { FormDialog } from '../../ui/dialog.tsx';
 import { toast } from '../../ui/toast.tsx';
 
 /** Lo que cobra un camión, a la vista. Con permiso, se toca para cambiarlo. */
-export function PriceTag({ truck, onEdit, className }: { truck: Truck; onEdit?: ((t: Truck) => void) | undefined; className?: string }) {
+export function PriceTag({ truck, onEdit, className, short }: { /** El importe arriba y su unidad abajo, para lugares angostos. */ short?: boolean; truck: Truck; onEdit?: ((t: Truck) => void) | undefined; className?: string }) {
   const tariffs = useCatalog('tariffs').data, today = dayPy(api.now()), now = tariffs && priceFor(truck, tariffs, today), next = tariffs && nextPrice(truck, tariffs, today);
   if (!tariffs) return <NoData />;
-  const body = <><b className={cx('block truncate font-semibold tabular-nums', now ? 'text-ink-900' : 'text-amber-800')}>{now ? priceText(now.tariff, now.tariff.currency) : 'Sin precio'}</b>
-    <span className="block truncate text-meta text-ink-500">{next ? `${priceText(next, next.currency)} desde el ${date(next.validFrom)}` : now ? (now.own ? 'Precio propio' : `Precio ${now.level === 'GENERAL' ? 'general' : `por ${TARIFF_LEVEL[now.level].toLowerCase()}`}`) : onEdit ? 'Definir' : ''}</span></>;
+  const text = now ? priceText(now.tariff, now.tariff.currency) : '', [amount, unit] = text.split(' por ');
+  const body = <><b className={cx('block truncate font-semibold tabular-nums', now ? 'text-ink-900' : 'text-amber-800')}>{now ? (short ? amount : text) : 'Sin precio'}</b>
+    <span className="block truncate text-meta text-ink-500">{next ? `${priceText(next, next.currency)} desde el ${date(next.validFrom)}` : now && short ? `por ${unit}` : now ? (now.own ? 'Precio propio' : `Precio ${now.level === 'GENERAL' ? 'general' : `por ${TARIFF_LEVEL[now.level].toLowerCase()}`}`) : onEdit ? 'Definir' : ''}</span></>;
   return onEdit ? <button type="button" aria-label={`Precio por km de ${nameOf(named(truck))}`} onClick={() => onEdit(truck)} className={cx('max-w-full rounded-[10px] px-2.5 py-1 text-left leading-tight transition hover:bg-brand-50 active:scale-[.97]', className)}>{body}</button> : <span className={cx('block leading-tight', className)}>{body}</span>;
 }
 

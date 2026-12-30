@@ -11,7 +11,13 @@ test('cada rol llega solo a lo suyo', async () => {
   for (const u of ['/dashboard', '/live', '/sync', '/driver/bootstrap']) assert.equal(await st(null, u === '/sync' ? 'POST' : 'GET', u), 401, u);
   assert.equal(await st('oper', 'GET', '/settlements'), 403); assert.equal(await st('fin', 'GET', '/live'), 403); assert.equal(await st('oper', 'POST', '/providers', {}), 403); assert.equal(await st('fin', 'GET', '/users'), 403);
 });
-test('el conductor ve solo su camión', async () => { const b = await e.ok('chofer', 'GET', '/driver/bootstrap'); assert.deepEqual(b.trucks.map((t: any) => t.plate), ['AAA111']); });
+test('el conductor ve los camiones de su proveedor, el suyo primero, y ninguno de otro', async () => {
+  const plates = async () => (await e.ok('chofer', 'GET', '/driver/bootstrap')).trucks.map((t: any) => [t.plate, t.size, t.mine, t.inUse]);
+  assert.deepEqual(await plates(), [['AAA111', 'GRANDE', true, false]]);
+  const add = (plate: string, over = {}) => e.ok('admin', 'POST', '/trucks', { plate, providerId: e.prov.id, vehicleType: 'CAMION_MEDIANO', ...over });
+  await add('AAA000', { size: 'ABIERTO' }); await add('AAA999', { status: 'INACTIVO' });
+  assert.deepEqual(await plates(), [['AAA111', 'GRANDE', true, false], ['AAA000', 'ABIERTO', false, false]]);
+});
 test('la contraseña nunca sale ni queda en auditoría', async () => {
   const u = await e.ok('admin', 'POST', '/users', { username: 'Nueva', fullName: 'N', role: 'OPERADOR', password: 'otra-clave-larga' });
   const all = JSON.stringify([u, await e.ok('admin', 'GET', '/users'), await e.ok('admin', 'GET', '/audit')]); assert.doesNotMatch(all, /otra-clave-larga|scrypt|passwordHash/);

@@ -7,6 +7,7 @@ import { audit, loadSettings, raiseAlert } from './context.ts';
 import type { Ctx } from './context.ts';
 import { SBatch, SEvent, SFinish, SPoint, SStart } from './schemas.ts';
 import { ApiError } from './errors.ts';
+import { placeAt } from './field.ts';
 
 /** Viajes que parecían simultáneos solo porque este fin llegó después: si salieron más tarde, no había conflicto. */
 export async function releaseConflicts(q: Q, tripId: string, finishedAt: Date, now: Date, why = 'El viaje anterior había terminado antes; su cierre llegó después.') {
@@ -162,9 +163,12 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
       return;
     }
     // Asignación vigente al salir, no la de ahora: el teléfono pudo estar días sin conexión.
-    const [asg] = await q.query(`select provider_id, (valid_from <= $3 and (valid_to is null or valid_to > $3)) as vigente from truck_assignments
-      where truck_id = $1 and driver_id = $2 order by vigente desc, valid_from desc limit 1`, [s.truckId, driverId, s.startedAt]);
-    if (!asg) return reject(s.id, 'CAMION_NO_AUTORIZADO', 'Ese camión nunca estuvo asignado a este conductor.');
+    // Vale cualquier camión de su proveedor. Si después cambió de empresa, valen también los de la anterior: ese viaje se hizo y no se pierde.
+    const [asg] = await q.query(`with own as (select provider_id from drivers where id = $2),
+        past as (select nullif(before->>'providerId', '')::uuid as provider_id from audit_log where entity = 'drivers' and entity_id = $2::text)
+      select a.provider_id, (a.valid_from <= $3 and (a.valid_to is null or a.valid_to > $3)) and (a.driver_id is not distinct from $2 or a.provider_id in (select provider_id from own)) as vigente from truck_assignments a
+      where a.truck_id = $1 and (a.driver_id = $2 or a.provider_id in (select provider_id from own union select provider_id from past)) order by vigente desc, a.valid_from desc limit 1`, [s.truckId, driverId, s.startedAt]);
+    if (!asg) return reject(s.id, 'CAMION_NO_AUTORIZADO', 'Ese camión no es del proveedor de este conductor.');
     const reasons: string[] = [];
     if (!asg.vigente) reasons.push('CAMION_NO_ASIGNADO_AL_SALIR');
     if (ms(s.startedAt) > +now + FUTURE_MS) reasons.push('RELOJ_DEL_TELEFONO_ADELANTADO');
@@ -175,7 +179,9 @@ async function receive(ctx: Ctx, q: Q, me: Me, driverId: string, b: z.infer<type
     if (other) reasons.push('VIAJE_SIMULTANEO');
     // La ubicación acompaña al texto: un lugar de ALAS ya tiene la suya.
     const spot = !s.destinationPlaceId && !!s.destinationText && s.destinationLat != null && s.destinationLon != null;
-    const vals = [s.id, asg.provider_id, s.truckId, driverId, s.originPlaceId, s.destinationPlaceId, s.originText, s.destinationText, s.startedAt, s.startLat, s.startLon, s.odometerStartKm, other?.id ?? null, JSON.stringify(reasons), now, spot ? s.destinationLat : null, spot ? s.destinationLon : null];
+    // Sin origen elegido, sale de donde está: el lugar de ALAS que lo contiene, si hay.
+    const origin = !s.originPlaceId && !s.originText && s.startLat != null && s.startLon != null ? await placeAt(q, { lat: s.startLat, lon: s.startLon }) : null;
+    const vals = [s.id, asg.provider_id, s.truckId, driverId, s.originPlaceId ?? origin?.id ?? null, s.destinationPlaceId, s.originText, s.destinationText, s.startedAt, s.startLat, s.startLon, s.odometerStartKm, other?.id ?? null, JSON.stringify(reasons), now, spot ? s.destinationLat : null, spot ? s.destinationLon : null];
     const planned = s.plannedTripId ? (await q.query(`select id from trips where id = $1 and status = 'PROGRAMADO' and driver_id = $2 and truck_id = $3 for update`, [s.plannedTripId, driverId, s.truckId]))[0] : null;
     if (!planned && dup) return reject(s.id, 'ID_EN_USO', 'El viaje programado es de otro conductor o camión.');
     // El viaje programado pasa a ser este mismo viaje y conserva su código.

@@ -9,6 +9,9 @@ export interface FieldDef {
   /** Valor inicial al crear. */ initial?: string | boolean;
   /** Aparece según lo cargado en los otros. */ when?: (values: FormValues) => boolean;
   check?: (value: string) => string | null;
+  /** No hace falta para empezar: queda detrás de "Más datos". */ more?: boolean;
+  /** Lo que se guarda si queda vacío. */ empty?: string; /** Un valor guardado que en realidad es "todavía no está": se muestra vacío. */ blank?: (value: string) => boolean;
+  /** Se completa solo con lo escrito en los otros, hasta que alguien lo cambia. */ suggest?: (values: FormValues) => string;
 }
 export type FormValues = Record<string, string | boolean>;
 type Row = Record<string, unknown>;
@@ -28,7 +31,7 @@ export function toValues(fields: FieldDef[], row: Row | null): FormValues {
   return Object.fromEntries(fieldsFor(fields, row).map((f) => {
     if (!row) return [f.key, f.initial ?? (f.type === 'bool' ? true : '')];
     if (f.type === 'point') return [f.key, typeof row['lat'] === 'number' && typeof row['lon'] === 'number' ? pointText(row['lat'], row['lon']) : ''];
-    const v = row[f.key];
+    const v = f.blank?.(String(row[f.key] ?? '')) ? null : row[f.key];
     return [f.key, f.type === 'bool' ? !!v : f.type === 'number' || f.type === 'integer' ? toInput(v as string | number | null) : v === null || v === undefined ? '' : String(v)];
   }));
 }
@@ -55,7 +58,7 @@ function toBody(fields: FieldDef[], values: FormValues): Row {
     const v = values[f.key];
     if (typeof v === 'boolean') { body[f.key] = v; continue; }
     const s = f.type === 'password' ? v ?? '' : (v ?? '').trim();
-    if (f.type === 'point') { const p = parsePoint(s); if (p) { body['lat'] = p.lat; body['lon'] = p.lon; } } else if (f.type === 'password') { if (s) body[f.key] = s; } else if (!s) body[f.key] = null;
+    if (f.type === 'point') { const p = parsePoint(s); if (p) { body['lat'] = p.lat; body['lon'] = p.lon; } } else if (f.type === 'password') { if (s) body[f.key] = s; } else if (!s) body[f.key] = f.empty ?? null;
     else body[f.key] = f.type === 'number' || f.type === 'integer' ? Number(parseDecimal(s)) : s;
   }
   return body;

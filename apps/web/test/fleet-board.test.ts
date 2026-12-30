@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { boardOf, movesFor, UNIT, unitErrors, unitsBody } from '../src/lib/board.ts';
-import { buildBody, validate, type FieldDef } from '../src/lib/form.ts';
+import { boardOf, lacks, movesFor, UNIT, unitErrors, unitsBody, usernameFor } from '../src/lib/board.ts';
+import { nextNoPlate } from '../src/lib/fleet.ts';
+import { buildBody, toValues, validate, type FieldDef } from '../src/lib/form.ts';
+import { truckFields } from '../src/screens/settings/fields.ts';
 import { nextPrice, priceFor, priceWithoutOwn } from '../src/lib/truck-price.ts';
 import type { Driver, TariffRow, Truck } from '../src/lib/types.ts';
 import { noticeIcon } from '../src/chat/useNotices.tsx';
@@ -21,6 +23,22 @@ describe('tablero del proveedor', () => {
     const rows = [{ ...UNIT, plate: 'aaa 1', driverName: 'Ana' }, { ...UNIT, plate: 'AAA1', driverName: 'no va' }];
     expect(unitErrors(rows, 2, 1)).toEqual([{}, { plate: 'Repetida.' }]); expect(unitErrors([UNIT], 0, 1)).toEqual([{ driverName: 'Falta el nombre.' }]);
     expect(unitsBody(rows, 2, 1)).toEqual([{ plate: 'aaa 1', vehicleType: 'CAMION_MEDIANO', driverName: 'Ana', driverPhone: null }, { plate: 'AAA1', vehicleType: 'CAMION_MEDIANO' }]);
+  });
+});
+describe('lo que falta y lo que se completa solo', () => {
+  it('avisa chapas y usuarios que faltan; el camión habitual no es una falta', () => {
+    const l = lacks(boardOf('p1', [truck('SINCHAPA3'), truck('AAA1')], [driver('x', { userId: 'u' }), driver('y')]));
+    expect([l.plates.map((t) => t.id), l.users.map((d) => d.id)]).toEqual([['SINCHAPA3'], ['y']]);
+  });
+  it('propone un usuario con el nombre, sin repetir', () => {
+    expect(usernameFor('Ana Núñez', [])).toBe('ana.nunez'); expect(usernameFor(' ana  núñez ', ['Ana.Nunez', 'ana.nunez2'])).toBe('ana.nunez3');
+    expect(usernameFor('Juan Carlos Pérez Gómez', [])).toBe('juan.perez'); expect(usernameFor('Luis', [])).toBe('luis'); expect(usernameFor('  ', ['x'])).toBe('');
+  });
+  it('sin chapa: se ve vacía, se guarda con el número que sigue y no se toca si no se cambió', () => {
+    const fields = truckFields([], false, [{ plate: 'SINCHAPA7' }, { plate: 'AAA1' }]), row = { model: 'BG 33', plate: 'SINCHAPA7', vehicleType: 'TRACTO', size: 'GRANDE', status: 'ACTIVO' }, seen = toValues(fields, row);
+    expect(nextNoPlate([])).toBe('SINCHAPA1'); expect(seen['plate']).toBe('');
+    expect(buildBody(fields, seen, row)).toEqual({}); expect(buildBody(fields, { ...seen, plate: 'BBB222' }, row)).toEqual({ plate: 'BBB222' });
+    expect(buildBody(fields, { ...toValues(fields, null), model: 'Nuevo' }, null)).toMatchObject({ model: 'Nuevo', plate: 'SINCHAPA8', status: 'ACTIVO' });
   });
 });
 describe('precio del camión', () => {

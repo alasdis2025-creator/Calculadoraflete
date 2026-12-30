@@ -1,74 +1,18 @@
-import { useState } from 'react';
-import { Linking } from 'react-native';
-import { googleMapsUrl, wazeUrl } from '@alas/core/links';
-import { destinationOf } from '../../domain/destination.ts';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { checkEnd, parseOdometer } from '../../domain/odometer.ts';
-import { fmtAccuracy, fmtAgo, fmtDateTime, fmtDuration, fmtKm, fmtOdo, fmtSpeed, NO_DATA } from '../../domain/format.ts';
-import { currentFix, ensureTracking, lastStorageError, SOURCE, stopTracking } from '../../platform/tracking.ts';
-import { Button, Card, confirm, Field, messageOf, Notice, Page, Row, Stat, Stats, T, useAction, useApp, useNow } from '../kit.tsx';
-import type { Tone } from '../kit.tsx';
-import { nameById, plateText } from '../../domain/truck.ts';
-import { useCity } from '../city.ts';
-import { nextNeed } from '../../domain/ready.ts';
-import { Ready } from '../ready.tsx';
+import { fmtDuration, fmtKm, fmtOdo, NO_DATA } from '../../domain/format.ts';
+import { nameById, plateText, sizeOf } from '../../domain/truck.ts';
+import { currentFix, SOURCE, stopTracking } from '../../platform/tracking.ts';
+import type { IconName } from '../art.ts';
+import { Badge, Button, Card, confirm, Field, Icon, messageOf, Notice, Page, Row, Stat, T, useAction, useApp, useTheme } from '../kit.tsx';
+import { Pop, Rise, Touch, useCount, useStill, Waves } from '../motion.tsx';
+import { TruckScene } from '../trucks.tsx';
 
-const GPS: Record<string, [string, Tone]> = { OK: ['Con señal', 'ok'], IMPRECISO: ['Señal débil', 'warn'], SIN_SENAL: ['Sin señal', 'bad'], DESCONOCIDO: ['Buscando', 'warn'] };
-
-export function ActiveTrip() {
-  const { rt, go, refresh } = useApp(), now = useNow(1000);
-  const [busy, run] = useAction();
-  const trip = rt.store.activeTrip();
-  const at = trip ? rt.store.lastPoint(trip.id) : null, city = useCity(at);
-  if (!trip) return <Page title="Viaje"><T>Sin viaje en curso.</T></Page>;
-  const { phone, lastFix, lastFixAt } = rt.recorder, sync = rt.engine.state(), pending = rt.store.pendingCount(trip.driver_id);
-  const gps = GPS[rt.recorder.gpsState()]!, fresh = lastFixAt !== null && now - lastFixAt < 30_000;
-  const saved = at, name = nameById(rt.bootstrap()?.trucks, trip.truck_id, trip.plate), to = destinationOf(trip, rt.bootstrap());
-  return (
-    <Page title={name} footer={<>
-      <Button label="Finalizar viaje" onPress={() => go({ name: 'finalizar' })} />
-      <Button kind="plain" label="Informar incidencia" onPress={() => go({ name: 'incidencia' })} />
-    </>}>
-      {lastStorageError ? <Notice tone="bad">{/full/i.test(lastStorageError) ? 'Viaje sin guardar. Liberá espacio.' : 'Viaje sin guardar. Avisá a la oficina.'}</Notice> : null}
-      <Ready quiet />
-      {rt.recorder.gpsState() === 'SIN_SENAL' && nextNeed(phone)?.tone !== 'bad' ? <Notice tone="bad">{lastFixAt === null ? 'Sin señal de GPS. Buscando.' : `Sin señal de GPS. Última ${fmtAgo(lastFixAt, now)}.`}</Notice> : null}
-      {!rt.session?.token ? <Button kind="plain" label="Sesión vencida. Entrar" onPress={() => go({ name: 'sesion' })} /> : null}
-      <Card>
-        <Stats>
-          <Stat hero label={trip.adopted ? 'Recorrido, este teléfono' : 'Recorrido'} value={saved ? fmtKm(trip.distance_m) : NO_DATA} />
-          <Stat label="En viaje" value={fmtDuration(now - trip.started_ms)} />
-          <Stat label="Velocidad" value={fresh ? fmtSpeed(lastFix?.speedMps ?? null) : NO_DATA} />
-          <Stat label="Sin enviar" value={String(pending)} tone={pending ? 'warn' : 'ok'} />
-        </Stats>
-      </Card>
-      <Button label="Ver recorrido en vivo" onPress={() => go({ name: 'recorrido', tripId: trip.id })} />
-      <Card>
-        <Row label="GPS" value={gps[0]} tone={gps[1]} />
-        <Row label="Precisión" value={fresh ? fmtAccuracy(lastFix?.accuracyM ?? null) : NO_DATA} />
-        <Row label="Último punto" value={saved ? fmtAgo(saved.t_ms, now) : NO_DATA} />
-        <Row label="Internet" value={phone.online === null ? NO_DATA : phone.online ? 'Conectado' : 'Sin conexión'} tone={phone.online ? 'ok' : phone.online === false ? 'warn' : 'none'} />
-        <Row label="Último envío" value={fmtAgo(sync.lastContactMs, now)} />
-        {sync.lastError && phone.online !== false ? <T tone="warn">{sync.lastError}</T> : null}
-        {Math.abs(sync.clockSkewS ?? 0) > 120 ? <T tone="warn">Hora incorrecta. Activá la automática.</T> : null}
-      </Card>
-      <Card>
-        {name === trip.plate ? null : <Row label="Chapa" value={plateText(trip.plate)} />}
-        {city ? <Row label="Ciudad actual" value={city} /> : null}
-        <Row label="Destino" value={trip.destination ?? NO_DATA} />
-        <Row label="Salida" value={fmtDateTime(trip.started_ms)} />
-        {trip.odometer_start_km ? <Row label="Odómetro" value={fmtOdo(trip.odometer_start_km)} /> : null}
-      </Card>
-      {to ? <>
-        <Button kind="plain" label="Ir con Google Maps" onPress={() => run(async () => { await Linking.openURL(googleMapsUrl(to)); })} />
-        <Button kind="plain" label="Ir con Waze" onPress={() => run(async () => { await Linking.openURL(wazeUrl(to)); })} />
-      </> : null}
-      <Button kind="plain" label="Enviar ahora" busy={busy} onPress={() => run(async () => { await ensureTracking(rt); await rt.sync({ force: true }); refresh(); })} />
-    </Page>
-  );
-}
-
-const PRESETS = ['Desperfecto', 'Accidente', 'Ruta cortada', 'Demora carga/descarga', 'Control en ruta'];
+const PRESETS: [string, IconName][] = [['Desperfecto', 'desperfecto'], ['Accidente', 'accidente'], ['Ruta cortada', 'corte'], ['Demora carga/descarga', 'demora'], ['Control en ruta', 'control']];
 export function Incident() {
-  const { rt, back } = useApp();
+  const { rt, back } = useApp(), c = useTheme();
   const [kind, setKind] = useState<string | null>(null), [note, setNote] = useState('');
   const [busy, run] = useAction();
   const trip = rt.store.activeTrip();
@@ -80,9 +24,14 @@ export function Incident() {
     back();
   });
   return (
-    <Page title="Incidencia" footer={<Button label="Guardar incidencia" busy={busy} disabled={!kind && !note.trim()} onPress={save} />}>
+    <Page title="Incidencia" footer={<Button icon="check" label="Guardar incidencia" busy={busy} disabled={!kind && !note.trim()} onPress={save} />}>
       <Notice tone="warn">Solo con el camión parado.</Notice>
-      {PRESETS.map((p) => <Card key={p} selected={kind === p} onPress={() => setKind(kind === p ? null : p)}><T bold>{p}</T></Card>)}
+      <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        {PRESETS.map(([p, icon], n) => { const on = kind === p; return (
+          <Rise key={p} at={n + 1} style={{ flexGrow: 1, flexBasis: '45%' }}><Touch onPress={() => setKind(on ? null : p)} accessibilityRole="radio" accessibilityState={{ checked: on }} style={{ minHeight: 124, borderRadius: 24, borderWidth: 2, borderColor: on ? c.link : c.card, backgroundColor: on ? c.okBg : c.card, padding: 16, justifyContent: 'space-between', gap: 12 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Badge name={icon} size={46} /><Pop on={on}><Icon name="check" size={24} color={c.link} /></Pop></View><T bold>{p}</T>
+          </Touch></Rise>); })}
+      </View>
       <Field label="Detalle" value={note} onChangeText={setNote} multiline maxLength={1900} />
     </Page>
   );
@@ -106,17 +55,45 @@ export function FinishTrip() {
     // Ya está finalizado y guardado; apagar el GPS se reintenta solo si falla acá.
     try { await stopTracking(); } catch (e) { console.warn(messageOf(e)); }
     void rt.sync({ force: true });
-    home(); go({ name: 'recorrido', tripId: trip.id });
+    home(); go({ name: 'listo', tripId: trip.id });
   });
+  const known = rt.bootstrap()?.trucks.find((k) => k.id === trip.truck_id), name = nameById(rt.bootstrap()?.trucks, trip.truck_id, trip.plate);
   return (
-    <Page title="Finalizar viaje" footer={<Button label="Finalizar viaje" busy={busy} disabled={asks && km === null} onPress={finish} />}>
+    <Page title="Finalizar viaje" footer={<Button kind="danger" icon="bandera" label={busy ? 'Guardando…' : 'Finalizar viaje'} busy={busy} disabled={asks && km === null} onPress={finish} />}>
       <Card>
-        {asks ? <Row label="Salida" value={fmtOdo(trip.odometer_start_km)} /> : <Row label="Tiempo" value={fmtDuration(Date.now() - trip.started_ms)} />}
-        <Row label={asks ? 'GPS' : 'Recorrido'} value={rt.store.lastPoint(trip.id) ? fmtKm(trip.distance_m) : NO_DATA} />
+        <View style={{ alignItems: 'center' }}><TruckScene size={sizeOf(known)} width={220} moving={false} /></View>
+        <View style={{ alignItems: 'center' }}><T big>{name}</T>{name === trip.plate ? null : <T soft>{plateText(trip.plate)}</T>}</View>
+        <View style={{ flexDirection: 'row', gap: 12, marginTop: 8 }}><Stat icon="ruta" label={asks ? 'GPS' : 'Recorrido'} value={rt.store.lastPoint(trip.id) ? fmtKm(trip.distance_m) : NO_DATA} /><Stat icon="reloj" label="Tiempo" value={fmtDuration(Date.now() - trip.started_ms)} /></View>
+        {asks ? <Row label="Odómetro de salida" value={fmtOdo(trip.odometer_start_km)} /> : null}
       </Card>
       {asks ? <Field label="Odómetro (km)" value={odo} onChangeText={setOdo} keyboardType="decimal-pad"
         hint={odo && km === null ? 'Número no válido. Ej.: 123456' : km !== null ? `= ${fmtOdo(km)}` : undefined} /> : null}
-      <Field label="Observaciones" value={notes} onChangeText={setNotes} multiline maxLength={2000} />
+      <Field label="Observaciones (opcional)" value={notes} onChangeText={setNotes} multiline maxLength={2000} />
     </Page>
+  );
+}
+
+/** El cierre: el viaje ya está guardado en el teléfono, y dice si la oficina ya lo tiene. */
+export function Done({ tripId }: { tripId: string }) {
+  const { rt, home, go } = useApp(), c = useTheme(), i = useSafeAreaInsets(), quiet = useStill(), ring = useRef(new Animated.Value(quiet ? 1 : 0)).current, trip = rt.store.trip(tripId);
+  const km = useCount(trip?.last_seq ? trip.distance_m : 0, 0), pending = rt.store.pendingCount(trip?.driver_id);
+  useEffect(() => { if (!quiet) Animated.timing(ring, { toValue: 1, duration: 520, easing: Easing.out(Easing.back(1.6)), useNativeDriver: true }).start(); }, [ring, quiet]);
+  const name = trip ? nameById(rt.bootstrap()?.trucks, trip.truck_id, trip.plate) : '';
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: i.top, paddingHorizontal: 20, paddingBottom: i.bottom + 16 }}>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14 }}>
+        <View style={{ width: 170, height: 170, alignItems: 'center', justifyContent: 'center' }}>
+          <Waves on size={130} color={c.link} ms={2800} />
+          <Animated.View style={{ width: 108, height: 108, borderRadius: 54, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center', transform: [{ scale: ring }] }}><Pop delay={300}><Icon name="check" size={58} color={c.onPrimary} /></Pop></Animated.View>
+        </View>
+        <Rise at={5}><Text accessibilityRole="header" style={{ color: c.text, fontSize: 30, fontWeight: '300', textAlign: 'center' }}>Viaje finalizado</Text></Rise>
+        {trip ? <Rise at={6} style={{ width: '100%', maxWidth: 460 }}><Card>
+          <View style={{ alignItems: 'center' }}><T soft>{name}</T><Text adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ color: c.text, fontSize: 46, fontWeight: '300', fontVariant: ['tabular-nums'] }}>{trip.last_seq ? fmtKm(km) : NO_DATA}</Text></View>
+          <Row label="Tiempo" value={trip.finished_ms === null ? NO_DATA : fmtDuration(trip.finished_ms - trip.started_ms)} />
+          <Row label="Envío" value={pending ? 'Guardado, se envía solo' : 'Enviado'} tone={pending ? 'warn' : 'ok'} />
+        </Card></Rise> : null}
+      </View>
+      <Rise at={8} style={{ gap: 10 }}><Button label="Listo" onPress={home} /><Button kind="plain" icon="ruta" label="Ver recorrido" onPress={() => { home(); go({ name: 'recorrido', tripId }); }} /></Rise>
+    </View>
   );
 }

@@ -1,4 +1,4 @@
-/** Zonas de descarga del mapa. OpenFreeMap permite hasta 3.000 teselas y 50 MB por descarga, iniciada por la persona. */
+/** Zonas de descarga del mapa. OpenFreeMap permite hasta 3.000 teselas y 50 MB por descarga, iniciada por la persona: la app nunca la empieza sola. */
 export const MAX_TILES = 3000;
 export const MAX_BYTES = 50 * 1024 * 1024;
 
@@ -31,4 +31,11 @@ export function tileCount(zone: Zone): number {
   let sum = 0;
   for (let k = zone.minZoom; k <= zone.maxZoom; k++) sum += (tileX(e, k) - tileX(w, k) + 1) * (tileY(s, k) - tileY(n, k) + 1);
   return sum;
+}
+
+/** La zona con más detalle donde está el teléfono. Sin posición, o fuera de todas, la de la central. */
+export function zoneAt(at: { lat: number; lon: number } | null): Zone {
+  const size = (z: Zone) => (z.bounds[2] - z.bounds[0]) * (z.bounds[3] - z.bounds[1]);
+  const inside = at ? ZONES.filter((z) => z.id !== 'pais' && at.lon >= z.bounds[0] && at.lon <= z.bounds[2] && at.lat >= z.bounds[1] && at.lat <= z.bounds[3]) : [];
+  return inside.sort((a, b) => b.maxZoom - a.maxZoom || size(a) - size(b))[0] ?? ZONES.find((z) => z.id === 'asuncion')!;
 }

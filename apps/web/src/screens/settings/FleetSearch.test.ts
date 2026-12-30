@@ -16,6 +16,6 @@ describe('buscador de la flota', () => {
   it('por descripción, chapa y palabras sueltas', () => { expect(at('movil 33')).toEqual(['t1']); expect(at('aajk-690')).toEqual(['t2']); expect(at('rojo sl')).toEqual(['t2']); });
   it('proveedor: él, sus camiones y sus conductores; los dados de baja no', () => expect(at('bg')).toEqual(['bg', 't1', 'd1']));
   it('encuentra los que no tienen chapa', () => expect(fleetHits('sin chapa', providers, [...trucks, { ...trucks[1]!, id: 't4', plate: 'SINCHAPA33', model: 'CL SEMI' }], drivers).map((h) => [h.id, h.note])).toEqual([['t4', 'Sin chapa · SL']]));
-  it('entiende lo que falta', () => { expect(at('sin ruc')).toEqual(['bg']); expect(at('sin conductor')).toEqual(['t2']); expect(at('sin camion')).toEqual(['d2']); });
-  it('un conductor lleva a su camión; libre, a su propia ficha', () => { expect(fleetHits('nunez', providers, trucks, drivers).find((h) => h.group === 'Conductores')?.ficha).toBe('t1'); expect(fleetHits('luis', providers, trucks, drivers)[0]?.ficha).toBe('d2'); });
+  it('entiende lo que falta', () => { expect(at('sin ruc')).toEqual(['bg']); expect(at('sin conductor')).toEqual(['t2']); expect(at('sin camion')).toEqual(['d2']); expect(at('sin usuario')).toEqual(['d1', 'd2']); });
+  it('un conductor lleva a su propia ficha, tenga o no camión habitual', () => { expect(fleetHits('nunez', providers, trucks, drivers).find((h) => h.group === 'Conductores')?.ficha).toBe('d1'); expect(fleetHits('luis', providers, trucks, drivers)[0]?.ficha).toBe('d2'); });
 });

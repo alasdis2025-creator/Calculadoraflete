@@ -1,6 +1,6 @@
-import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Search, X, type LucideIcon } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, Pencil, Plus, Search, X, type LucideIcon } from 'lucide-react';
 import { buildBody, fieldsFor, parsePoint, pointText, toValues, validate, type FieldDef } from '../../lib/form.ts';
 import { sizeFor } from '../../lib/fleet.ts';
 import { finds } from '../../lib/search.ts';
@@ -10,7 +10,7 @@ import { useKeep } from '../../lib/pending.ts';
 import { api, useMe } from '../../lib/session.tsx';
 import type { Place } from '../../map/types.ts';
 import { Button, cx, Empty, Field, IconButton, Input, Select, StateBadge, Switch, Textarea } from '../../ui/kit.tsx';
-import { EASE, glide, reduced, useLeave } from '../../ui/motion.tsx';
+import { Appear, EASE, glide, reduced, useLeave } from '../../ui/motion.tsx';
 import { FormDialog } from '../../ui/dialog.tsx';
 import { SizePicker } from '../../ui/SizePicker.tsx';
 import { MapView } from '../../ui/MapView.tsx';
@@ -61,21 +61,39 @@ export function Slide({ children, label, from }: { children: ReactNode; label: s
 }
 
 const LATER: CatalogName[] = ['providers', 'drivers', 'trucks', 'places', 'routes'];
-export function CatalogForm({ name, fields, row, title, icon, onClose }: { icon: ReactNode; name: CatalogName; fields: FieldDef[]; row: object | null; title: string; onClose: () => void }) {
+export function CatalogForm({ name, fields, row, title, icon, submit = 'Guardar', focus, extra, send, onClose }: { icon: ReactNode; name: CatalogName; fields: FieldDef[]; row: object | null; title: string; submit?: string; /** En qué dato arrancar a escribir. */ focus?: string | undefined; /** Al pie, debajo de los datos. */ extra?: ReactNode; /** Guarda por su cuenta, cuando no es un solo pedido. */ send?: (body: Record<string, unknown>) => Promise<void | false>; onClose: () => void }) {
   const qc = useQueryClient(), save = useKeep(), data = row as Record<string, unknown> | null;
-  const [values, setValues] = useState(() => toValues(fields, data)), [tried, setTried] = useState(false);
+  const [values, setValues] = useState(() => toValues(fields, data)), [tried, setTried] = useState(false), touched = useRef(new Set<string>()), grid = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(() => fields.some((f) => f.more && f.key === focus));
   const used = fieldsFor(fields, data), errors = tried ? validate(fields, values, data) : {}, hasPoint = used.some((f) => f.type === 'point');
-  const set = (k: string, v: string | boolean) => setValues((x) => ({ ...x, [k]: v }));
+  const set = (k: string, v: string | boolean) => { touched.current.add(k); setValues((x) => { const n = { ...x, [k]: v }; for (const f of used) if (f.suggest && !touched.current.has(f.key)) n[f.key] = f.suggest(n); return n; }); };
+  useEffect(() => { if (focus) grid.current?.querySelector<HTMLElement>(`[data-campo="${focus}"] :is(input, textarea, button)`)?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = used.filter((f) => !f.when || f.when(values)), more = shown.filter((f) => f.more), wide = open || more.some((f) => errors[f.key]);
+  const draw = (f: FieldDef) => {
+    const v = values[f.key], cls = cx('min-w-0', (f.wide || f.type === 'textarea') && 'col-span-full');
+    if (f.type === 'bool') return <div key={f.key} data-field className={cx('flex items-end', cls)}><Switch label={f.label} on={v === true} onChange={(x) => set(f.key, x)} className="rounded-xl bg-tint px-3" /></div>;
+    // Sin elegir se muestra el que le toca por su tipo, y no se manda nada.
+    if (f.type === 'size') return <div key={f.key} data-field className={cls}><p className="mb-1 text-meta font-semibold text-ink-700">{f.label}</p><SizePicker value={(v || sizeFor(String(values['vehicleType'] ?? ''))) as TruckSize} onChange={(x) => set(f.key, x)} /></div>;
+    const p = { value: String(v ?? ''), onChange: (e: { target: { value: string } }) => set(f.key, e.target.value) };
+    return (
+      <div key={f.key} data-campo={f.key} className={cls}><Field label={f.label} required={f.required ?? false} tip={f.tip} error={errors[f.key]}>
+        {f.type === 'select' ? <Select {...p} placeholder={f.none ?? 'Elegí una opción'} options={f.options ?? []} />
+          : f.type === 'textarea' ? <Textarea {...p} maxLength={f.max ?? 2000} /> : f.type === 'password' ? <Secret {...p} maxLength={f.max ?? 200} />
+            : <Input {...p} maxLength={f.max ?? 200} type={f.type === 'email' || f.type === 'tel' ? f.type : 'text'} inputMode={f.type === 'number' ? 'decimal' : f.type === 'integer' ? 'numeric' : undefined} autoComplete="off" />}
+      </Field></div>
+    );
+  };
   return (
-    <FormDialog title={title} icon={icon} submit="Guardar" size={hasPoint ? 'lg' : 'md'} onClose={onClose} onSubmit={async () => {
+    <FormDialog title={title} icon={icon} submit={submit} size={hasPoint ? 'lg' : 'md'} onClose={onClose} onSubmit={async () => {
       setTried(true);
       if (Object.keys(validate(fields, values, data)).length) return false;
       const body = buildBody(fields, values, data);
       if (data && !Object.keys(body).length) return;
+      if (send) return send(body);
       const id = String(data?.['id']);
       // Usuarios lleva contraseñas y los rastreadores, su clave: eso no se guarda en el equipo.
       if (LATER.includes(name)) {
-        const who = ['plate', 'legalName', 'fullName', 'name'].map((k) => values[k]).find((v) => v), label = data ? title : `${title}${who ? ` ${String(who)}` : ''}`;
+        const who = ['model', 'plate', 'legalName', 'fullName', 'name'].map((k) => values[k]).find((v) => v), label = data ? title : `${title}${who ? ` ${String(who)}` : ''}`;
         await save({ method: data ? 'patch' : 'post', path: data ? `/${name}/${id}` : `/${name}`, body, label, ...(data ? { was: { list: `/${name}`, id, values: Object.fromEntries(Object.keys(body).map((k) => [k, data[k] ?? null])) } } : {}) }, 'Guardado', 'catalog', 'live', '/trips', 'dashboard');
         return;
       }
@@ -84,27 +102,23 @@ export function CatalogForm({ name, fields, row, title, icon, onClose }: { icon:
       void refresh(qc, 'live', '/trips', 'dashboard');
       toast('Guardado');
     }}>
-      <div className={cx('grid gap-x-3.5 gap-y-3', hasPoint ? 'md:grid-cols-[280px_minmax(0,1fr)]' : '')}>
+      <div ref={grid} className={cx('grid gap-x-3.5 gap-y-3', hasPoint ? 'md:grid-cols-[280px_minmax(0,1fr)]' : '')}>
         <div className={cx('grid content-start gap-x-3.5 gap-y-3', !hasPoint && 'md:grid-cols-2')}>
-          {used.filter((f) => !f.when || f.when(values)).map((f) => {
-            const v = values[f.key], cls = f.wide || f.type === 'textarea' ? 'col-span-full' : '';
-            if (f.type === 'bool') return <div key={f.key} data-field className="flex items-end"><Switch label={f.label} on={v === true} onChange={(x) => set(f.key, x)} className="rounded-xl bg-tint px-3" /></div>;
-            // Sin elegir se muestra el que le toca por su tipo, y no se manda nada.
-            if (f.type === 'size') return <div key={f.key} data-field><p className="mb-1 text-meta font-semibold text-ink-700">{f.label}</p><SizePicker value={(v || sizeFor(String(values['vehicleType'] ?? ''))) as TruckSize} onChange={(x) => set(f.key, x)} /></div>;
-            const p = { value: String(v ?? ''), onChange: (e: { target: { value: string } }) => set(f.key, e.target.value) };
-            return (
-              <Field key={f.key} label={f.label} required={f.required ?? false} tip={f.tip} error={errors[f.key]} className={cls}>
-                {f.type === 'select' ? <Select {...p} placeholder={f.none ?? 'Elegí una opción'} options={f.options ?? []} />
-                  : f.type === 'textarea' ? <Textarea {...p} maxLength={f.max ?? 2000} />
-                    : <Input {...p} maxLength={f.max ?? 200} type={f.type === 'password' || f.type === 'email' || f.type === 'tel' ? f.type : 'text'} inputMode={f.type === 'number' ? 'decimal' : f.type === 'integer' ? 'numeric' : undefined} autoComplete={f.type === 'password' ? 'new-password' : 'off'} />}
-              </Field>
-            );
-          })}
+          {shown.filter((f) => !f.more).map(draw)}
         </div>
         {hasPoint && <PointMap values={values} onPick={(lat, lon) => set('point', pointText(lat, lon))} />}
+        {more.length > 0 && <div data-field className="border-t border-ink-100 pt-2"><button type="button" aria-expanded={wide} onClick={() => setOpen(!wide)} className="-ml-2 flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-body font-semibold text-brand-700 transition-colors hover:bg-brand-50"><ChevronDown size={16} aria-hidden className={cx('transition-transform duration-200', !wide && '-rotate-90')} />Más datos</button>
+          {wide && <Appear className="mt-2 grid content-start gap-x-3.5 gap-y-3 md:grid-cols-2">{more.map(draw)}</Appear>}</div>}
       </div>
+      {extra}
     </FormDialog>
   );
+}
+
+/** Contraseña que se puede mirar: quien la carga se la tiene que pasar al conductor. */
+function Secret(p: ComponentProps<'input'>) {
+  const [seen, setSeen] = useState(false);
+  return <span className="relative block"><Input {...p} type={seen ? 'text' : 'password'} autoComplete="new-password" className="!pr-11" /><IconButton label={seen ? 'Ocultar contraseña' : 'Mostrar contraseña'} onClick={() => setSeen(!seen)} className="!absolute right-1 top-1/2 -translate-y-1/2 !text-ink-500 max-md:!h-10 max-md:!w-10">{seen ? <EyeOff size={17} aria-hidden /> : <Eye size={17} aria-hidden />}</IconButton></span>;
 }
 
 function PointMap({ values, onPick }: { values: Record<string, string | boolean>; onPick: (lat: number, lon: number) => void }) {

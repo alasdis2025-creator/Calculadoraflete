@@ -32,6 +32,9 @@ Al 30/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado
 | Borrar usuarios | Hecho | Tests de permisos, historial y viaje en curso; recorrido en navegador |
 | Movimiento del camión en el mapa: arranca, frena y dobla sin tirones; la carrocería se inclina y prende la luz de freno | Hecho | Tests de velocidad, rumbo y suspensión; recorrido simulado de 5 minutos y filmado en navegador. Nunca pasa del último dato del GPS; en una esquina redondea menos de 4 m. **Falta verlo con un teléfono en un camión real** |
 | Transiciones entre pantallas, apartados, menús y cierres | Hecho | Recorrido automático en navegador (24 comprobaciones, también sin animaciones y en tamaño teléfono) y medición en `docs/RENDIMIENTO.md`. App 0.3.3: tipos y tests; **las transiciones no se vieron en un teléfono** |
+| App 0.4.0: el mapa es la pantalla principal, entrada con permisos de a uno, elección del camión, viaje, cierre e historial rediseñados | Código hecho | Tipos y 73 tests; pantallas miradas en un navegador con datos simulados, de día y de noche, en 360 y 390 px. **No se vio en un teléfono** |
+| El conductor sale con cualquier camión activo de su proveedor | Hecho | Tests del servidor: otro proveedor se rechaza; el que ya está en viaje se avisa |
+| Ajustes → Proveedores: ficha con sus camiones y conductores, altas cortas y usuario de la app en el mismo paso | Hecho | Tests y recorrido en navegador a 1416 y 390 px, comprobando lo guardado |
 | App en iPhone | Configurada | El código se empaqueta en esta PC. **Sin compilar**: hace falta cuenta de Apple y una Mac o la nube |
 | Ajuste a rutas (`packages/routing`) | Hecho | Tests con respuestas simuladas. **Sin motor real instalado** |
 | Rastreadores con SIM (Traccar) | Entrada de datos hecha | **Sin equipo ni servidor Traccar real** |

@@ -75,6 +75,31 @@ test('un conductor no escribe en el viaje ni en el camión de otro', async () =>
   assert.equal(r2.rejected[0].code, 'CAMION_NO_AUTORIZADO');
 });
 
+test('sale con cualquier camión de su proveedor, y desde un lugar de ALAS queda ese origen', async () => {
+  const k = await e.ok('admin', 'POST', '/trucks', { plate: 'AAA500', providerId: e.prov.id, vehicleType: 'CAMION_MEDIANO' }), place = await e.ok('admin', 'POST', '/places', { name: 'Depósito Prueba', kind: 'DEPOSITO', lat: -25.31, lon: -57.51, radiusM: 200 });
+  e.advance(5);
+  const s = { ...start(e.a, e.clock.t), truckId: k.id, originText: null, startLat: -25.3101, startLon: -57.5101 }, r = await e.ok('chofer', 'POST', '/sync', batch({ starts: [s] }));
+  assert.deepEqual([r.acked.starts, r.rejected], [[s.id], []]);
+  const t = await e.ok('admin', 'GET', `/trips/${s.id}`);
+  assert.equal(t.truckId, k.id); assert.equal(t.providerId, e.prov.id); assert.equal(t.originPlaceId ?? t.originName, t.originPlaceId ? place.id : 'Depósito Prueba');
+  assert.ok(!t.reviewReasons.includes('CAMION_NO_ASIGNADO_AL_SALIR'));
+  // Otro conductor de la misma empresa ve que está ocupado; el que lo lleva, no.
+  assert.equal((await e.ok('chofer', 'GET', '/driver/bootstrap')).trucks.find((x: any) => x.id === k.id).inUse, false);
+});
+
+test('cambiar de proveedor desde Usuarios: ve los camiones nuevos y lo que hizo antes sin señal no se pierde', async () => {
+  const x = await setup(); try {
+    const spare = await x.ok('admin', 'POST', '/trucks', { plate: 'AAA600', providerId: x.prov.id, vehicleType: 'CAMION_MEDIANO' }); x.advance(60);
+    const before = { ...start(x.a, x.clock.t), truckId: spare.id }; x.advance(3600);
+    await x.ok('admin', 'PATCH', `/users/${x.users['chofer']}`, { providerId: x.prov2.id }); x.advance(60);
+    assert.deepEqual((await x.ok('chofer', 'GET', '/driver/bootstrap')).trucks.map((t: any) => t.plate), ['BBB222']);
+    assert.equal((await x.ok('admin', 'GET', '/trucks')).items.find((t: any) => t.plate === 'AAA111').driverId, null, 'suelta el camión de antes');
+    const r = await x.ok('chofer', 'POST', '/sync', batch({ starts: [before] })); assert.deepEqual(r.acked.starts, [before.id]);
+    const t = await x.ok('admin', 'GET', `/trips/${before.id}`); assert.equal(t.providerId, x.prov.id); assert.ok(t.reviewReasons.includes('CAMION_NO_ASIGNADO_AL_SALIR'));
+    const busy = await x.call('admin', 'PATCH', `/users/${x.users['chofer']}`, { providerId: x.prov.id }); assert.equal(busy.body.error.code, 'CONDUCTOR_EN_VIAJE');
+  } finally { await x.close(); }
+});
+
 test('viaje programado: al iniciar conserva su código', async () => {
   const p = await e.ok('oper', 'POST', '/trips', { truckId: e.a.truck.id, driverId: e.a.driver.id, scheduledFor: new Date(e.clock.t).toISOString(), originText: 'X', destinationText: 'Y' });
   const s = { ...start(e.a, e.clock.t), plannedTripId: p.id };

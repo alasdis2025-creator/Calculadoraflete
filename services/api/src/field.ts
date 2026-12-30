@@ -114,7 +114,7 @@ export async function startTrip(ctx: Ctx, me: Me, b: z.infer<typeof StartBody>) 
   return { trip: view(me, await getTrip(ctx, id)), lastSeq: await lastSeq(ctx.db, id) };
 }
 const lastSeq = async (q: Q, id: string): Promise<number> => (await q.query(`select coalesce(max(seq), 0)::int as n from gps_points where trip_id = $1 and source = 'WEB'`, [id]))[0]!.n;
-async function placeAt(q: Q, at: { lat: number; lon: number }): Promise<Row | null> {
+export async function placeAt(q: Q, at: { lat: number; lon: number }): Promise<Row | null> {
   const near = (await q.query('select id, lat, lon, radius_m from places where active')).map((p) => ({ id: p.id, out: haversineM(at, { lat: p.lat, lon: p.lon }) - p.radius_m }));
   return near.filter((p) => p.out <= 0).sort((a, z) => a.out - z.out)[0] ?? null;
 }

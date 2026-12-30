@@ -66,6 +66,10 @@ Comprobado en cuatro teselas de OpenFreeMap (versión 20/12/2026, zoom 6 y 8):
 
 Límites de [OpenFreeMap](https://openfreemap.org/tos/) por descarga: 3.000 teselas y 50 MB, con 4 pedidos en paralelo como máximo (o la descarga de MapLibre Native con sus valores de fábrica) y un User-Agent propio de la app. Una zona más grande se divide en varias descargas iniciadas por el usuario. Está prohibido recolectar datos en forma automática fuera de eso. Para bajar el país entero, servidor propio.
 
+Por eso la app no baja el mapa sola: en la entrada, la persona toca «Preparar y entrar» y se baja la zona donde está. Los camiones y lugares sí se bajan solos. Para que el mapa también baje sin tocar nada hace falta el servidor propio.
+
+La app usa los mismos colores lavanda que el panel (`apps/mobile/src/ui/lavender.ts`), de día y de noche.
+
 ## Motor de rutas
 
 | | [Valhalla](https://github.com/valhalla/valhalla) | [OSRM](https://github.com/Project-OSRM/osrm-backend) | [GraphHopper](https://github.com/graphhopper/graphhopper) |

@@ -16,7 +16,10 @@ interface Named { plate?: string | null | undefined; /** Descripción que le pus
 /** Cómo se lo nombra: su descripción; sin ella, la chapa. */
 export const nameOf = (t: Named): string => t.truckName || t.plate || '';
 /** Los que todavía no la tienen se guardan como SINCHAPA más un número, porque la chapa no se puede repetir. */
-const plateText = (p: string) => (/^SINCHAPA\d+$/.test(p) ? 'Sin chapa' : p);
+export const noPlate = (p: string) => /^SINCHAPA\d+$/.test(p);
+const plateText = (p: string) => (noPlate(p) ? 'Sin chapa' : p);
+/** Con qué se guarda el próximo sin chapa. */
+export const nextNoPlate = (trucks: { plate: string }[]): string => `SINCHAPA${Math.max(0, ...trucks.flatMap((t) => (noPlate(t.plate) ? [Number(t.plate.slice(8))] : []))) + 1}`;
 /** La chapa, cuando no es ya el nombre. */
 export const plateOf = (t: Named): string | null => (t.truckName && t.plate ? plateText(t.plate) : null);
 /** "BG MOVIL 33 · AADK383": en listas para elegir y en títulos. */

@@ -3,7 +3,7 @@ import { AppError } from '../data/store.ts';
 import type { HttpReply } from '../data/sync.ts';
 import { API_URL, REQUEST_TIMEOUT_MS } from './config.ts';
 
-export interface Truck { id: string; plate: string; brand: string | null; model: string | null; vehicleType: string; odometerRefKm: number | null }
+export interface Truck { id: string; plate: string; brand: string | null; model: string | null; vehicleType: string; odometerRefKm: number | null; /** Un servidor anterior no los manda. */ size?: string; /** El que suele llevar. */ mine?: boolean; /** En viaje con otro conductor. */ inUse?: boolean }
 export interface Place { id: string; name: string; kind: string; lat: number; lon: number; radiusM: number }
 export interface ServerTrip { id: string; code: string; status: string; truckId: string; plate: string; truckName?: string | null; driverId: string; originName: string | null; destinationName: string | null; destinationLat?: number | null; destinationLon?: number | null; scheduledFor: string | null; startedAt: string | null; odometerStartKm: number | null }
 export interface Bootstrap { driver: { id: string; fullName: string; providerName: string }; trucks: Truck[]; places: Place[]; plannedTrips: ServerTrip[]; activeTrip: ServerTrip | null; config: TrackingConfig; /** false: los km salen del GPS y no se pide el odómetro. */ odometer?: boolean }

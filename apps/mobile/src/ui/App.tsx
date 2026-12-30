@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler } from 'react-native';
+import { AppState, BackHandler, Image, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppError } from '../data/store.ts';
@@ -10,13 +10,13 @@ import { ensureTracking, setupNotifications } from '../platform/tracking.ts';
 import { checkUpdate } from '../platform/update.ts';
 import { identifyMapRequests } from '../platform/offlineMap.ts';
 import app from '../../app.json';
-import { Button, confirm, Ctx, Enter, messageOf, Notice, Page, T, useAction } from './kit.tsx';
-import type { AppCtx, Screen } from './kit.tsx';
+import { Button, confirm, Ctx, messageOf, Notice, Page, T, useAction, useTheme } from './kit.tsx';
+import type { AppCtx, Draft, Screen } from './kit.tsx';
+import { Enter, Rise } from './motion.tsx';
 import { Privacy } from './screens/access.tsx';
 import { Login } from './screens/login.tsx';
-import { Home } from './screens/home.tsx';
-import { NewTrip } from './screens/new-trip.tsx';
-import { ActiveTrip, FinishTrip, Incident } from './screens/active-trip.tsx';
+import { Drive } from './screens/drive.tsx';
+import { Done, FinishTrip, Incident } from './screens/active-trip.tsx';
 import { History, Problems } from './screens/history.tsx';
 import { Settings, OfflineMaps } from './screens/settings.tsx';
 import { TrackMap } from './screens/track-map.tsx';
@@ -29,17 +29,20 @@ export function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="auto" />
-      {rt ? <Main rt={rt} /> : error ? <DbProblem error={error} retry={load} /> : <Page title="ALAS FLEET" back={false}><T soft>Cargando…</T></Page>}
+      {rt ? <Main rt={rt} /> : error ? <DbProblem error={error} retry={load} /> : <Splash />}
     </SafeAreaProvider>
   );
 }
 
+const Splash = () => <View style={{ flex: 1, backgroundColor: useTheme().bg, alignItems: 'center', justifyContent: 'center' }}><Rise><Image source={require('../../assets/logo.png')} style={{ width: 158, height: 50 }} resizeMode="contain" accessibilityLabel="ALAS FLEET" /></Rise></View>;
+
 function Main({ rt }: { rt: Runtime }) {
   const [stack, setStack] = useState<Screen[]>([{ name: 'inicio' }]);
   const [, bump] = useState(0);
+  const draft = useRef<Draft>({ truckId: null, to: null, planned: null, odo: '' }).current;
   const app = useMemo<AppCtx>(() => ({
-    rt, go: (s) => setStack((x) => [...x, s]), back: () => setStack((x) => (x.length > 1 ? x.slice(0, -1) : x)), home: () => setStack([{ name: 'inicio' }]), refresh: () => bump((n) => n + 1),
-  }), [rt]);
+    rt, draft, go: (s) => setStack((x) => [...x, s]), back: () => setStack((x) => (x.length > 1 ? x.slice(0, -1) : x)), home: () => setStack([{ name: 'inicio' }]), refresh: () => bump((n) => n + 1),
+  }), [rt, draft]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { if (stack.length < 2) return false; app.back(); return true; });
@@ -53,6 +56,7 @@ function Main({ rt }: { rt: Runtime }) {
       if (AppState.currentState !== 'active' || (going && !first)) return;
       going = true;
       try { await rt.refreshPhone(true); await ensureTracking(rt); } catch (e) { console.warn('seguimiento', e); }
+      bump((n) => n + 1); // el teléfono ya se leyó: no espera a la red
       await rt.sync({ force: first });
       await rt.freshen(first);
       if (!rt.store.activeTrip()) await checkUpdate().catch(() => {});
@@ -65,20 +69,30 @@ function Main({ rt }: { rt: Runtime }) {
     return () => { clearInterval(timer); sub.remove(); };
   }, [rt]);
 
-  const user = rt.session?.user, screen = stack.at(-1)!;
+  const user = rt.session?.user, screen = stack.at(-1)!, over = stack.length > 1;
+  // Lo que eligió un conductor no le queda al siguiente.
+  useEffect(() => { Object.assign(draft, { truckId: null, to: null, planned: null, odo: '' }); }, [user?.id, draft]);
   // Con un viaje en curso la sesión vencida no tapa la pantalla: se sigue registrando y se avisa.
-  const content = !user || (!rt.session?.token && !rt.store.activeTrip()) ? <Login /> : !user.privacyAcceptedAt ? <Privacy /> : render(screen);
-  // La primera pantalla no se mueve: ya la trae la apertura. El mapa tampoco, que en Android no acompaña a lo que lo contiene.
+  const gate = !user || (!rt.session?.token && !rt.store.activeTrip()) ? <Login /> : !user.privacyAcceptedAt ? <Privacy /> : null;
+  // El mapa no se mueve con la pantalla: en Android no acompaña a lo que lo contiene.
   const place = `${stack.length} ${screen.name}`, last = useRef({ place, depth: stack.length, from: 0 });
   if (last.current.place !== place) last.current = { place, depth: stack.length, from: screen.name === 'recorrido' ? 0 : stack.length >= last.current.depth ? 1 : -1 };
-  return <Ctx.Provider value={app}><Enter key={place} from={last.current.from}>{content}</Enter></Ctx.Provider>;
+  if (gate) return <Ctx.Provider value={app}>{gate}</Ctx.Provider>;
+  // El mapa del conductor queda abajo mientras se mira otra cosa: volver es instantáneo. Solo se suelta si la otra pantalla trae el suyo, para no tener dos.
+  return (
+    <Ctx.Provider value={app}>
+      <View style={{ flex: 1 }}>
+        {screen.name === 'recorrido' ? null : <Drive key={user!.id} shown={!over} />}
+        {over ? <View style={StyleSheet.absoluteFill}><Enter key={place} from={last.current.from}>{render(screen)}</Enter></View> : null}
+      </View>
+    </Ctx.Provider>
+  );
 }
 
 function render(s: Screen) {
   switch (s.name) {
-    case 'inicio': return <Home />;
-    case 'nuevo': return <NewTrip />;
-    case 'viaje': return <ActiveTrip />;
+    case 'inicio': return null;
+    case 'listo': return <Done tripId={s.tripId} />;
     case 'incidencia': return <Incident />;
     case 'finalizar': return <FinishTrip />;
     case 'historial': return <History />;

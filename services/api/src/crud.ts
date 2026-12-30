@@ -168,10 +168,18 @@ export function crudRoutes(app: FastifyInstance, ctx: Ctx) {
     });
   });
 
-  /** Quien maneja necesita su ficha: sin ella la app no le deja iniciar viajes. Usa la que ya esté con ese nombre y sin usuario; si no hay, la crea. */
+  /** Quien maneja necesita su ficha: sin ella la app no le deja iniciar viajes. Si ya la tiene, cambia de empresa. Si no, usa la que ya esté con ese nombre y sin usuario; si no hay, la crea. */
   const driverFile = async (q: Q, me: Me, userId: string, fullName: string, providerId: string, ip: string) => {
-    if ((await q.query('select 1 from drivers where user_id = $1', [userId]))[0]) return;
+    const [file] = await q.query('select * from drivers where user_id = $1 for update', [userId]);
+    if (file?.provider_id === providerId) return;
     if (!(await q.query('select 1 from providers where id = $1 and active', [providerId]))[0]) throw notFound('el proveedor');
+    if (file) {
+      if ((await q.query("select 1 from trips where driver_id = $1 and status = 'EN_CURSO' and not demo limit 1", [file.id]))[0]) throw conflict('CONDUCTOR_EN_VIAJE', 'Está en viaje. Cambiá el proveedor cuando termine.');
+      await releaseDriver(q, ctx, me, file.id, null, ip);
+      const [now] = await q.query('update drivers set provider_id = $2 where id = $1 returning *', [file.id, providerId]);
+      await audit(q, me, 'EDITAR', 'drivers', file.id, toApi(file), toApi(now!), ip);
+      return;
+    }
     const same = await q.query("select id from drivers where provider_id = $1 and user_id is null and active and lower(regexp_replace(trim(full_name), '\\s+', ' ', 'g')) = lower(regexp_replace(trim($2), '\\s+', ' ', 'g')) for update", [providerId, fullName]);
     const [d] = same.length === 1 ? await q.query('update drivers set user_id = $2 where id = $1 returning *', [same[0]!.id, userId]) : await q.query('insert into drivers(full_name, provider_id, user_id) values ($1,$2,$3) returning *', [fullName, providerId, userId]);
     await audit(q, me, same.length === 1 ? 'EDITAR' : 'CREAR', 'drivers', d!.id, null, toApi(d!), ip);

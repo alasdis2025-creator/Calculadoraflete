@@ -142,7 +142,10 @@ export async function buildApp(o: AppOptions) {
       if (!d) throw new ApiError(403, 'SIN_CONDUCTOR', 'Tu usuario no tiene un conductor asociado.');
       const q = ctx.db;
       const [driver] = await q.query('select x.id, x.full_name, x.provider_id, p.legal_name as provider_name from drivers x join providers p on p.id = x.provider_id where x.id = $1', [d]);
-      const trucks = await q.query(`select k.id, k.plate, k.brand, k.model, k.vehicle_type, k.odometer_ref_km::float8 as odometer_ref_km from trucks k join truck_assignments a on a.truck_id = k.id and a.valid_to is null where a.driver_id = $1 and k.status = 'ACTIVO' order by k.plate`, [d]);
+      // Elige entre todos los de su proveedor. El que suele llevar va primero; `inUse`: lo tiene otro conductor en este momento.
+      const trucks = await q.query(`select k.id, k.plate, k.brand, k.model, k.vehicle_type, coalesce(k.size, case when k.vehicle_type in ('CAMIONETA','FURGON','CAMION_LIVIANO') then 'CHICO' else 'GRANDE' end) as size, k.odometer_ref_km::float8 as odometer_ref_km,
+          a.driver_id is not distinct from $1 as mine, exists(select 1 from trips t where t.truck_id = k.id and t.status = 'EN_CURSO' and not t.demo and t.driver_id <> $1) as in_use
+        from trucks k left join truck_assignments a on a.truck_id = k.id and a.valid_to is null where k.provider_id = $2 and k.status = 'ACTIVO' order by mine desc, coalesce(k.model, k.plate), k.plate`, [d, driver!.provider_id]);
       const places = await q.query('select id, name, kind, lat, lon, radius_m from places where active order by name');
       const planned = await T.listTrips(ctx, { driverId: d, status: 'PROGRAMADO', limit: 50, offset: 0 });
       const active = await T.listTrips(ctx, { driverId: d, status: 'EN_CURSO', limit: 1, offset: 0 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
 import { guideColor } from '@alas/core/guide';
 import type { RoutePath } from '@alas/core/guide';
@@ -7,28 +7,26 @@ import { Follower } from '../domain/follower.ts';
 import type { GuideView, Saved } from '../domain/follower.ts';
 import { fmtDuration, fmtKm } from '../domain/format.ts';
 import type { PointRow } from '../data/store.ts';
+import type { Runtime } from '../platform/runtime.ts';
 import { useApp, useTheme } from './kit.tsx';
-
-/** Quien pidió menos movimiento en el teléfono ve todo en su lugar, sin animación. */
-export function useStill(): boolean {
-  const [still, set] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((v) => { if (alive) set(v); }, () => {});
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', set);
-    return () => { alive = false; sub.remove(); };
-  }, []);
-  return still;
-}
+import { Pop, Touch, useCount } from './motion.tsx';
 
 const KEY = 'trayecto', KEY_M = 'trayecto_m';
+const targetOf = (tripId: string, to: { lat: number; lon: number }) => `${tripId} ${to.lat} ${to.lon}`;
+/** Antes de salir ya se ve el camino. Al iniciar pasa a ser el del viaje, sin pedirlo de nuevo. */
+export const PREVIEW = 'previa';
+export function keepGuide(rt: Runtime, tripId: string, to: { lat: number; lon: number }): void {
+  const saved = rt.store.get<{ target: string; path: RoutePath }>(KEY);
+  if (saved?.target === targetOf(PREVIEW, to)) { rt.store.set(KEY, { target: targetOf(tripId, to), path: saved.path }); rt.store.set(KEY_M, 0); }
+}
 /** Trayecto del viaje en curso. Se pide con internet y queda guardado: sin señal se sigue viendo. */
 export function useGuide(tripId: string, to: { lat: number; lon: number } | null, last: PointRow | null): GuideView | null {
   const { rt } = useApp(), [, bump] = useState(0), box = useRef<Follower | null>(null), alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const target = to ? `${tripId} ${to.lat} ${to.lon}` : null;
+  const target = to ? targetOf(tripId, to) : null;
   if (box.current?.target !== target) {
-    const saved = target ? rt.store.get<{ target: string; path: RoutePath }>(KEY) : null;
+    // Antes de salir se pide siempre: pudo haberse movido desde la última vez.
+    const saved = target && tripId !== PREVIEW ? rt.store.get<{ target: string; path: RoutePath }>(KEY) : null;
     box.current = target ? new Follower(target, saved?.target === target ? { path: saved.path, m: rt.store.get<number>(KEY_M) ?? 0 } satisfies Saved : null) : null;
   }
   const f = box.current, seq = last?.seq ?? 0, online = rt.recorder.phone.online !== false;
@@ -93,28 +91,16 @@ export function GuideLine({ guide, night, still }: { guide: GuideView | null; ni
   );
 }
 
-/** El número corre hasta el valor nuevo en vez de saltar. */
-function useCount(value: number, still: boolean): number {
-  const [n, set] = useState(still ? value : value * 1.25), now = useRef(n); now.current = n;
-  useEffect(() => {
-    if (still) { set(value); return; }
-    const from = now.current, t0 = Date.now(); let frame = 0;
-    const tick = () => { const x = Math.min(1, (Date.now() - t0) / 700); set(from + (value - from) * (1 - (1 - x) ** 3)); if (x < 1) frame = requestAnimationFrame(tick); };
-    frame = requestAnimationFrame(tick); return () => cancelAnimationFrame(frame);
-  }, [value, still]);
-  return n;
-}
 /** Lo que falta para llegar. El tiempo es estimado: no conoce el tránsito. Al tocarlo se ve el trayecto entero. */
-export function GuidePill({ guide, still, onPress }: { guide: GuideView; still: boolean; onPress: () => void }) {
-  const c = useTheme(), v = useRef(new Animated.Value(still ? 1 : 0)).current, m = useCount(guide.leftM, still), s = useCount(guide.leftS, still);
-  useEffect(() => { if (still) v.setValue(1); else Animated.timing(v, { toValue: 1, duration: 420, easing: Easing.out(Easing.back(1.4)), useNativeDriver: true }).start(); }, [v, still]);
+export function GuidePill({ guide, onPress }: { guide: GuideView; onPress: () => void }) {
+  const c = useTheme(), m = useCount(guide.leftM, guide.leftM * 1.25), s = useCount(guide.leftS, guide.leftS * 1.25);
   return (
-    <Animated.View style={{ alignSelf: 'center', opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [22, 0] }) }, { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) }] }}>
-      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Falta recorrer ${fmtKm(guide.leftM)}, tiempo estimado ${fmtDuration(guide.leftS * 1000)}. Ver el trayecto entero`}
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 18, minHeight: 64, paddingHorizontal: 24, paddingVertical: 8, borderRadius: 32, backgroundColor: c.card, elevation: 6, shadowColor: '#0B3A55', shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+    <Pop style={{ alignSelf: 'center' }}>
+      <Touch onPress={onPress} accessibilityRole="button" accessibilityLabel={`Falta recorrer ${fmtKm(guide.leftM)}, tiempo estimado ${fmtDuration(guide.leftS * 1000)}. Ver el trayecto entero`}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 20, minHeight: 60, paddingHorizontal: 24, paddingVertical: 8, borderRadius: 30, backgroundColor: c.card, boxShadow: c.shadow }}>
         {([['Falta recorrer', fmtKm(Math.max(0, m)), c.link], ['Tiempo estimado', fmtDuration(Math.max(60_000, Math.round(s / 60) * 60_000)), c.text]] as const).map(([label, value, color]) => (
-          <View key={label} style={{ flexShrink: 1 }}><Text numberOfLines={1} style={{ color: c.soft, fontSize: 14 }}>{label}</Text><Text numberOfLines={1} adjustsFontSizeToFit style={{ color, fontSize: 21, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{value}</Text></View>))}
-      </Pressable>
-    </Animated.View>
+          <View key={label} style={{ flexShrink: 1 }}><Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ color: c.soft, fontSize: 13 }}>{label}</Text><Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2} style={{ color, fontSize: 20, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{value}</Text></View>))}
+      </Touch>
+    </Pop>
   );
 }

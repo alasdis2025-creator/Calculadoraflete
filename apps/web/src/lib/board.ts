@@ -1,3 +1,5 @@
+import { noPlate } from './fleet.ts';
+import { plain } from './search.ts';
 import type { Driver, Truck } from './types.ts';
 
 export interface Board { trucks: Truck[]; drivers: Driver[]; /** Choferes que no están en ningún camión. */ free: Driver[]; /** Camiones sin chofer. */ alone: Truck[] }
@@ -5,6 +7,14 @@ export interface Board { trucks: Truck[]; drivers: Driver[]; /** Choferes que no
 export function boardOf(providerId: string, trucks: Truck[], drivers: Driver[]): Board {
   const mine = trucks.filter((t) => t.providerId === providerId && t.status !== 'INACTIVO'), people = drivers.filter((d) => d.providerId === providerId && d.active), busy = new Set(mine.map((t) => t.driverId));
   return { trucks: mine, drivers: people, free: people.filter((d) => !busy.has(d.id)), alone: mine.filter((t) => !t.driverId) };
+}
+/** Lo que falta cargar en su flota. El camión habitual es opcional: en la app cada conductor elige. */
+export const lacks = (b: Board) => ({ plates: b.trucks.filter((t) => noPlate(t.plate)), users: b.drivers.filter((d) => !d.userId) });
+/** "Ana María Núñez" → "ana.nunez"; si ya está, con un número. */
+export function usernameFor(name: string, taken: string[]): string {
+  const w = plain(name).split(/\s+/).map((x) => x.replace(/[^a-z0-9]/g, '')).filter(Boolean), base = [w[0], w.length > 1 ? w.at(w.length > 3 ? -2 : -1) : ''].filter(Boolean).join('.').slice(0, 36), used = new Set(taken.map((t) => t.toLowerCase()));
+  if (!base || !used.has(base)) return base;
+  for (let i = 2; ; i++) if (!used.has(base + i)) return base + i;
 }
 export interface Move { truckId: string; driverId: string | null }
 /** Pasar un chofer de un camión (o de los libres) a otro. Sin destino, queda libre. */
