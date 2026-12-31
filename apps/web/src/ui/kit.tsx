@@ -13,6 +13,7 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 const KIND = {
   primary: 'bg-brand-600 text-white shadow-pill enabled:hover:bg-brand-700 enabled:active:bg-brand-800',
   secondary: 'bg-white text-ink-700 shadow-e1 enabled:hover:text-brand-700 enabled:hover:bg-brand-50',
+  soft: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-200/70 enabled:hover:bg-brand-100',
   ghost: 'text-ink-700 enabled:hover:bg-brand-50 enabled:hover:text-brand-700',
   danger: 'bg-red-600 text-white enabled:hover:bg-red-700',
 } as const;

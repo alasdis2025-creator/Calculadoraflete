@@ -19,7 +19,7 @@ describe('vista móvil', () => {
   });
   it('ofrece las cuentas que entran por el navegador, primero los proveedores', () => {
     const u = (fullName: string, role: UserRow['role'], active = true): UserRow => ({ id: fullName, username: fullName, fullName, role, active });
-    expect(viewable([u('Ana', 'OPERADOR'), u('Jefe', 'ADMIN'), u('Chofer', 'CONDUCTOR'), u('Zeta', 'PROVEEDOR'), u('Beta', 'PROVEEDOR'), u('Baja', 'PROVEEDOR', false)]).map((x) => x.fullName)).toEqual(['Beta', 'Zeta', 'Ana']);
+    expect(viewable([u('Ana', 'OPERADOR'), u('Jefe', 'ADMIN'), u('Chofer', 'CONDUCTOR'), u('Zeta', 'PROVEEDOR'), u('Beta', 'PROVEEDOR'), u('Baja', 'PROVEEDOR', false)]).map((x) => x.fullName)).toEqual(['Chofer', 'Beta', 'Zeta', 'Ana']);
   });
   it('solo para el administrador, y con nombre en la auditoría', () => {
     expect((['ADMIN', 'OPERADOR', 'FINANZAS', 'CONDUCTOR', 'PROVEEDOR'] as const).filter((r) => can(r, 'preview.open'))).toEqual(['ADMIN']);

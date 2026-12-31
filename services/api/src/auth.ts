@@ -62,11 +62,10 @@ export async function login(q: Q, username: string, password: string, deviceId: 
   const [me] = await q.query(`${ME} where u.id = $1`, [u.id]);
   return { token, expiresAt: expiresAt.toISOString(), user: { ...toMe(me), odometer: (await loadSettings(q)).validation.useOdometer } };
 }
-/** Un administrador abre el sistema como lo ve otra cuenta, o la suya. Sin clave, de solo lectura y por media hora. */
+/** Un administrador abre el sistema como lo ve otra cuenta, o la suya. Sin clave, de solo lectura y por media hora. La del conductor abre su app, con el viaje simulado. */
 export async function preview(q: Q, by: Me, userId: string, now: Date, from: From = {}) {
   const [u] = await q.query(`select u.id, u.role from users u where u.id = $1 and ${ALLOWED}`, [userId]);
   if (!u) throw new ApiError(404, 'NO_ENCONTRADO', 'La cuenta no existe o está dada de baja.');
-  if (u.role === 'CONDUCTOR') throw new ApiError(409, 'SIN_VISTA', 'El conductor usa la app del teléfono.');
   if (u.role === 'ADMIN' && u.id !== by.id) throw new ApiError(403, 'SIN_PERMISO', 'No se puede ver como otro administrador.');
   const token = randomBytes(32).toString('base64url'), expiresAt = new Date(+now + 30 * 60_000);
   await q.query('insert into sessions(token_hash, user_id, created_at, expires_at, ip, user_agent, preview_by) values ($1,$2,$3,$4,$5,$6,$7)', [sha(token), u.id, now, expiresAt, from.ip ?? null, agentOf(from), by.id]);

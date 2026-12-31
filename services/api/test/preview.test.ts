@@ -11,10 +11,9 @@ const open = async (id: string) => (await e.ok('admin', 'POST', `/users/${id}/pr
 const as = (token: string, method: string, url: string, body?: unknown) => e.call(null, method, url, body, { authorization: `Bearer ${token}` });
 const access = async () => (await e.ok('admin', 'GET', '/access')).items as any[];
 
-test('solo el administrador la abre, y no como otro administrador ni como conductor', async () => {
+test('solo el administrador la abre, y no como otro administrador', async () => {
   for (const u of ['oper', 'fin', 'chofer']) assert.equal((await e.call(u, 'POST', `/users/${uno}/preview`)).status, 403);
   assert.equal((await e.call('admin', 'POST', `/users/${e.users['admin2']}/preview`)).status, 403);
-  assert.equal((await e.call('admin', 'POST', `/users/${e.users['chofer']}/preview`)).body.error.code, 'SIN_VISTA');
   assert.equal((await e.call('admin', 'POST', '/users/00000000-0000-4000-8000-000000000000/preview')).status, 404);
 });
 test('ve lo mismo que esa cuenta y nada más', async () => {
@@ -22,6 +21,12 @@ test('ve lo mismo que esa cuenta y nada más', async () => {
   const live = await as(p.token, 'GET', '/live'); assert.equal(live.status, 200);
   assert.deepEqual(live.body.items.map((t: any) => t.plate), ['AAA111'], 'solo sus camiones');
   assert.equal((await as(p.token, 'GET', '/users')).status, 403);
+});
+test('como conductor ve sus camiones, y no puede iniciar ni enviar nada', async () => {
+  const p = await open(e.users['chofer']!); assert.equal(p.user.role, 'CONDUCTOR');
+  const b = await as(p.token, 'GET', '/driver/bootstrap'); assert.equal(b.status, 200); assert.ok(b.body.trucks.length > 0);
+  for (const [u, x] of [['/sync', {}], ['/auth/privacy-accept', {}], ['/geo/match', { points: [] }]] as const) assert.equal((await as(p.token, 'POST', u, x)).body.error.code, 'SOLO_LECTURA', u);
+  assert.equal((await e.call('chofer', 'GET', '/driver/bootstrap')).status, 200, 'su propia sesión sigue abierta');
 });
 test('no puede cambiar nada, tampoco la vista de administrador', async () => {
   const p = await open(uno), a = await open(e.users['admin']!), n = async () => (await e.db.query('select (select count(*) from trips)::int as t, (select count(*) from messages)::int as m, (select count(*) from message_reads)::int as r, (select count(*) from push_subscriptions)::int as s, (select count(*) from providers)::int as p'))[0];

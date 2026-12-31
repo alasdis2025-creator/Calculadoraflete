@@ -2,14 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Building2, CalendarDays, CheckCheck, FileCheck, FileText, Route as RouteIcon, Truck as TruckIcon, X } from 'lucide-react';
+import { Building2, CalendarDays, Check, FileCheck, FileText, Route as RouteIcon, Truck as TruckIcon, X } from 'lucide-react';
 import { nameOf, fullName, under, named } from '../lib/fleet.ts';
-import { date, dateTime, duration, int, km, money, NO_DATA, price } from '../lib/format.ts';
+import { date, dateTime, int, km, money, NO_DATA, time } from '../lib/format.ts';
 import { useCatalog, useOptions } from '../lib/queries.ts';
 import { amounts, sumOf } from '../lib/report.ts';
 import { api, useMe } from '../lib/session.tsx';
 import type { LiveTruck, TripReport, TripReportRow } from '../lib/types.ts';
-import { Button, Empty, ErrorState, Loading, Page, useMedia, Val, Views } from '../ui/kit.tsx';
+import { Badge, Button, Dot, Empty, ErrorState, Loading, Page, useMedia, Val, Views } from '../ui/kit.tsx';
 import { DateRange, FilterBar, Pick, PickPeriod, PickRow, useFilters } from '../ui/FilterBar.tsx';
 import { DataTable, type Column } from '../ui/table.tsx';
 import { Daily } from './Daily.tsx';
@@ -24,7 +24,8 @@ function Box({ label, on, some = false, onChange }: { label: string; on: boolean
   useEffect(() => { if (ref.current) ref.current.indeterminate = some && !on; }, [some, on]);
   return <label className="-m-2 inline-grid h-10 w-10 cursor-pointer place-items-center rounded-xl transition-colors hover:bg-brand-50"><input ref={ref} type="checkbox" aria-label={label} checked={on} onChange={(e) => onChange(e.target.checked)} className="h-[18px] w-[18px] cursor-pointer accent-brand-600" /></label>;
 }
-const REPORTED = [{ value: 'no', label: 'Sin reporte', icon: <FileText size={15} aria-hidden /> }, { value: 'si', label: 'Con reporte', icon: <CheckCheck size={15} aria-hidden /> }];
+const REPORTED = [{ value: 'no', label: 'Sin reporte', icon: <Dot tone="amber" /> }, { value: 'si', label: 'Con reporte', icon: <Dot tone="green" /> }];
+const State = ({ t }: { t: TripReportRow }) => (t.report ? <Badge tone="green"><Check size={12} strokeWidth={3} aria-hidden className="mr-1 inline" />Con reporte</Badge> : <Badge tone="amber" dot>Sin reporte</Badge>);
 
 /** Tres vistas: los viajes para sacar reporte, los reportes ya hechos y el día. */
 export function Reports() {
@@ -52,21 +53,22 @@ function TripList({ slot }: { /** Lugar del encabezado para su botón. */ slot: 
   const see = (id: string) => setParams({ ver: 'hechos', reporte: id });
   /** Sin reporte, sacarlo; con reporte, verlo. */
   const act = (t: TripReportRow) => (t.report
-    ? <button type="button" title={`${t.report.code} · ${dateTime(t.report.at)} · ${t.report.byName}`} onClick={(e) => { e.stopPropagation(); see(t.report!.id); }} className="inline-flex min-h-8 items-center gap-1.5 rounded-xl bg-emerald-50 px-2.5 text-meta font-semibold tabular-nums text-emerald-800 transition-colors hover:bg-emerald-100 max-md:min-h-10 max-md:px-3"><CheckCheck size={14} aria-hidden />{t.report.code}</button>
-    : <Button small aria-label={`Sacar reporte del viaje ${t.code}`} icon={<FileText size={14} aria-hidden />} onClick={(e) => { e.stopPropagation(); setMaking([t.id]); }}>Reporte</Button>);
+    ? <Button small kind="soft" className="w-[108px] tabular-nums" aria-label={`Ver ${t.report.code}`} title={`${dateTime(t.report.at)} · ${t.report.byName}`} onClick={(e) => { e.stopPropagation(); see(t.report!.id); }}>{t.report.code}</Button>
+    : <Button small kind="primary" className="w-[108px]" aria-label={`Sacar reporte del viaje ${t.code}`} icon={<FileText size={14} aria-hidden />} onClick={(e) => { e.stopPropagation(); setMaking([t.id]); }}>Reporte</Button>);
+  // Si todos son estimados lo dice el título, y no cada fila.
+  const guess = items.some((t) => t.price) && items.every((t) => !t.price?.final);
   const columns = useMemo((): Column<TripReportRow>[] => [
     { key: 'pick', head: <Box label="Elegir todos" on={every} some={chosen.length > 0} onChange={pickAll} />, w: '24px', cell: (t) => <Box label={`Elegir ${t.code}`} on={picked.has(t.id)} onChange={() => toggle(t.id)} /> },
     { key: 'plate', head: 'Camión', w: 'minmax(150px,1.3fr)', cell: (t) => <Two top={nameOf(t)} under={under(t, t.driverName)} /> },
     ...(office ? [{ key: 'provider', head: 'Proveedor', w: 'minmax(130px,1.1fr)', cell: (t: TripReportRow) => <span className="block truncate">{t.providerName}</span> }] : []),
-    { key: 'path', head: 'Recorrido', w: 'minmax(150px,1.5fr)', cell: (t) => <Two top={t.destinationName ?? NO_DATA} under={`Desde ${t.originName ?? NO_DATA}`} /> },
-    { key: 'start', head: 'Salida', w: '132px', cell: (t) => <Val>{dateTime(t.startedAt)}</Val> },
-    { key: 'time', head: 'Duración', w: '84px', right: true, cell: (t) => <Val>{duration(t.durationS)}</Val> },
+    { key: 'path', head: 'Destino', w: 'minmax(150px,1.6fr)', cell: (t) => <span title={t.destinationName ?? undefined}><Val>{t.destinationName}</Val></span> },
+    { key: 'start', head: 'Salida', w: '92px', cell: (t) => (t.startedAt ? <Two top={date(t.startedAt)} under={time(t.startedAt)} /> : <Val>{null}</Val>) },
     { key: 'km', head: 'Km', w: '90px', right: true, cell: (t) => (t.recognizedM === null ? <span title="GPS, sin confirmar" className="text-ink-500">{km(t.gpsM)}</span> : <Val strong>{km(t.recognizedM)}</Val>) },
     ...(r?.prices === false ? [] : [
-      { key: 'rate', head: 'Por km', w: '84px', right: true, cell: (t: TripReportRow) => <Val>{t.price ? (t.price.fixedMinor ? 'Por viaje' : price(t.price.pricePerKm, t.price.currency)) : null}</Val> },
-      { key: 'total', head: 'Total', w: '118px', right: true, cell: (t: TripReportRow) => (t.price ? <span title={t.price.final ? undefined : 'Estimado'}><b className="block font-semibold tabular-nums">{money(t.price.totalMinor, t.price.currency)}</b>{!t.price.final && <span className="block text-caption text-ink-500">Estimado</span>}</span> : <span className="text-meta text-ink-500">{t.note ?? NO_DATA}</span>) },
+      { key: 'total', head: guess ? 'Total estimado' : 'Total', w: '118px', right: true, cell: (t: TripReportRow) => (t.price ? <span title={t.price.final ? undefined : 'Estimado'}><b className="block font-semibold tabular-nums">{money(t.price.totalMinor, t.price.currency)}</b>{!t.price.final && !guess && <span className="block text-caption text-ink-500">Estimado</span>}</span> : <span className="text-meta text-ink-500">{t.note ?? NO_DATA}</span>) },
     ]),
-    { key: 'pdf', head: 'Reporte', w: '118px', right: true, cell: act },
+    { key: 'state', head: <span className="pl-5">Estado</span>, w: '140px', cell: (t) => <span className="block pl-5"><State t={t} /></span> },
+    { key: 'pdf', head: '', w: '108px', right: true, cell: act },
   ], [office, r, picked]); // eslint-disable-line react-hooks/exhaustive-deps
   const phone = useMedia('(max-width: 767px)'), none = <Empty icon={<FileText size={20} />} title={r?.review ? `${int(r.review)} a revisar` : 'Sin viajes finalizados'}>{f.count > 0 && <Button small onClick={f.clear}>Limpiar filtros</Button>}</Empty>;
   const sum = sumOf(chosen), n = chosen.length || items.length;
@@ -83,9 +85,9 @@ function TripList({ slot }: { /** Lugar del encabezado para su botón. */ slot: 
         <ul aria-label="Viajes finalizados" className="-mx-1 min-h-0 flex-1 space-y-2 overflow-y-auto px-1 pb-1">
           {q.error && !r ? <li><ErrorState error={q.error} retry={q.refetch} /></li> : !r ? <li><Loading /></li> : !r.items.length ? <li>{none}</li> : r.items.map((t) => (
             <li key={t.id} className="rounded-2xl bg-white p-4 shadow-e1 transition-shadow has-checked:ring-2 has-checked:ring-inset has-checked:ring-brand-500">
-              <div className="flex items-center gap-3"><Box label={`Elegir ${t.code}`} on={picked.has(t.id)} onChange={() => toggle(t.id)} /><b className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-900">{nameOf(t)}</b><span className="shrink-0 text-meta tabular-nums text-ink-500">{dateTime(t.startedAt)}</span></div>
+              <div className="flex items-center gap-3"><Box label={`Elegir ${t.code}`} on={picked.has(t.id)} onChange={() => toggle(t.id)} /><b className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-900">{nameOf(t)}</b><State t={t} /></div>
               <p className="truncate text-meta text-ink-500">{under(t, t.driverName, office && t.providerName)}</p>
-              <p className="mt-1 truncate text-body text-ink-800">{t.destinationName ?? NO_DATA}</p>
+              <p className="mt-1 flex justify-between gap-3 text-body text-ink-800"><span className="truncate">{t.destinationName ?? NO_DATA}</span><span className="shrink-0 text-meta tabular-nums text-ink-500">{dateTime(t.startedAt)}</span></p>
               <div className="mt-3 flex items-end justify-between gap-3"><span className="flex min-w-0 flex-wrap items-baseline gap-x-4"><b className="text-[17px] font-medium tabular-nums text-ink-900">{km(t.recognizedM ?? t.gpsM)}</b>{r.prices && <span className="text-body tabular-nums text-ink-700">{t.price ? `${money(t.price.totalMinor, t.price.currency)}${t.price.final ? '' : ' est.'}` : t.note}</span>}</span>
                 {act(t)}</div>
             </li>))}

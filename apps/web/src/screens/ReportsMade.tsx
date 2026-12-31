@@ -5,7 +5,7 @@ import { Building2, Download, FileCheck, Truck } from 'lucide-react';
 import { nameOf } from '../lib/fleet.ts';
 import { date, dateTime, int, km, NO_DATA } from '../lib/format.ts';
 import { useCatalog, useOptions, usePaged } from '../lib/queries.ts';
-import { amounts, FORMAT, span, useOpenMade } from '../lib/report.ts';
+import { amounts, span, useOpenMade } from '../lib/report.ts';
 import { api, useMe } from '../lib/session.tsx';
 import type { MadeReport, MadeReportDetail } from '../lib/types.ts';
 import { Confirm, Dialog, DialogActions, DialogBody } from '../ui/dialog.tsx';
@@ -25,14 +25,14 @@ export function ReportsMade() {
   const { q, providerId, from, to } = f.values, { rows, error, retry, hasMore, loadMore, loadingMore } = usePaged<MadeReport>('/reports/made', { q, providerId, from, to }, { refetchMs: 30_000 });
   const providers = useOptions(useCatalog('providers', office).data, (p) => p.legalName);
   const show = (id: string) => setParams((p) => { if (id) p.set('reporte', id); else p.delete('reporte'); return p; }, { replace: true });
-  const get = (r: MadeReport) => <Button small aria-label={`Descargar ${r.code}`} icon={<Download size={14} aria-hidden />} disabled={!r.canOpen} title={r.canOpen ? undefined : 'Sin permiso'} onClick={(e) => { e.stopPropagation(); setAgain(r); }}>Descargar</Button>;
+  const get = (r: MadeReport) => <Button small kind="soft" aria-label={`Descargar ${r.code}`} icon={<Download size={14} aria-hidden />} disabled={!r.canOpen} title={r.canOpen ? undefined : 'Sin permiso'} onClick={(e) => { e.stopPropagation(); setAgain(r); }}>Descargar</Button>;
   const columns = useMemo((): Column<MadeReport>[] => [
-    { key: 'code', head: 'Reporte', w: 'minmax(150px,1fr)', cell: (r) => <span className="flex items-center gap-2.5"><span><b className="block font-semibold tabular-nums text-ink-900">{r.code}</b><span className="block text-meta text-ink-500">{FORMAT[r.format]}</span></span><Repeated r={r} /></span> },
+    { key: 'code', head: 'Reporte', w: 'minmax(150px,1fr)', cell: (r) => <span className="flex items-center gap-2.5"><b className="font-semibold tabular-nums text-ink-900">{r.code}</b><Repeated r={r} /></span> },
     ...(office ? [{ key: 'provider', head: 'Proveedor', w: 'minmax(140px,1.3fr)', cell: (r: MadeReport) => <span className="block truncate">{r.providerName ?? 'Varios'}</span> }] : []),
     { key: 'dates', head: 'Fechas', w: '190px', cell: (r) => <Val>{span(r.dateFrom, r.dateTo)}</Val> },
     { key: 'trips', head: 'Viajes', w: '70px', right: true, cell: (r) => int(r.trips) }, { key: 'km', head: 'Km', w: '100px', right: true, cell: (r) => <Val strong>{km(r.distanceM)}</Val> },
     ...(me.role === 'OPERADOR' ? [] : [{ key: 'total', head: 'Total', w: '126px', right: true, cell: (r: MadeReport) => <Val strong>{total(r)}</Val> }]),
-    { key: 'made', head: 'Sacado por', w: 'minmax(150px,1.1fr)', cell: (r) => <span><span className="block truncate">{r.createdByName}</span><span className="block text-meta tabular-nums text-ink-500">{dateTime(r.createdAt)}</span></span> },
+    { key: 'made', head: <span className="pl-5">Sacado por</span>, w: 'minmax(170px,1.1fr)', cell: (r) => <span className="block pl-5"><span className="block truncate">{r.createdByName}</span><span className="block text-meta tabular-nums text-ink-500">{dateTime(r.createdAt)}</span></span> },
     { key: 'get', head: '', w: '124px', right: true, cell: get },
   ], [office, me.role]); // eslint-disable-line react-hooks/exhaustive-deps
   const none = <Empty icon={<FileCheck size={20} />} title={f.count ? 'Nada coincide' : 'Sin reportes hechos'}>{f.count > 0 && <Button small onClick={f.clear}>Limpiar filtros</Button>}</Empty>;

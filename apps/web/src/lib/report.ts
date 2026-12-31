@@ -22,7 +22,6 @@ export function periodRange(p: Period, nowMs: number): { from: string; to: strin
 export const MAX_SHEETS = 30;
 /** Todas las fotos juntas: pasado esto, los viajes que faltan salen con el trazo solo. */
 const MAX_MAPS = 20_000_000;
-export const FORMAT: Record<ReportFormat, string> = { LISTA: 'Planilla', HOJAS: 'Con mapas', COMPLETO: 'Las dos' };
 export const span = (from: string, to: string) => (from === to ? date(from) : `${date(from)} al ${date(to)}`);
 export const amounts = (a: Record<Currency, string>) => (['PYG', 'USD'] as const).filter((c) => a[c] !== '0').map((c) => money(a[c], c)).join(' + ');
 /** Lo que suma un grupo de viajes, con los mismos importes de la lista. */

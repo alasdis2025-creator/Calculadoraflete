@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" /><meta name="viewport" content="width=device-width" /><title>App del conductor</title>
+    <style>
+      html, body, #app { margin: 0; height: 100%; overflow: hidden; background: #F3F6FA; } #app { display: flex; flex-direction: column; user-select: none; }
+      @keyframes gira { to { transform: rotate(360deg); } } *::-webkit-scrollbar { display: none; }
+      dialog.aviso { border: 0; border-radius: 24px; padding: 22px; width: 290px; box-sizing: border-box; font: 15px/1.45 Roboto, "Segoe UI", sans-serif; color: #132437; box-shadow: 0 18px 50px rgba(6, 47, 68, .3); }
+      dialog.aviso::backdrop { background: rgba(6, 47, 68, .42); } dialog.aviso b { display: block; font-size: 18px; margin-bottom: 6px; } dialog.aviso div { display: flex; justify-content: flex-end; gap: 6px; margin-top: 18px; }
+      dialog.aviso button { border: 0; background: none; border-radius: 12px; padding: 11px 14px; font: 600 15px Roboto, "Segoe UI", sans-serif; color: #0D5C85; cursor: pointer; }
+    </style>
+  </head>
+  <body><div id="app"></div><script type="module" src="/telefono/main.tsx"></script></body>
+</html>
