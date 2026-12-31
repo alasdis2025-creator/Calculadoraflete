@@ -37,6 +37,12 @@ export const Dot = ({ tone, live }: { tone: Tone; live?: boolean }) => <i aria-h
 export function Badge({ tone = 'slate', dot, live, children }: { tone?: Tone; dot?: boolean; live?: boolean; children: ReactNode }) {
   return <span className={cx('inline-flex h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-caption font-bold ring-1 ring-inset', TONE[tone])}>{(dot || live) && <Dot tone={tone} live={live ?? false} />}<span className="truncate">{children}</span></span>;
 }
+const FULL: Record<Tone, string> = { slate: 'bg-ink-500', brand: 'bg-brand-600', green: 'bg-emerald-600', amber: 'bg-amber-500', red: 'bg-red-600', violet: 'bg-violet-600' };
+const SOFT: Record<Tone, string> = { slate: 'bg-ink-100 text-ink-700', brand: 'bg-brand-50 text-brand-700', green: 'bg-emerald-50 text-emerald-800', amber: 'bg-amber-50 text-amber-900', red: 'bg-red-50 text-red-700', violet: 'bg-violet-50 text-violet-700' };
+/** Estado con su ícono en un círculo lleno: se reconoce de lejos y sin depender del color. */
+export const Chip = ({ tone, icon: Icon, children }: { tone: Tone; icon: LucideIcon; children: ReactNode }) => (
+  <span className={cx('inline-flex h-7 max-w-full items-center gap-2 whitespace-nowrap rounded-full pl-1 pr-3 text-meta font-semibold', SOFT[tone])}><span aria-hidden className={cx('grid h-5 w-5 shrink-0 place-items-center rounded-full text-white', FULL[tone])}><Icon size={12} strokeWidth={3} /></span><span className="truncate">{children}</span></span>
+);
 /** Estado: punto de color y texto. Con `chip`, en pastilla, para el encabezado de una pantalla. */
 export function StateBadge({ meta, live = false, chip }: { meta: { label: string; tone: Tone } | undefined; live?: boolean; chip?: boolean }) {
   if (!meta) return <NoData />;

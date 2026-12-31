@@ -29,9 +29,12 @@ export function useNotices() {
     void qc.invalidateQueries({ queryKey: ['/activity'] });
     if (fresh.some((a) => a.kind === 'REPORTE' || a.kind === 'ALERTA')) { void qc.invalidateQueries({ queryKey: ['dashboard'] }); void qc.invalidateQueries({ queryKey: ['/alerts'] }); }
     if (fresh.some((a) => a.kind === 'INFORME')) { void qc.invalidateQueries({ queryKey: ['/reports/made'] }); void qc.invalidateQueries({ queryKey: ['/trips'] }); }
-    for (const a of fresh.filter(worthTelling).toReversed()) {
-      const s = tell(a, api.now()), Icon = noticeIcon(a), link = mapLink(a, s.title);
-      notify({ id: noticeKey(a), icon: <Icon size={18} />, title: [nameOf(a) || a.providerName, s.title].filter(Boolean).join(' · '), text: s.detail || (a.driverName ?? a.providerName ?? ''), urgent: s.urgent,
+    const news = fresh.filter(worthTelling).toReversed().map((a) => ({ a, s: tell(a, api.now()) })), calm = news.filter((x) => !x.s.urgent);
+    // Varias juntas entran en un solo aviso. Lo urgente va siempre aparte.
+    if (calm.length > 2) notify({ id: 'novedades', icon: <BellRing size={18} />, title: `${calm.length} novedades`, text: [...new Set(calm.map((x) => nameOf(x.a) || x.a.providerName).filter(Boolean))].slice(0, 2).join(', '), go: () => { void go('/alertas'); } });
+    for (const { a, s } of calm.length > 2 ? news.filter((x) => x.s.urgent) : news) {
+      const Icon = noticeIcon(a), link = mapLink(a, s.title);
+      notify({ id: noticeKey(a), icon: <Icon size={18} />, title: [nameOf(a) || a.providerName, s.title].filter(Boolean).join(' · '), text: s.detail || (a.driverName ?? a.providerName ?? ''), urgent: s.urgent, quiet: a.kind === 'PARADA' || a.kind === 'INFORME',
         go: () => { if (a.kind === 'REPORTE') openChat(a.providerId); if (link) void go(link); else if (a.kind !== 'REPORTE' && a.tripId) void go(`/viajes/${a.tripId}`); } });
     }
   }, [recent, qc, go]);

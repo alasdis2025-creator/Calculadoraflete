@@ -1,3 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+  <application>
+    <!-- Hasta Android 9: para abrir un reporte con el lector de PDF del teléfono. -->
+    <provider android:name="com.alas.fleet.aviso.Archivos" android:authorities="${applicationId}.archivos" android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/alas_archivos"/>
+    </provider>
+  </application>
 </manifest>

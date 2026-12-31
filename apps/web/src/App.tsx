@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from '
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from './lib/api.ts';
 import { can, homeFor, type Action } from './lib/perms.ts';
+import { app } from './lib/in-app.ts';
 import { previewing } from './lib/preview.ts';
 import { keepSeeing, restore } from './lib/last-seen.ts';
 import { currentUser, MeProvider, logout, refreshMe, useMe, useSession } from './lib/session.tsx';
@@ -151,7 +152,7 @@ export function App() {
 }
 function Panel() {
   const session = useSession();
-  if (!session) return previewing ? null : <Login />;
+  if (!session) return previewing || app ? null : <Login />;
   return (
     <QueryClientProvider client={clientFor(session.user)} key={session.user.id}>
       <MeProvider user={session.user}><BrowserRouter><Screens /></BrowserRouter><Quiet><Toasts /><Tips /></Quiet></MeProvider>

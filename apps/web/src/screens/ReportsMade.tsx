@@ -52,7 +52,7 @@ export function ReportsMade() {
           <div className="mt-3 flex items-end justify-between gap-3"><span className="min-w-0 truncate text-meta tabular-nums text-ink-500">{dateTime(r.createdAt)}<br />{r.createdByName}</span><span className="relative">{get(r)}</span></div>
         </li>))}
       {hasMore && <li className="flex justify-center"><Button busy={loadingMore} onClick={() => { void loadMore(); }}>Ver más</Button></li>}
-    </ul> : <DataTable label="Reportes hechos" rows={rows} columns={columns} rowKey={(r) => r.id} rowHeight={62} minHeight={240} error={error} retry={retry} empty={none} onRow={(r) => show(r.id)} hasMore={hasMore} loadMore={loadMore} loadingMore={loadingMore} />}
+    </ul> : <DataTable label="Reportes hechos" rows={rows} columns={columns} rowKey={(r) => r.id} rowHeight={62} fit error={error} retry={retry} empty={none} onRow={(r) => show(r.id)} hasMore={hasMore} loadMore={loadMore} loadingMore={loadingMore} />}
     {open && <Made id={open} row={rows?.find((r) => r.id === open)} onClose={() => show('')} onGet={setAgain} />}
     {again && <GetAgain r={again} onClose={() => setAgain(null)} />}
   </>;

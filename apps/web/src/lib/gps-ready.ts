@@ -12,7 +12,9 @@ export const fromFix = (fix: Fix): GpsAnswer => ((fix.accuracyM ?? 0) > 1000 ? {
 /** Una computadora: ubica por la red, no por GPS. */
 export const isDesk = (ua: string) => /Windows NT|Macintosh|X11; Linux/.test(ua) && !/Mobile/.test(ua);
 const iphone = (ua: string) => /iPhone|iPad|iPod/.test(ua);
-export function gpsHelp(need: GpsNeed, ua: string): { title: string; how: string; action: string } {
+export function gpsHelp(need: GpsNeed, ua: string, inApp = false): { title: string; how: string; action: string } {
+  // En la app el botón abre el cartel que lo resuelve.
+  if (inApp && need !== 'SENAL') return { PERMISO: { title: 'Permití la ubicación', how: 'Hace falta para medir el viaje', action: 'Permitir' }, APAGADO: { title: 'Encendé el GPS', how: 'Hace falta para medir el viaje', action: 'Encender' }, PRECISA: { title: 'Activá la ubicación precisa', how: 'Permisos → Ubicación → Precisa', action: 'Abrir ajustes' } }[need];
   const ios = iphone(ua);
   if (isDesk(ua) && need === 'APAGADO') return { title: 'Activá la ubicación', how: 'Windows → Configuración → Privacidad → Ubicación', action: 'Ya la activé' };
   if (isDesk(ua) && (need === 'PRECISA' || need === 'SENAL')) return { title: 'Este equipo no tiene GPS', how: 'Iniciá el viaje desde el celular', action: 'Reintentar' };

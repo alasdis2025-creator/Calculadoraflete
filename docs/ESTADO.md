@@ -67,6 +67,7 @@ Errores posibles del GPS en simulación: ±0,2 % en ruta y hasta −3 % en ciuda
 - **Un viaje con dos teléfonos a la vez:** se guardan los dos recorridos, se mide uno solo y queda en revisión.
 - **Teléfono perdido o roto en viaje:** la oficina lo cierra con "Cerrar viaje" (hora, odómetro si lo tiene y motivo). Queda para revisar. Si después el teléfono vuelve a comunicarse, su cierre reemplaza al de la oficina, salvo que ya se hayan ajustado los km o aprobado el viaje. Lo que no se había enviado se pierde solo si el equipo no vuelve.
 - **Conductor dado de baja con datos sin enviar:** no puede sincronizar hasta que se lo reactive.
+- **La oficina en la app Android:** administrador, supervisor, finanzas y proveedor entran con su usuario y ven el panel web dentro de la app (`PanelView.kt`, `office.tsx`, `in-app.ts`). **Sin probar en un teléfono real todavía.** Ahí no hay notificaciones con la app cerrada, y un viaje iniciado desde el panel mide solo con la pantalla prendida: el seguimiento en segundo plano es del conductor.
 - **Actualizar la app Android:** el teléfono avisa y la persona confirma la instalación. Fuera de Google Play o de un administrador de equipos, Android no deja instalar sola.
 - **Archivos APK:** quedan en el disco del servidor (`APP_DIR`, por defecto `.data/app`), fuera de la base: van aparte en la copia de seguridad.
 - **Aviso de privacidad:** la app exige aceptarlo, pero el servidor no lo controla.

@@ -2,6 +2,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Download, FileUp, MessageCircle, Send, Share2, Smartphone, Upload } from 'lucide-react';
+import { app } from '../../lib/in-app.ts';
 import { dateTime, NO_DATA } from '../../lib/format.ts';
 import { checkApk, DOWNLOAD, installUrl, megabytes, onlyHere, publish, shareText, whatsapp, type AppRelease as Release } from '../../lib/release.ts';
 import { api, useSession } from '../../lib/session.tsx';
@@ -77,7 +78,7 @@ export function AppRelease() {
   const qc = useQueryClient(), q = useQuery({ queryKey: KEY, queryFn: ({ signal }) => api.get<{ items: Release[] }>('/app/releases', undefined, signal).then((r) => r.items) }), rows = q.data, latest = rows?.find((r) => r.active);
   const [open, setOpen] = useState<'enviar' | 'publicar' | Release | null>(null), close = () => setOpen(null);
   const toggle = useMutation({ mutationFn: (r: Release) => api.patch(`/app/releases/${r.id}`, { active: !r.active }), onSuccess: (_, r) => { toast(r.active ? 'Versión retirada' : 'Versión publicada'); return qc.invalidateQueries({ queryKey: KEY }); } });
-  const add: ReactNode = <Button kind="primary" icon={<Upload size={16} aria-hidden />} onClick={() => setOpen('publicar')}>Subir versión</Button>;
+  const add: ReactNode = !app && <Button kind="primary" icon={<Upload size={16} aria-hidden />} onClick={() => setOpen('publicar')}>Subir versión</Button>;
   return <>
     <SectionHead title="App" right={!!rows?.length && add} />
     {!rows ? <div className="card">{q.error ? <ErrorState error={q.error} retry={q.refetch} /> : <Loading rows={4} />}</div> : !rows.length ? <div className="card"><Empty title="Todavía no hay una app para descargar" icon={<Smartphone size={20} />}>{add}</Empty></div> : <>

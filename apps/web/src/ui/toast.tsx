@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Check, X } from 'lucide-react';
 import { cx } from './kit.tsx';
 import { gsap, reduced, useGSAP } from './motion.tsx';
@@ -15,61 +15,74 @@ export function toast(text: string, bad = false) {
 }
 
 /** Aviso de algo que pasó en la flota: sale arriba y al tocarlo lleva al lugar. */
-export interface Notice { id: string; icon: ReactNode; title: ReactNode; text: string; urgent?: boolean; /** No se va sola. */ stay?: boolean; onClose?: () => void; go: () => void }
+export interface Notice { id: string; icon: ReactNode; title: ReactNode; text: string; urgent?: boolean; /** No se va sola. */ stay?: boolean; /** Sin sonido. */ quiet?: boolean; onClose?: () => void; go: () => void }
 let notices: Notice[] = [];
 export const dismiss = (id: string) => { if (!notices.some((n) => n.id === id)) return; notices = notices.filter((n) => n.id !== id); emit(); };
+/** Lo de todos los días suena una vez cada tanto; lo urgente, siempre. */
+const HUSH_MS = 20_000; let rang = -1e9;
+const ring = (n: Notice) => { const now = performance.now(); if (n.urgent) { play('urgente'); return; } if (n.quiet || now - rang < HUSH_MS) return; rang = now; play(n.id.startsWith('chat:') ? 'mensaje' : 'aviso'); };
 /** Los urgentes esperan a que alguien los toque. Del resto quedan los tres últimos. */
 export function notify(n: Notice) {
-  if (!notices.some((x) => x.id === n.id)) play(n.urgent ? 'urgente' : n.id.startsWith('chat:') ? 'mensaje' : 'aviso');
+  if (!notices.some((x) => x.id === n.id)) ring(n);
   const all = [...notices.filter((x) => x.id !== n.id), n], calm = all.filter((x) => !x.urgent && !x.stay).slice(-3);
   notices = all.filter((x) => x.urgent || x.stay || calm.includes(x));
   emit();
 }
+/** Adelante lo urgente; después, lo último que llegó. */
+export const stackOf = <T extends Pick<Notice, 'urgent'>>(list: readonly T[]): T[] => [...list.filter((n) => n.urgent).toReversed(), ...list.filter((n) => !n.urgent).toReversed()];
 export const clearNotices = () => { if (notices.length) { notices = []; emit(); } };
 
-/** Entra, espera `seconds` y se va; con el puntero encima, espera. La raya de abajo dice cuánto le queda. */
+/** Entra, espera `seconds` y se va; con el puntero encima, espera. */
 function useStay(seconds: number | null, gone: () => void, y: number) {
-  const box = useRef<HTMLDivElement>(null), bar = useRef<HTMLElement>(null), leaving = useRef(false), life = useRef<gsap.core.Tween | null>(null);
-  const leave = (then?: () => void) => {
+  const box = useRef<HTMLDivElement>(null), leaving = useRef(false), life = useRef<gsap.core.Tween | null>(null);
+  const leave = (then?: () => void, x = 0) => {
     if (leaving.current) return;
     leaving.current = true; life.current?.kill();
     const end = () => { gone(); then?.(); };
     if (reduced() || !box.current) { end(); return; }
-    gsap.to(box.current, { y, scale: 0.94, opacity: 0, duration: 0.22, ease: 'power2.in' });
-    // Los de al lado ocupan su lugar sin salto.
-    gsap.to(box.current, { height: 0, marginTop: 0, duration: 0.28, delay: 0.1, ease: 'power2.inOut', onComplete: end });
+    gsap.to(box.current, { ...(x ? { x } : { y, scale: 0.96 }), opacity: 0, duration: 0.24, ease: 'power2.in', onComplete: end });
   };
   useGSAP(() => {
     if (!box.current) return;
-    if (!reduced()) gsap.from(box.current, { y, scale: 0.92, opacity: 0, duration: 0.55, ease: 'back.out(1.5)', clearProps: 'opacity,transform' });
-    if (seconds !== null) life.current = gsap.fromTo(bar.current ?? {}, { scaleX: 1 }, { scaleX: 0, transformOrigin: '0 50%', duration: seconds, ease: 'none', onComplete: () => leave() });
+    if (!reduced()) gsap.from(box.current, { y, scale: 0.94, opacity: 0, duration: 0.5, ease: 'expo.out', clearProps: 'opacity,transform' });
+    if (seconds !== null) life.current = gsap.delayedCall(seconds, () => leave()) as unknown as gsap.core.Tween;
   }, []);
-  return { box, bar, leave, hold: { onPointerEnter: () => life.current?.pause(), onPointerLeave: () => life.current?.resume() } };
+  return { box, leave, hold: { onPointerEnter: () => life.current?.pause(), onPointerLeave: () => life.current?.resume() } };
 }
 
-function News({ n }: { n: Notice }) {
-  const calm = !n.urgent && !n.stay, { box, bar, leave, hold } = useStay(calm ? 7 : null, () => dismiss(n.id), -20);
+/** Una sola línea. Se toca para ir, o se arrastra al costado para sacarla. */
+function News({ n, at, open, more, onMore }: { n: Notice; /** 0: la de adelante. */ at: number; open: boolean; more: number; onMore: () => void }) {
+  const { box, leave, hold } = useStay(n.urgent || n.stay ? null : 5, () => dismiss(n.id), matchMedia('(max-width: 767px)').matches ? -14 : 14), drag = useRef<{ x: number; dx: number } | null>(null), behind = at > 0 && !open;
+  const move = (dx: number) => { if (box.current) gsap.set(box.current, { x: dx, opacity: 1 - Math.min(0.6, Math.abs(dx) / 260) }); };
+  const drop = () => { const d = drag.current; if (!d) return; if (Math.abs(d.dx) > 70) leave(n.onClose, Math.sign(d.dx) * 320); else if (d.dx && box.current) gsap.to(box.current, { x: 0, opacity: 1, duration: 0.35, ease: 'expo.out', clearProps: 'opacity,transform' }); setTimeout(() => { drag.current = null; }); };
   return (
-    <div ref={box} {...hold} className="pointer-events-auto mt-2 w-full max-w-[380px] shrink-0">
-      <div className={cx('relative flex items-center overflow-hidden rounded-2xl bg-white shadow-e3 ring-1', n.urgent ? 'ring-red-200' : 'ring-ink-900/5')}>
-        <button type="button" onClick={() => leave(n.go)} className="group flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-2.5 text-left">
-          <span aria-hidden className={cx('relative grid h-10 w-10 shrink-0 place-items-center rounded-xl transition-transform duration-200 group-hover:scale-105', n.urgent ? 'bg-red-600 text-white' : 'bg-linear-to-br from-brand-500 to-brand-700 text-white')}>{n.icon}{n.urgent && <span className="absolute -right-0.5 -top-0.5"><i className="live-dot block h-2.5 w-2.5 rounded-full bg-red-600 text-red-600 ring-2 ring-white" /></span>}</span>
-          <span className="min-w-0"><b className={cx('block truncate text-body font-semibold', n.urgent ? 'text-red-700' : 'text-ink-900')}>{n.title}</b><span className="block truncate text-meta text-ink-600">{n.text}</span></span>
+    <div inert={behind} className="aviso-lugar absolute inset-x-0 top-0 flex justify-end max-md:justify-center" style={{ zIndex: 20 - at, transform: open ? `translateY(calc(var(--hacia) * ${at * 50}px))` : `translateY(calc(var(--hacia) * ${Math.min(at, 2) * 7}px)) scale(${1 - Math.min(at, 2) * 0.05})`, opacity: open || at < 3 ? 1 : 0 }}>
+      <div ref={box} {...hold} data-aviso className={cx('pointer-events-auto flex h-11 min-w-0 max-w-full touch-pan-y select-none items-center rounded-full bg-white pl-1.5 pr-1 shadow-e2 ring-1', n.urgent ? 'ring-red-300' : 'ring-ink-900/5')}
+        onPointerDown={(e) => { if (e.isPrimary) drag.current = { x: e.clientX, dx: 0 }; }} onPointerMove={(e) => { const d = drag.current; if (!d || !e.buttons) return; const dx = e.clientX - d.x; if (!d.dx && Math.abs(dx) < 8) return; if (!d.dx) e.currentTarget.setPointerCapture(e.pointerId); d.dx = dx; move(dx); }} onPointerUp={drop} onPointerCancel={drop}>
+        <button type="button" onClick={() => { if (!drag.current?.dx) leave(n.go); }} className="flex h-full min-w-0 items-center gap-2.5 text-left">
+          <span aria-hidden className={cx('grid h-8 w-8 shrink-0 place-items-center rounded-full [&>svg]:h-4 [&>svg]:w-4', n.urgent ? 'aviso-urgente bg-red-600 text-white' : 'bg-brand-50 text-brand-700')}>{n.icon}</span>
+          <span className="min-w-0 truncate text-body text-ink-600"><b className={cx('font-semibold', n.urgent ? 'text-red-700' : 'text-ink-900')}>{n.title}</b>{n.text && <span className="ml-2">{n.text}</span>}</span>
         </button>
-        <button type="button" aria-label="Cerrar aviso" onClick={() => leave(n.onClose)} className="mx-1 grid h-9 w-9 shrink-0 place-items-center rounded-xl text-ink-500 transition-colors hover:bg-tint hover:text-ink-900"><X size={15} aria-hidden /></button>
-        {calm && <i ref={bar} aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-brand-300" />}
+        {more > 0 && <button type="button" aria-label={open ? 'Juntar avisos' : `Ver ${more} más`} onClick={onMore} className="ml-2 h-7 min-w-7 shrink-0 rounded-full bg-tint px-2 text-meta font-semibold tabular-nums text-brand-700 transition-colors hover:bg-brand-50">+{more}</button>}
+        <button type="button" aria-label="Cerrar aviso" onClick={() => leave(n.onClose)} className="ml-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-500 transition-colors hover:text-ink-900"><X size={14} aria-hidden /></button>
       </div>
     </div>
   );
 }
+/** Uno solo a la vista; los demás esperan detrás y se abren con el número. */
+function Stack({ list }: { list: Notice[] }) {
+  const [open, setOpen] = useState(false), order = stackOf(list), n = order.length;
+  useEffect(() => { if (n < 2) setOpen(false); }, [n]);
+  return <div role="log" aria-label="Avisos" aria-live="polite" className="avisos pointer-events-none fixed z-50">{order.map((x, i) => <News key={x.id} n={x} at={i} open={open} more={i === 0 ? n - 1 : 0} onMore={() => setOpen(!open)} />)}</div>;
+}
 function Done({ id, text }: { id: number; text: string }) {
-  const { box, hold } = useStay(4, () => { items = items.filter((x) => x.id !== id); emit(); }, 20);
-  return <div ref={box} {...hold} className="mt-2 shrink-0"><p className="flex items-center gap-2.5 rounded-full bg-white py-1.5 pl-1.5 pr-4 text-body font-semibold text-ink-900 shadow-e3 ring-1 ring-ink-900/5"><span aria-hidden className="grid h-7 w-7 place-items-center rounded-full bg-emerald-600 text-white"><Check size={15} strokeWidth={2.6} /></span>{text}</p></div>;
+  const { box, hold } = useStay(2.6, () => { items = items.filter((x) => x.id !== id); emit(); }, 14);
+  return <div ref={box} {...hold} className="mt-1.5 max-w-[calc(100vw-32px)] shrink-0"><p className="flex min-h-9 items-center gap-2 rounded-full bg-white py-1 pl-1.5 pr-3.5 text-body font-semibold text-ink-900 shadow-e2 ring-1 ring-ink-900/5"><span aria-hidden className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-emerald-600 text-white"><Check size={13} strokeWidth={2.8} /></span><span className="min-w-0">{text}</span></p></div>;
 }
 export function Toasts() {
   const list = useSyncExternalStore(subscribe, () => items), news = useSyncExternalStore(subscribe, () => notices);
   return <>
-    <div role="log" aria-label="Avisos" aria-live="polite" className="pointer-events-none fixed inset-x-4 top-[90px] z-50 flex flex-col items-center angosto:top-16 max-md:top-[calc(68px+env(safe-area-inset-top))]">{news.map((n) => <News key={n.id} n={n} />)}</div>
-    <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center max-md:bottom-[calc(var(--barra)+var(--asoma)+20px)]">{list.map((x) => <Done key={x.id} {...x} />)}</div>
+    <Stack list={news} />
+    <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center max-md:bottom-[calc(var(--barra)+var(--asoma)+20px)]">{list.slice(-2).map((x) => <Done key={x.id} {...x} />)}</div>
   </>;
 }

@@ -2,6 +2,7 @@ import { createContext, use, useMemo, useSyncExternalStore, type ReactNode } fro
 import { ApiError, createApi, noAnswer } from './api.ts';
 import { can, type Action } from './perms.ts';
 import { forget, recall } from './last-seen.ts';
+import { app, appSecret, appSession, toBase64 } from './in-app.ts';
 import { link } from './link.ts';
 import { closeVault, enroll, enterOffline, revoke } from './offline-login.ts';
 import { previewEnded, previewing, previewSession, READ_ONLY } from './preview.ts';
@@ -16,21 +17,34 @@ function read(): Session | null {
     return s && Date.parse(s.expiresAt) > Date.now() ? s : null;
   } catch { return null; }
 }
-let current = previewSession ?? read();
+let current = previewSession ?? (app ? appSession() : read());
 let expired = false;
 const listeners = new Set<() => void>();
 function set(s: Session | null, wasExpired = false) {
   current = s;
   expired = wasExpired;
   if (!s) { forget(); closeVault(); secret = null; }
-  try { sessionStorage.removeItem(KEY); localStorage.removeItem(KEY); if (s) (s.user.role === 'PROVEEDOR' ? localStorage : sessionStorage).setItem(KEY, JSON.stringify(s)); } catch { /* sin almacenamiento: la sesión vive en memoria */ }
+  // En la app la guarda el teléfono, cifrada.
+  if (app) app.cambio(s ? JSON.stringify(s) : '', wasExpired);
+  else try { sessionStorage.removeItem(KEY); localStorage.removeItem(KEY); if (s) (s.user.role === 'PROVEEDOR' ? localStorage : sessionStorage).setItem(KEY, JSON.stringify(s)); } catch { /* sin almacenamiento: la sesión vive en memoria */ }
   listeners.forEach((f) => f());
 }
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 
 const CLOCK = 'alas-fleet-reloj';
 const clock = { get: () => { try { return Number(localStorage.getItem(CLOCK)) || 0; } catch { return 0; } }, set: (ms: number) => { try { if (ms) localStorage.setItem(CLOCK, String(Math.round(ms))); else localStorage.removeItem(CLOCK); } catch { /* sin almacenamiento */ } } };
-export const api = createApi({ clock, onAnswer: link.heard, awaiting: () => !!current?.offline, getToken: () => current?.token || null, onUnauthorized: () => { if (!current) return; set(null, true); if (previewing) previewEnded(); }, readOnly: previewing ? READ_ONLY : undefined });
+export const api = createApi({ clock, onAnswer: link.heard, awaiting: () => !!current?.offline, getToken: () => current?.token || null, onUnauthorized: () => { if (!current) return; set(null, true); if (previewing) previewEnded(); }, readOnly: previewing ? READ_ONLY : undefined, ...(app ? { save: saveInApp } : {}) });
+async function saveInApp(file: Blob, name: string) {
+  const how = app!.guardar(name, file.type.split(';')[0] || 'application/octet-stream', await toBase64(file));
+  if (!how) throw new ApiError(0, 'ARCHIVO', 'No se pudo guardar. Probá de nuevo.');
+}
+/** Recién entró por la app: con su contraseña queda listo para abrir sin servidor. Antes de dibujar, para ver lo último guardado. */
+export async function enterFromApp(): Promise<void> {
+  const k = appSecret(); if (!k || !current) return;
+  if (!current.offline) { void enroll(k.username, k.password, current.user); return; }
+  secret = k;
+  const had = await enterOffline(k.username, k.password); if (had.ok) recall(had.user, had.seen);
+}
 /** `ready`: lo que la pantalla de ingreso hace con la sesión ya aceptada, antes de dar paso al panel. */
 export async function login(username: string, password: string, ready?: (s: Session) => Promise<void>) {
   let s: Session;

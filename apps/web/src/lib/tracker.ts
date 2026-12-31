@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { ApiError, noAnswer } from './api.ts';
 import { haversineM, retryDelayS } from '@alas/core/gps';
 import { fromError, fromFix, type GpsAnswer } from './gps-ready.ts';
+import { app } from './in-app.ts';
 import { makeRoom } from './last-seen.ts';
 import { previewing, READ_ONLY } from './preview.ts';
 import { api, offlineSession } from './session.tsx';
@@ -134,7 +135,7 @@ function onFix(fix: Fix) {
   save(); void flush();
 }
 /** Con la pantalla apagada el navegador deja de dar ubicación: se la mantiene prendida. */
-const awake = async () => { if (!saved || document.hidden || lock) return; try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } catch { /* no disponible */ } };
+const awake = async () => { if (saved && app) { app.pantalla(true); return; } if (!saved || document.hidden || lock) return; try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } catch { /* no disponible */ } };
 const onVisible = () => { if (!document.hidden) { holdUntil = 0; void awake(); void flush(); void sendLate(); } };
 /** Con viajes guardados se intenta solo, aunque no haya ninguno en curso. */
 function watchLate(on: boolean) {
@@ -152,7 +153,7 @@ function stop() {
   if (watch !== null) navigator.geolocation.clearWatch(watch);
   if (timer) clearInterval(timer);
   watch = timer = null; kept = null;
-  void lock?.release().catch(() => undefined);
+  app?.pantalla(false); void lock?.release().catch(() => undefined);
 }
 /** Este teléfono deja de seguir: se dice por qué. Lo que no se pudo entregar queda guardado aparte. */
 function drop(why: string) { if (saved) keepLate(owner, saved); saved = null; stop(); save(); free(); set({ lost: why }); }

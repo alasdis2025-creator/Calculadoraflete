@@ -3,6 +3,7 @@ import { AppState, BackHandler, Image, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppError } from '../data/store.ts';
+import { isOffice, panelOpen } from '../domain/panel.ts';
 import { getRuntime } from '../platform/runtime.ts';
 import type { Runtime } from '../platform/runtime.ts';
 import { switchToNewDatabase } from '../platform/secure.ts';
@@ -14,6 +15,7 @@ import app from '../../app.json';
 import { Button, confirm, Ctx, messageOf, Notice, Page, T, useAction, useTheme } from './kit.tsx';
 import type { AppCtx, BarState, Draft, Screen } from './kit.tsx';
 import { Enter, Rise } from './motion.tsx';
+import { Office } from './office.tsx';
 import { Sending } from './sending.tsx';
 import { TabBar } from './tabs.tsx';
 import { Privacy } from './screens/access.tsx';
@@ -78,13 +80,14 @@ function Main({ rt }: { rt: Runtime }) {
   // Lo que eligió un conductor no le queda al siguiente.
   useEffect(() => { Object.assign(draft, { truckId: null, to: null, planned: null, odo: '' }); }, [user?.id, draft]);
   // Con un viaje en curso la sesión vencida no tapa la pantalla: se sigue registrando y se avisa.
-  const gate = !user || (!rt.session?.token && !rt.session?.offline && !rt.store.activeTrip()) ? <Login /> : !user.privacyAcceptedAt ? <Privacy /> : null;
+  const gate = !user || isOffice(user) || (!rt.session?.token && !rt.session?.offline && !rt.store.activeTrip()) ? <Login /> : !user.privacyAcceptedAt ? <Privacy /> : null;
   const tab = screen.name === 'historial' || screen.name === 'ajustes' ? screen.name : 'inicio', trip = rt.store.activeTrip() !== null, had = useRef(trip);
   // Salir y llegar suenan una vez; manejando, los toques se callan.
   useEffect(() => { soundDriving(trip); if (trip !== had.current) play(trip ? 'salir' : 'llegar'); had.current = trip; }, [trip]);
   // El mapa no se mueve con la pantalla: en Android no acompaña a lo que lo contiene.
   const place = `${stack.length} ${screen.name}`, last = useRef({ place, depth: stack.length, from: 0 });
   if (last.current.place !== place) last.current = { place, depth: stack.length, from: screen.name === 'recorrido' ? 0 : stack.length >= last.current.depth ? 1 : -1 };
+  if (user && isOffice(user) && panelOpen(rt.session, Date.now())) return <Ctx.Provider value={app}><Office key={user.id} /></Ctx.Provider>;
   if (gate) return <Ctx.Provider value={app}>{gate}</Ctx.Provider>;
   // El mapa del conductor queda abajo mientras se mira otra cosa: volver es instantáneo. Solo se suelta si la otra pantalla trae el suyo, para no tener dos.
   return (

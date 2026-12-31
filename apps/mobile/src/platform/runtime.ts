@@ -6,6 +6,7 @@ import type { TripRow } from '../data/store.ts';
 import { SyncEngine } from '../data/sync.ts';
 import type { SyncOutcome } from '../data/sync.ts';
 import { OfflineDoor } from '../domain/offline-login.ts';
+import { isOffice, panelProblem } from '../domain/panel.ts';
 import { Recorder } from '../domain/recorder.ts';
 import { call, http } from './api.ts';
 import type { Bootstrap, ServerTrip } from './api.ts';
@@ -103,15 +104,26 @@ export class Runtime {
       s = { token: null, offline: true, expiresAt: '', user: had.user };
     }
     await this.admit(s);
-    if (s.offline) { this.secret = { username, password }; return; }
+    const office = isOffice(s.user); this.handed = office ? { username, password } : null;
+    if (s.offline) { this.secret = office ? null : { username, password }; return; }
     this.secret = null;
     await this.door.enroll(username, password, s.user).catch((e) => console.warn('puerta', e));
-    void this.sync({ force: true });
+    if (!office) void this.sync({ force: true });
+  }
+  /** Para el panel, una sola vez: con la contraseña abre lo que esa persona vio la última vez, sin servidor. */
+  handOver(): { username: string; password: string } | null { const x = this.handed; this.handed = null; return x; }
+  private handed: { username: string; password: string } | null = null;
+  /** La página del panel renovó su sesión, o la cerró. `vencida`: queda el nombre puesto para volver a entrar. */
+  async panelSession(s: Session | null, expired = false): Promise<void> {
+    const was = this.session; if (!was || !isOffice(was.user)) return;
+    this.session = s ?? (expired ? { token: null, expiresAt: '', user: was.user } : null);
+    await writeSession(this.session);
   }
   /** Volvió el servidor: quien entró sin él se confirma solo. Mientras tanto nada se pierde: queda guardado. */
   async confirm(): Promise<void> {
     const was = this.session;
-    if (!was?.offline || link.up() !== true) return;
+    // El panel se confirma solo, desde su propia página.
+    if (!was?.offline || isOffice(was.user) || link.up() !== true) return;
     const again = async () => { this.session = { token: null, expiresAt: '', user: was.user }; await writeSession(this.session); };
     if (!this.secret) { await again(); return; }
     const { username, password } = this.secret;
@@ -127,9 +139,9 @@ export class Runtime {
   }
   private async admit(s: Session): Promise<void> {
     const busy = this.store.activeTrip();
-    const problem = s.user.role !== 'CONDUCTOR' || !s.user.driverId ? new AppError('NO_ES_CONDUCTOR', 'Tu usuario no es de conductor.')
-      : busy && busy.driver_id !== s.user.driverId ? new AppError('VIAJE_DE_OTRO', `Otro conductor tiene un viaje en curso (${busy.plate}).`) : null;
-    if (problem) { if (s.token) call('POST', '/auth/logout', { token: s.token, body: {} }).catch(() => {}); throw problem; }
+    const problem = isOffice(s.user) ? panelProblem(native?.visor?.() ?? null) : !s.user.driverId ? new AppError('NO_ES_CONDUCTOR', 'Tu usuario no tiene un conductor asignado.') : null;
+    const other =       busy && busy.driver_id !== s.user.driverId ? new AppError('VIAJE_DE_OTRO', `Otro conductor tiene un viaje en curso (${busy.plate}).`) : null;
+    if (problem ?? other) { if (s.token) call('POST', '/auth/logout', { token: s.token, body: {} }).catch(() => {}); throw problem ?? other; }
     await writeSession(s);
     this.session = s;
   }
@@ -180,7 +192,7 @@ export class Runtime {
   }
   /** Con la app a la vista: camiones, viajes asignados y ajustes que cambió la oficina. Sin señal reintenta al minuto. */
   async freshen(back: boolean): Promise<void> {
-    if (!this.session?.token || Math.abs(Date.now() - this.bootTriedMs) < BOOT_RETRY_MS) return;
+    if (!this.session?.token || !this.session.user.driverId || Math.abs(Date.now() - this.bootTriedMs) < BOOT_RETRY_MS) return;
     if (!back && Math.abs(Date.now() - (this.bootstrap()?.fetchedMs ?? 0)) < BOOT_EVERY_MS) return;
     await this.refreshBootstrap().catch(() => {});
   }

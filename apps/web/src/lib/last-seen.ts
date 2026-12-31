@@ -1,5 +1,6 @@
 // Lo último que se vio queda en el equipo: sin servidor las pantallas abren con eso. Sin importes ni usuarios.
 import { dehydrate, hydrate, type DehydratedState, type Query, type QueryClient } from '@tanstack/react-query';
+import { app } from './in-app.ts';
 import { isSeenKey, keepSeen } from './offline-login.ts';
 import type { Me } from './types.ts';
 
@@ -11,7 +12,7 @@ export const worthSeeing = (key: readonly unknown[]): boolean => (key[0] === 'ca
 
 interface Box { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
 /** Donde vive la sesión: la de la oficina se va al cerrar la pestaña, y lo que vio también. */
-const boxOf = (user: Me): Box | null => { try { return user.role === 'PROVEEDOR' ? localStorage : sessionStorage; } catch { return null; } };
+const boxOf = (user: Me): Box | null => { try { return user.role === 'PROVEEDOR' || app ? localStorage : sessionStorage; } catch { return null; } };
 /** Con otra versión del panel los datos pueden tener otra forma: no se usan. */
 const build = () => document.querySelector<HTMLScriptElement>('script[type=module]')?.src ?? '';
 

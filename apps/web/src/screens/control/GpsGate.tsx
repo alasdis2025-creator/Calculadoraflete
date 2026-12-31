@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { LocateFixed, LocateOff } from 'lucide-react';
+import { app } from '../../lib/in-app.ts';
 import { gpsHelp, type GpsNeed } from '../../lib/gps-ready.ts';
 import { Button } from '../../ui/kit.tsx';
 import { gsap, reduced, useCascade, useGSAP } from '../../ui/motion.tsx';
 
 /** Antes de salir: sin GPS no arranca. Al volver de los ajustes del teléfono se revisa solo. */
 export function GpsGate({ need, onRetry, onAnyway }: { need: GpsNeed; onRetry: () => void; onAnyway: (() => void) | null }) {
-  const box = useRef<HTMLDivElement>(null), help = gpsHelp(need, navigator.userAgent), weak = onAnyway !== null, retry = useRef(onRetry);
+  const box = useRef<HTMLDivElement>(null), help = gpsHelp(need, navigator.userAgent, !!app), weak = onAnyway !== null, retry = useRef(onRetry);
   retry.current = onRetry;
   useCascade(box, need, { y: 12 });
   useGSAP(() => { if (!reduced()) gsap.fromTo('[data-onda]', { scale: 0.55, opacity: 0.5 }, { scale: 1.5, opacity: 0, duration: 1.8, stagger: 0.6, repeat: -1, ease: 'power2.out' }); }, { scope: box });
@@ -23,7 +24,7 @@ export function GpsGate({ need, onRetry, onAnyway }: { need: GpsNeed; onRetry: (
       </div>
       <h3 data-a className="title mt-3 text-[22px]">{help.title}</h3>
       <p data-a className="mt-1.5 text-body text-ink-600">{help.how}</p>
-      <div data-a className="mt-6 flex gap-2">{weak && <Button className="min-h-12 flex-1" onClick={onAnyway}>Iniciar igual</Button>}<Button kind="primary" className="min-h-12 flex-1" onClick={onRetry}>{help.action}</Button></div>
+      <div data-a className="mt-6 flex gap-2">{weak && <Button className="min-h-12 flex-1" onClick={onAnyway}>Iniciar igual</Button>}<Button kind="primary" className="min-h-12 flex-1" onClick={() => { if (app && need !== 'SENAL') app.gps(); else onRetry(); }}>{help.action}</Button></div>
     </div>
   );
 }

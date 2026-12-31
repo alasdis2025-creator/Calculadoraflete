@@ -57,6 +57,8 @@ export interface ApiDeps {
   timeoutMs?: number;
   /** Texto con el que se rechaza todo lo que no sea leer. */
   readOnly?: string | undefined;
+  /** Dónde queda un archivo bajado. Sin esto, lo baja el navegador. */
+  save?: (file: Blob, name: string) => Promise<void>;
   /** Dónde se recuerda la diferencia de reloj: al recargar sin señal hace falta desde el primer punto. */
   clock?: { get(): number; set(ms: number): void };
 }
@@ -126,6 +128,7 @@ export function createApi(deps: ApiDeps) {
     async download(path: string, fallbackName: string, body?: unknown): Promise<void> {
       const res = await raw(body === undefined ? 'GET' : 'POST', path, { timeoutMs: 120_000, ...(body === undefined ? {} : { body }) });
       const name = /filename="?([^";]+)"?/i.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+      if (deps.save) return deps.save(await res.blob(), name);
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a');
       a.href = url; a.download = name; a.click();

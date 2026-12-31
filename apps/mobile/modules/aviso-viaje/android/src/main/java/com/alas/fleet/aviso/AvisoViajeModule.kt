@@ -14,7 +14,9 @@ import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.webkit.WebSettings
 import androidx.core.app.NotificationCompat
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -68,6 +70,22 @@ class AvisoViajeModule : Module() {
     Function("inicioAutomatico") {
       if (pantallas().isEmpty()) null else notas().getBoolean(VISTO, false)
     }
+    /** Versión del navegador interno de Android, que dibuja el panel. 0: no hay. */
+    Function("visor") {
+      try { Regex("Chrome/(\\d+)").find(WebSettings.getDefaultUserAgent(context))?.groupValues?.get(1)?.toInt() ?: 0 } catch (e: Exception) { 0 }
+    }
+
+    View(PanelView::class) {
+      Events("onPanel")
+      Prop("url") { v: PanelView, x: String -> v.url = x }
+      Prop("sesion") { v: PanelView, x: String -> v.sesion = x }
+      Prop("clave") { v: PanelView, x: String -> v.clave = x }
+      OnViewDidUpdateProps { v: PanelView -> v.preparar() }
+      OnViewDestroys { v: PanelView -> v.soltar() }
+      AsyncFunction("atras") { v: PanelView, p: Promise -> v.atras(p) }
+      AsyncFunction("revisar") { v: PanelView -> v.revisar() }
+    }
+
     Function("abrirInicioAutomatico") {
       val ok = pantallas().any { (paquete, clase) -> abrir(Intent().setComponent(ComponentName(paquete, clase))) } ||
         abrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))

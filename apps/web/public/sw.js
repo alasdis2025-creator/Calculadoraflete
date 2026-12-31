@@ -36,9 +36,11 @@ self.addEventListener('push', (e) => {
   e.waitUntil((async () => {
     // Con el sistema a la vista ya sale el aviso adentro.
     if (!strict && n.tag !== 'activadas' && (await windows()).some((w) => w.focused && w.visibilityState === 'visible')) return;
+    // Un viaje que sale o llega queda en la lista sin sonar. Suenan los mensajes y lo urgente.
+    const chat = /^(chat|m):|^activadas$/.test(n.tag || '');
     await self.registration.showNotification(n.title || 'ALAS Fleet', {
-      body: n.body || '', tag: n.tag || 'alas', renotify: true, icon: '/icono-192.png', badge: '/insignia.png', lang: 'es', data: { url: n.url || '/' },
-      requireInteraction: !!n.urgent, vibrate: n.urgent ? [400, 150, 400, 150, 400] : [120, 80, 120],
+      body: n.body || '', tag: n.tag || 'alas', renotify: !!n.urgent || chat, silent: !n.urgent && !chat, icon: '/icono-192.png', badge: '/insignia.png', lang: 'es', data: { url: n.url || '/' },
+      requireInteraction: !!n.urgent, ...(n.urgent ? { vibrate: [300, 150, 300] } : chat ? { vibrate: [60] } : {}),
     });
   })());
 });

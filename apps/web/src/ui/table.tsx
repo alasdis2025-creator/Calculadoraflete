@@ -6,10 +6,10 @@ import { useAppear, useLeave } from './motion.tsx';
 export interface Column<T> { key: string; head: ReactNode; cell: (row: T) => ReactNode; /** Ancho de la columna en CSS grid. */ w: string; right?: boolean }
 interface Props<T> {
   label: string; rows: T[] | undefined; columns: Column<T>[]; rowKey: (r: T) => string; error?: unknown; retry?: () => unknown;
-  empty: ReactNode; onRow?: ((r: T) => void) | undefined; hasMore?: boolean; loadMore?: () => unknown; loadingMore?: boolean; rowHeight?: number; className?: string; foot?: ReactNode; /** Alto mínimo en píxeles. */ minHeight?: number; dim?: (r: T) => boolean; /** Fila elegida. */ on?: (r: T) => boolean;
+  empty: ReactNode; onRow?: ((r: T) => void) | undefined; hasMore?: boolean; loadMore?: () => unknown; loadingMore?: boolean; rowHeight?: number; className?: string; foot?: ReactNode; /** Alto mínimo en píxeles. */ minHeight?: number; dim?: (r: T) => boolean; /** Con pocas filas la tarjeta termina donde terminan ellas. */ fit?: boolean; /** Fila elegida. */ on?: (r: T) => boolean;
 }
 /** Tabla virtualizada: solo existen en la página las filas visibles, haya diez viajes o diez mil. */
-export function DataTable<T>({ label, rows, columns, rowKey, error, retry, empty, onRow, hasMore = false, loadMore, loadingMore = false, rowHeight = 52, className, foot, minHeight = 0, dim, on }: Props<T>) {
+export function DataTable<T>({ label, rows, columns, rowKey, error, retry, empty, onRow, hasMore = false, loadMore, loadingMore = false, rowHeight = 52, className, foot, minHeight = 0, dim, on, fit = false }: Props<T>) {
   const scroller = useRef<HTMLDivElement>(null), frame = useRef<HTMLDivElement>(null);
   useLeave(frame);
   // Las filas entran en cascada al llegar los datos; al desplazarse, no.
@@ -23,9 +23,9 @@ export function DataTable<T>({ label, rows, columns, rowKey, error, retry, empty
   const grid = { gridTemplateColumns: columns.map((c) => c.w).join(' '), minWidth };
   const click = (r: T) => (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('a,button,input,select,label') && !getSelection()?.toString()) onRow?.(r); };
   return (
-    <div ref={frame} className={cx('card flex flex-1 flex-col overflow-hidden', className)} style={{ minHeight }}>
+    <div ref={frame} className={cx('card flex flex-col overflow-hidden', fit && count > 0 ? 'flex-initial' : 'flex-1', className)} style={{ minHeight }}>
       {rows === undefined ? (error ? <ErrorState error={error} retry={retry} /> : <Loading rows={9} />) : (
-        <div ref={scroller} tabIndex={0} role="table" aria-label={label} aria-rowcount={hasMore ? -1 : count + 1} className="min-h-0 flex-1 overflow-auto">
+        <div ref={scroller} tabIndex={0} role="table" aria-label={label} aria-rowcount={hasMore ? -1 : count + 1} className={cx('min-h-0 overflow-auto', fit && count > 0 ? 'flex-initial' : 'flex-1')}>
           <div role="row" aria-rowindex={1} className="label sticky top-0 z-[1] grid items-center gap-4 border-b border-ink-100 bg-ink-50 px-6 py-2.5 !font-semibold" style={grid}>{columns.map((c) => <span key={c.key} role="columnheader" className={cx('truncate', c.right && 'text-right')}>{c.head}</span>)}</div>
           {count === 0 ? empty : (
             <div role="rowgroup" className="relative" style={{ height: v.getTotalSize(), minWidth }}>
