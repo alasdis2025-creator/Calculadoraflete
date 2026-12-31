@@ -75,3 +75,13 @@ export function PickPeriod({ f, initial }: { f: Filters; initial: Period }) {
     </Popover>
   );
 }
+/** Desde y hasta a la vista, siempre con las fechas que rigen. En el teléfono están adentro de `PickPeriod`. */
+export function DateRange({ f }: { f: Filters }) {
+  const { from, to } = f.values, box = 'h-9 min-w-0 rounded-xl bg-tint px-2.5 text-body font-semibold tabular-nums text-ink-900 outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-brand-500';
+  return (
+    <div role="group" aria-label="Fechas" className="flex shrink-0 items-center gap-2 text-meta text-ink-500 max-md:hidden">
+      <input type="date" aria-label="Desde" className={box} value={from} max={to || undefined} onChange={(e) => f.set({ from: e.target.value, to, periodo: '' })} />al
+      <input type="date" aria-label="Hasta" className={box} value={to} min={from || undefined} onChange={(e) => f.set({ from, to: e.target.value, periodo: '' })} />
+    </div>
+  );
+}

@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { IconName } from './art.ts';
 import { fill, Icon, useTheme } from './kit.tsx';
 import type { TabName } from './kit.tsx';
+import { LinkDot } from './link.tsx';
 import { Hop, Touch, Turn, useStill, Waves } from './motion.tsx';
 
 /** Alto del menú de abajo, sin la franja del sistema. */
@@ -13,11 +14,11 @@ export type Middle = 'iniciar' | 'cerrar' | 'finalizar';
 const MIDDLE: Record<Middle, string> = { iniciar: 'Iniciar', cerrar: 'Cerrar', finalizar: 'Finalizar' };
 const GAP = 84, MARK = 56;
 
-function Tab({ icon, label, on, dot, width, onPress }: { width: number; icon: IconName; label: string; on: boolean; dot: boolean; onPress: () => void }) {
+function Tab({ icon, label, on, dot, width, pitch, link, onPress }: { width: number; pitch: number; /** Lleva el puntito del servidor. */ link?: boolean; icon: IconName; label: string; on: boolean; dot: boolean; onPress: () => void }) {
   const c = useTheme();
   return (
-    <Touch onPress={onPress} depth={0.92} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={dot ? `${label}, hay algo para ver` : label} style={{ width, height: BAR, alignItems: 'center', justifyContent: 'center', gap: 2 }}>
-      <View style={{ width: MARK, height: 32, alignItems: 'center', justifyContent: 'center' }}><Hop on={on}><Icon name={icon} size={23} color={on ? c.link : c.soft} /></Hop>{dot ? <View style={{ position: 'absolute', top: 1, right: 11, width: 13, height: 13, borderRadius: 7, backgroundColor: c.danger, borderWidth: 2, borderColor: c.card }} /> : null}</View>
+    <Touch onPress={onPress} pitch={pitch} depth={0.92} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={dot ? `${label}, hay algo para ver` : label} style={{ width, height: BAR, alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+      <View style={{ width: MARK, height: 32, alignItems: 'center', justifyContent: 'center' }}><Hop on={on}><Icon name={icon} size={23} color={on ? c.link : c.soft} /></Hop>{link && !dot ? <LinkDot style={{ position: 'absolute', top: 2, right: 11 }} /> : null}{dot ? <View style={{ position: 'absolute', top: 1, right: 11, width: 13, height: 13, borderRadius: 7, backgroundColor: c.danger, borderWidth: 2, borderColor: c.card }} /> : null}</View>
       <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={{ color: on ? c.link : c.soft, fontSize: 11, lineHeight: 14, fontWeight: on ? '700' : '500' }}>{label}</Text>
     </Touch>
   );
@@ -43,11 +44,11 @@ export function TabBar({ at, middle, busy, trip, update, onTab, onMiddle }: { at
       <View pointerEvents="none" style={{ position: 'absolute', left: width / 2 - 37, top: -29, width: 74, height: 74, borderRadius: 37, backgroundColor: c.card }} />
       <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 7, width: MARK, height: 32, borderRadius: 16, backgroundColor: c.okBg, transform: [{ translateX: mark }, { scaleX: pull }] }} />
       <View style={{ flexDirection: 'row' }}>
-        <Tab icon="mapa" width={w} label="Mapa" on={at === 'inicio'} dot={false} onPress={() => onTab('inicio')} />
-        <Tab icon="ruta" width={w} label="Viajes" on={at === 'historial'} dot={false} onPress={() => onTab('historial')} />
+        <Tab icon="mapa" pitch={1} width={w} label="Mapa" on={at === 'inicio'} dot={false} onPress={() => onTab('inicio')} />
+        <Tab icon="ruta" pitch={1.122} width={w} label="Viajes" on={at === 'historial'} dot={false} onPress={() => onTab('historial')} />
         <View style={{ width: GAP }} />
-        {trip ? <Tab icon="alerta" width={w} label="Incidencia" on={false} dot={false} onPress={() => onTab('incidencia')} /> : <Tab icon="camion" width={w} label="Camiones" on={false} dot={false} onPress={() => onTab('camiones')} />}
-        <Tab icon="ajustes" width={w} label="Ajustes" on={at === 'ajustes'} dot={update} onPress={() => onTab('ajustes')} />
+        {trip ? <Tab icon="alerta" pitch={1.335} width={w} label="Incidencia" on={false} dot={false} onPress={() => onTab('incidencia')} /> : <Tab icon="camion" pitch={1.26} width={w} label="Camiones" on={false} dot={false} onPress={() => onTab('camiones')} />}
+        <Tab icon="ajustes" link pitch={0.891} width={w} label="Ajustes" on={at === 'ajustes'} dot={update} onPress={() => onTab('ajustes')} />
       </View>
       <View style={{ position: 'absolute', left: (width - GAP) / 2, top: -23 }}><Touch onPress={onMiddle} disabled={busy} depth={0.9} accessibilityRole="button" accessibilityLabel={middle === 'cerrar' ? 'Cerrar' : `${MIDDLE[middle]} viaje`} accessibilityState={{ busy }} style={{ width: GAP, height: BAR + 23, alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ width: 62, height: 62, alignItems: 'center', justifyContent: 'center' }}>

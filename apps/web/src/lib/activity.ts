@@ -19,6 +19,7 @@ export function tell(a: ActivityRow, now: number): Told {
     case 'LLEGADA': return t('Llegó a destino', a.detail ?? a.destinationName ?? '', 'green');
     case 'FIN': return t('Finalizó viaje', has(a.distanceM !== null && km(a.distanceM), a.startedAt && a.finishedAt && duration((Date.parse(a.finishedAt) - Date.parse(a.startedAt)) / 1000)), 'green');
     case 'REPORTE': return t(REPORT_KIND[a.sub as ReportKind] ?? 'Aviso', a.detail ?? '', a.sub === 'ACCIDENTE' ? 'red' : 'brand', false, a.sub === 'ACCIDENTE');
+    case 'INFORME': { const what = a.sub?.replace('OFICINA_', ''); return t(what === 'NUEVO' ? 'Sacó un reporte' : what === 'REPETIDO' ? 'Volvió a sacar un reporte' : 'Volvió a descargar un reporte', a.detail ?? '', what === 'NUEVO' ? 'brand' : 'amber'); }
     case 'ALERTA': return t(ALERT_KIND[a.sub as AlertKind]?.label ?? 'Alerta', a.detail ?? '', a.resolvedAt ? 'slate' : 'red');
   }
 }
@@ -33,11 +34,12 @@ export function byDay<T>(rows: readonly T[], at: (r: T) => string, now: number):
   return out;
 }
 /** De lo nuevo, lo que merece interrumpir: salidas, llegadas, cierres, avisos, paradas largas y camiones que dejaron de transmitir. */
-export const worthTelling = (a: ActivityRow): boolean => (a.kind === 'PARADA' ? a.sub !== 'NORMAL' && !a.endedAt : a.kind !== 'ALERTA' || (!a.resolvedAt && (a.sub === 'PERDIDA_GPS' || a.sub === 'SIN_SINCRONIZAR')));
+export const worthTelling = (a: ActivityRow): boolean => (a.kind === 'INFORME' ? !a.sub?.startsWith('OFICINA_') : a.kind === 'PARADA' ? a.sub !== 'NORMAL' && !a.endedAt : a.kind !== 'ALERTA' || (!a.resolvedAt && (a.sub === 'PERDIDA_GPS' || a.sub === 'SIN_SINCRONIZAR')));
 /** Una parada común puede volverse larga: ahí cuenta como otra novedad. */
 export const noticeKey = (a: ActivityRow) => (a.kind === 'PARADA' ? `${a.id}:${a.sub}` : a.id);
 /** Enlace al mapa: el punto del aviso, o el camión si sigue en viaje. */
-export function mapLink(a: Pick<ActivityRow, 'lat' | 'lon' | 'plate' | 'truckName' | 'truckId' | 'tripStatus'>, name: string): string | null {
+export function mapLink(a: Pick<ActivityRow, 'kind' | 'lat' | 'lon' | 'plate' | 'truckName' | 'truckId' | 'tripStatus'>, name: string): string | null {
+  if (a.kind === 'INFORME') return '/reportes?ver=hechos';
   if (a.lat !== null && a.lon !== null) return `/?${new URLSearchParams({ punto: `${a.lat},${a.lon},${[name, nameOf(a)].filter(Boolean).join(' ')}` })}`;
   return a.truckId && a.tripStatus === 'EN_CURSO' ? `/?camion=${a.truckId}` : null;
 }

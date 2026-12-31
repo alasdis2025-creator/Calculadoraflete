@@ -38,7 +38,7 @@ describe('seguir el viaje desde el navegador', () => {
   });
   it('la oficina cerró el viaje: entrega lo que tiene y suelta', async () => {
     const t = await tab(); t.resume('u1'); reply = down; t.begin(trip, 0, null); await settle(); move(); await settle(); calls.length = 0;
-    reply = () => ({ body: { ok: true, status: 'EN_REVISION', following: false } }); move(); await settle();
+    reply = () => ({ body: { ok: true, status: 'EN_REVISION', following: false } }); move(); t.wake(); await settle();
     expect(calls.at(-1)!.body.points).toHaveLength(2); expect(kept('u1')).toBeNull(); expect(gps).toBeNull();
   });
   it('si ya había tocado finalizar, el cierre llega aunque la oficina cerrara antes', async () => {

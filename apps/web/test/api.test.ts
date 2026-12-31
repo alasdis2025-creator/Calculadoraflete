@@ -21,11 +21,11 @@ describe('cliente de la API', () => {
     expect(e).toBeInstanceOf(ApiError); expect(e.code).toBe('MISMA_PERSONA'); expect(errorText(e)).toBe('La tiene que aprobar otra persona.');
   });
   it('no muestra detalles internos en un error 500 ni en un dato inválido', async () => {
-    expect(errorText(await caught(make(() => json({ error: { code: 'X', message: 'relation does not exist' } }, 500)).api.get('/x')))).toMatch(/servidor tuvo un problema/);
+    expect(errorText(await caught(make(() => json({ error: { code: 'X', message: 'relation does not exist' } }, 500)).api.get('/x')))).toMatch(/No disponible por el momento/);
     expect(errorText(await caught(make(() => json({ error: { code: 'DATO_INVALIDO', message: 'reason: Too small' } }, 400)).api.get('/x')))).toMatch(/datos que no son válidos/);
     expect(errorText(new TypeError('x is undefined'))).toBe('Algo salió mal.');
   });
-  it('una respuesta de error sin JSON también se entiende', async () => { expect(errorText(await caught(make(() => new Response('<html>', { status: 502 })).api.get('/x')))).toMatch(/servidor tuvo un problema/); });
+  it('una respuesta de error sin JSON también se entiende', async () => { expect(errorText(await caught(make(() => new Response('<html>', { status: 502 })).api.get('/x')))).toMatch(/No disponible por el momento/); });
   it('401 con sesión cierra la sesión; en el ingreso no', async () => {
     const a = make(() => json({ error: { code: 'SESION', message: 'Venció' } }, 401)); await caught(a.api.get('/x')); expect(a.onUnauthorized).toHaveBeenCalledOnce();
     const b = make(() => json({ error: { code: 'CREDENCIALES', message: 'Usuario o contraseña incorrectos.' } }, 401), null); const e = await caught(b.api.post('/auth/login')); expect(b.onUnauthorized).not.toHaveBeenCalled(); expect(e.message).toBe('Usuario o contraseña incorrectos.');
@@ -50,4 +50,9 @@ it('un 404 sin explicación es que no hay servidor; con explicación, se muestra
   const { NO_NETWORK, toApiError } = await import('../src/lib/api.ts');
   expect((await toApiError(new Response('The page could not be found', { status: 404 }))).message).toBe(NO_NETWORK);
   expect((await toApiError(new Response(JSON.stringify({ error: { code: 'NO_ENCONTRADO', message: 'No existe.' } }), { status: 404 }))).message).toBe('No existe.');
+});
+it('quien entró sin servidor y aún no se confirmó: un 401 es esperar, no un rechazo', async () => {
+  const { createApi } = await import('../src/lib/api.ts'), out: string[] = [], fetchFn = (async () => new Response(JSON.stringify({ error: { code: 'NO_AUTENTICADO', message: 'x' } }), { status: 401 })) as unknown as typeof fetch;
+  const go = async (awaiting: boolean) => { try { await createApi({ fetch: fetchFn, getToken: () => null, onUnauthorized: () => { out.push('afuera'); }, awaiting: () => awaiting }).post('/x', {}); } catch (e) { return (e as { code: string }).code; } return null; };
+  expect([await go(true), await go(false)]).toEqual(['SIN_RED', 'NO_AUTENTICADO']); expect(out).toEqual([]);
 });

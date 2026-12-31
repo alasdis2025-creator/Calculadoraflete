@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Easing, Pressable, View } from 'react-native';
 import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
+import { play } from '../platform/sound.ts';
 
 /** Todo lo que se mueve en la app. Lo mueve el teléfono (`useNativeDriver`), y quien pidió menos movimiento ve cada cosa ya en su lugar. */
 let still = false;
@@ -67,9 +68,9 @@ export function Hop({ on, children }: { on: boolean; children: ReactNode }) {
 }
 
 /** Se hunde un poco mientras se lo toca. */
-export function Touch({ style, children, depth = 0.97, ...p }: Omit<PressableProps, 'style' | 'children'> & { style?: StyleProp<ViewStyle>; children: ReactNode; depth?: number }) {
+export function Touch({ style, children, depth = 0.97, pitch = 1, onPress, ...p }: Omit<PressableProps, 'style' | 'children'> & { style?: StyleProp<ViewStyle>; children: ReactNode; depth?: number; /** El tono del toque. */ pitch?: number }) {
   const v = useRef(new Animated.Value(1)).current, to = (toValue: number) => { if (!still) Animated.spring(v, { toValue, useNativeDriver: true, speed: 40, bounciness: toValue === 1 ? 8 : 0 }).start(); };
-  return <Pressable {...p} onPressIn={() => to(depth)} onPressOut={() => to(1)}><Animated.View style={[style, { transform: [{ scale: v }] }]}>{children}</Animated.View></Pressable>;
+  return <Pressable {...p} onPress={onPress ? (e) => { play('tocar', pitch); onPress(e); } : onPress} onPressIn={() => to(depth)} onPressOut={() => to(1)}><Animated.View style={[style, { transform: [{ scale: v }] }]}>{children}</Animated.View></Pressable>;
 }
 
 /** Ondas que salen del centro. Solo mientras `on`: después no gasta nada. */

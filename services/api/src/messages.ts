@@ -87,7 +87,7 @@ export async function markRead(ctx: Ctx, me: Me, providerId: string, seq: number
   return { ok: true };
 }
 
-export const ActivityQuery = page.extend({ kind: z.enum(['INICIO', 'PARADA', 'LLEGADA', 'FIN', 'REPORTE', 'ALERTA']).optional(), providerId: uuid.optional(), truckId: uuid.optional(), q: z.string().trim().max(100).optional(), from: date.optional(), to: date.optional() });
+export const ActivityQuery = page.extend({ kind: z.enum(['INICIO', 'PARADA', 'LLEGADA', 'FIN', 'REPORTE', 'ALERTA', 'INFORME']).optional(), providerId: uuid.optional(), truckId: uuid.optional(), q: z.string().trim().max(100).optional(), from: date.optional(), to: date.optional() });
 /** Qué pasó en la flota, de lo último a lo primero. Sale de los viajes, las paradas, los avisos y las alertas: no se guarda aparte. */
 export async function listActivity(ctx: Ctx, f: z.infer<typeof ActivityQuery>) {
   const day = (col: string) => `($5::date is null or ${col} >= ($5::date)::timestamp at time zone 'America/Asuncion') and ($6::date is null or ${col} < ($6::date + 1)::timestamp at time zone 'America/Asuncion')`;
@@ -104,6 +104,9 @@ export async function listActivity(ctx: Ctx, f: z.infer<typeof ActivityQuery>) {
         from messages m where ${want('REPORTE')} and m.kind <> 'TEXTO' and ${own('m')} and ${day('m.sent_at')}
       union all select 'ALERTA:' || a.id, 'ALERTA', a.created_at, null, a.trip_id, a.truck_id, a.provider_id, (select t.driver_id from trips t where t.id = a.trip_id), a.detail, a.kind, null, null, a.resolved_at
         from alerts a where ${want('ALERTA')} and a.kind not in ('REPORTE','PARADA_PROLONGADA') and ${own('a')} and ${day('a.created_at')}
+      union all select 'INFORME:' || x.id, 'INFORME', x.at, null, null, null, r.provider_id, null, concat_ws(' · ', r.code, r.trips || case when r.trips = 1 then ' viaje' else ' viajes' end, u.full_name), case when x.by_office then 'OFICINA_' else '' end || x.what, null, null, null
+        from (select id, id as report_id, created_at as at, created_by as user_id, by_office, case when repeated > 0 then 'REPETIDO' else 'NUEVO' end as what from trip_reports union all select id, report_id, at, user_id, by_office, 'DESCARGA' from trip_report_downloads) x
+        join trip_reports r on r.id = x.report_id join users u on u.id = x.user_id where ${want('INFORME')} and ($2::uuid is null or r.provider_id = $2) and $3::uuid is null and ${day('x.at')}
     ) select e.id, e.kind, e.at, e.ended_at, e.trip_id, e.truck_id, e.provider_id, e.detail, e.sub, e.lat, e.lon, e.resolved_at, t.code as trip_code, t.status as trip_status, coalesce(po.name, t.origin_text) as origin_name, coalesce(pd.name, t.destination_text) as destination_name,
         t.started_at, t.finished_at, coalesce(t.recognized_m, t.gps_m)::float8 as distance_m, k.plate, k.model as truck_name, d.full_name as driver_name, p.legal_name as provider_name
       from e left join trips t on t.id = e.trip_id left join trucks k on k.id = e.truck_id left join drivers d on d.id = e.driver_id left join providers p on p.id = e.provider_id left join places po on po.id = t.origin_place_id left join places pd on pd.id = t.destination_place_id

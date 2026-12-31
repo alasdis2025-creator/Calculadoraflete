@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './session.tsx';
 import { ApiError } from './api.ts';
 import { keepStream } from './sse.ts';
+import { useTracker, type Fix, type TrackerState } from './tracker.ts';
 import type { LiveTruck } from './types.ts';
 
 /** Último dato de cualquier camión: el contacto más reciente con el servidor. */
@@ -20,6 +21,19 @@ export function mergeLive(items: LiveTruck[], updates: ReadonlyMap<string, LiveT
   });
   for (const u of updates.values()) if (!seen.has(u.truckId)) out.push(u);
   return out;
+}
+
+/** El viaje de este mismo teléfono, cuando el servidor todavía no lo sabe o no contesta: su camión sigue en viaje y donde está ahora. */
+export function withOwn(items: LiveTruck[], trip: TrackerState['trip'], fix: Fix | null, down: boolean): LiveTruck[] {
+  const own = trip && items.find((t) => t.truckId === trip.truckId);
+  if (!trip || !own || (own.tripId === trip.id && !down)) return items;
+  const { info } = trip, known = own.tripId === trip.id, at = fix && (!own.gpsTime || fix.at > Date.parse(own.gpsTime)) ? fix : null;
+  if (!known && !info) return items;
+  return items.map((t) => (t !== own ? t : {
+    ...t, distanceM: known ? Math.max(t.distanceM ?? 0, trip.m) : trip.m,
+    ...(at ? { lat: at.lat, lon: at.lon, headingDeg: at.headingDeg, speedMps: at.speedMps, accuracyM: at.accuracyM, road: undefined, stopped: false, stoppedAt: null, gpsTime: new Date(at.at).toISOString(), gpsState: 'OK' as const } : {}),
+    ...(known ? {} : { tripId: trip.id, tripCode: null, startedAt: info!.startedAt, driverName: info!.driverName, originName: null, destinationName: info!.destinationName, destinationLat: info!.destinationLat, destinationLon: info!.destinationLon, linkState: 'EN_LINEA' as const, lastContact: info!.startedAt }),
+  }));
 }
 
 const KEY = ['live'];
@@ -59,7 +73,7 @@ export function useLive() {
     });
     return () => { close(); if (timer) clearTimeout(timer); };
   }, [qc]);
-  const trucks = q.data;
+  const { trip, fix } = useTracker(), down = !!q.error, trucks = useMemo(() => q.data && withOwn(q.data, trip, fix, down), [q.data, trip, fix, down]);
   return useMemo(() => ({ trucks, connected, error: q.error, loading: q.isPending, updatedAt: q.dataUpdatedAt || null, lastData: trucks ? lastContactOf(trucks) : null, refetch: q.refetch }),
     [trucks, connected, q.error, q.isPending, q.dataUpdatedAt, q.refetch]);
 }

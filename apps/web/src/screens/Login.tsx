@@ -6,6 +6,8 @@ import { homeFor } from '../lib/perms.ts';
 import { askToSave, dontAsk, findProfile, freeTone, readProfiles, removeProfile, saveProfile, type Profile } from '../lib/profiles.ts';
 import { login, sessionExpired } from '../lib/session.tsx';
 import type { Session } from '../lib/types.ts';
+import { api } from '../lib/session.tsx';
+import { LinkDot } from '../ui/LinkDot.tsx';
 import { cx, ErrorState, IconButton, Notice } from '../ui/kit.tsx';
 import { gsap, reduced, useGSAP } from '../ui/motion.tsx';
 import { conceal } from '../ui/entry.ts';
@@ -119,6 +121,8 @@ export function Login() {
     if (!reduced()) gsap.fromTo(form.current, { x: 0 }, { keyframes: { x: [0, -9, 8, -5, 3, 0] }, duration: 0.45, ease: 'none', clearProps: 'transform' });
   }, [error]);
 
+  // Para el puntito: pregunta al entrar y cada tanto.
+  useEffect(() => { const ask = () => { if (!document.hidden && !going.current) void api.get('/health').catch(() => undefined); }; ask(); const t = setInterval(ask, 15_000); return () => clearInterval(t); }, []);
   const open = (next: Step, p: Profile | null, face?: Element | null) => { setWho(p); setUser(p?.username ?? ''); setPassword(''); setError(null); setShown(false); setCaps(false); setEditing(false); go(next, face); };
   const remove = (p: Profile) => { const next = removeProfile(p.username); setSaved(next); if (!next.length) open('ingreso', null); };
   /** Ya adentro. Al que es nuevo en este equipo se le ofrece quedar guardado; la sesión espera su respuesta. */
@@ -184,7 +188,7 @@ export function Login() {
         <div ref={card} className="ingreso-cara w-full max-w-[340px] max-md:max-w-[420px]">
           <div data-sale className="mb-10 flex h-11 items-center gap-4 max-md:mb-7 max-md:gap-3.5">
             <img data-logo src="/logo-alas.png" alt="ALAS" width={315} height={100} className="h-[38px] w-auto max-md:h-[34px]" />
-            <i data-barra aria-hidden className="h-7 w-px bg-brand-700/25" /><span className="text-[33px] font-light leading-none tracking-[-.01em] text-brand-700 max-md:text-[30px]"><span className="sr-only">Fleet</span><span aria-hidden className="-my-1 flex overflow-hidden py-1">{[...'Fleet'].map((x, i) => <span key={i} data-letra className="block">{x}</span>)}</span></span>
+            <i data-barra aria-hidden className="h-7 w-px bg-brand-700/25" /><span className="text-[33px] font-light leading-none tracking-[-.01em] text-brand-700 max-md:text-[30px]"><span className="sr-only">Fleet</span><span aria-hidden className="-my-1 flex overflow-hidden py-1">{[...'Fleet'].map((x, i) => <span key={i} data-letra className="block">{x}</span>)}</span></span><LinkDot className="-ml-1.5 mt-2.5 self-center" />
             {step === 'perfiles' && <button data-volver type="button" aria-pressed={editing} onClick={() => setEditing(!editing)} className="-mr-2 ml-auto min-h-9 rounded-xl px-2 text-meta font-semibold text-ink-500 transition hover:text-brand-700">{editing ? 'Listo' : 'Editar'}</button>}
             {((step === 'ingreso' && saved.length > 0) || step === 'clave') && <IconButton data-volver label="Volver" disabled={busy} onClick={() => open('perfiles', null, step === 'clave' ? null : undefined)} className="-mr-2 ml-auto"><ArrowLeft size={18} aria-hidden /></IconButton>}
           </div>

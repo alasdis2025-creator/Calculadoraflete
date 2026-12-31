@@ -34,11 +34,10 @@ test('no puede cambiar nada, tampoco la vista de administrador', async () => {
 });
 test('no figura como entrada ni como conectado, y queda en la auditoría a nombre de quien miró', async () => {
   const before = (await access()).length, p = await open(uno);
-  await as(p.token, 'GET', '/live'); await as(p.token, 'GET', '/reports/trips.pdf');
+  await as(p.token, 'GET', '/live'); assert.equal((await as(p.token, 'POST', '/reports/made', { tripIds: [crypto.randomUUID()] })).status, 403, 'mirando no se saca un reporte ajeno');
   assert.equal((await access()).length, before);
   const log = (await e.ok('admin', 'GET', '/audit')).items as any[];
   const seen = log.find((x) => x.action === 'VER_COMO'); assert.equal(seen.userName, 'admin'); assert.equal(seen.entityId, uno);
-  assert.equal(log.find((x) => x.action === 'EXPORTAR').userName, 'admin');
   assert.ok(!JSON.stringify(log).includes(p.token));
 });
 test('vence a la media hora y se corta al cerrarla, al salir o si cambia la cuenta', async () => {

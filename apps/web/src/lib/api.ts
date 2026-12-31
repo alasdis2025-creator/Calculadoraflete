@@ -14,8 +14,8 @@ const BY_STATUS: Record<number, string> = {
   413: 'Envío demasiado grande.',
   429: 'Demasiados intentos. Esperá un momento.',
 };
-export const NO_NETWORK = 'Sin conexión con el servidor.';
-export const TIMEOUT = 'El servidor no respondió a tiempo.';
+export const NO_NETWORK = 'No disponible por el momento. Probá en un rato.';
+export const TIMEOUT = 'Tardó demasiado. Probá de nuevo.';
 
 /** Mensaje para mostrar de cualquier error. Nunca deja pasar textos internos en inglés. */
 export const errorText = (e: unknown): string => (e instanceof ApiError ? e.message : 'Algo salió mal.');
@@ -29,7 +29,7 @@ export async function toApiError(res: Response): Promise<ApiError> {
   if (res.status === 404 && !body?.error) return new ApiError(404, 'SIN_SERVIDOR', NO_NETWORK);
   const code = typeof body?.error?.code === 'string' ? body.error.code : `HTTP_${res.status}`;
   // En un 5xx el detalle es interno: se muestra siempre el texto propio.
-  const own = BY_STATUS[res.status] ?? (res.status >= 500 ? 'El servidor tuvo un problema.' : 'No se pudo completar.');
+  const own = BY_STATUS[res.status] ?? (res.status >= 500 ? NO_NETWORK : 'No se pudo completar.');
   // DATO_INVALIDO trae nombres de campos del sistema ("reason: ..."): tampoco es para mostrar.
   const message = res.status < 500 && code !== 'DATO_INVALIDO' && typeof body?.error?.message === 'string' && body.error.message ? body.error.message : own;
   return new ApiError(res.status, code, message);
@@ -49,6 +49,10 @@ interface Once { key?: string; timeoutMs?: number }
 export interface ApiDeps {
   getToken: () => string | null;
   onUnauthorized: () => void;
+  /** Entró sin servidor y todavía no se confirmó: lo que mande ahora espera, no es un rechazo. */
+  awaiting?: () => boolean;
+  /** Contestó el servidor, o no. */
+  onAnswer?: (ok: boolean) => void;
   fetch?: typeof fetch;
   timeoutMs?: number;
   /** Texto con el que se rechaza todo lo que no sea leer. */
@@ -77,16 +81,20 @@ export function createApi(deps: ApiDeps) {
       });
     } catch (e) {
       if (o.signal?.aborted) throw e;
+      deps.onAnswer?.(false);
       throw limit?.aborted ? new ApiError(0, 'TIEMPO', TIMEOUT) : new ApiError(0, 'SIN_RED', NO_NETWORK);
     }
     const d = Date.parse(res.headers.get('date') ?? '');
     if (!Number.isNaN(d) && Math.abs(d - Date.now()) > 2_000) setClock(d - Date.now()); else if (!Number.isNaN(d)) setClock(0);
     if (!res.ok) {
       const err = await toApiError(res);
+      deps.onAnswer?.(!noAnswer(err));
       // Un 401 con sesión abierta es sesión vencida; en el ingreso es una clave equivocada.
       if (res.status === 401 && token) deps.onUnauthorized();
+      else if (res.status === 401 && err.code !== 'CREDENCIALES' && deps.awaiting?.()) throw new ApiError(0, 'SIN_RED', NO_NETWORK);
       throw err;
     }
+    deps.onAnswer?.(true);
     return res;
   }
   async function json<T>(method: string, path: string, o?: Parameters<typeof raw>[2]): Promise<T> {

@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { Link } from 'react-router';
-import { BellRing, Check, ChevronDown, CirclePause, Flag, MapPin, MessageCircle, Play, Route, type LucideIcon } from 'lucide-react';
+import { BellRing, Check, ChevronDown, CirclePause, FileText, Flag, MapPin, MessageCircle, Play, Route, type LucideIcon } from 'lucide-react';
 import { nameOf, fullName, under, byName } from '../lib/fleet.ts';
 import { REPORT_ICON } from '../chat/Chat.tsx';
 import { byDay, mapLink, tell } from '../lib/activity.ts';
@@ -14,7 +14,7 @@ import { Button, cx, Empty, ErrorState, Loading, Popover, useNow } from '../ui/k
 import type { Filters } from '../ui/FilterBar.tsx';
 import { Leave, useAppear } from '../ui/motion.tsx';
 
-export const ICON: Record<Exclude<ActivityKind, 'REPORTE'>, LucideIcon> = { INICIO: Play, PARADA: CirclePause, LLEGADA: Flag, FIN: Check, ALERTA: BellRing };
+export const ICON: Record<Exclude<ActivityKind, 'REPORTE'>, LucideIcon> = { INICIO: Play, PARADA: CirclePause, LLEGADA: Flag, FIN: Check, ALERTA: BellRing, INFORME: FileText };
 const DOT = { slate: 'bg-ink-100 text-ink-600', brand: 'bg-brand-50 text-brand-700', green: 'bg-emerald-50 text-emerald-800', red: 'bg-red-50 text-red-700', amber: 'bg-ink-100 text-ink-600', violet: 'bg-ink-100 text-ink-600' } as const;
 
 /** Quién está en viaje en este momento: dos números a la vista y la lista al tocarlos. */
@@ -71,7 +71,7 @@ function Row({ a, now }: { a: ActivityRow; now: number }) {
       {a.kind === 'REPORTE' && a.resolvedAt && <Check size={16} role="img" aria-label="Resuelto" className="shrink-0 text-emerald-600" />}
       {/* Cada botón tiene su lugar fijo: quedan en columna aunque falte alguno. */}
       <div className="flex shrink-0 gap-2 md:grid md:grid-cols-[36px_36px_36px]">
-        {link && <Link to={link} aria-label="Ver en el mapa" data-tip={a.lat !== null ? 'Ver dónde fue' : 'Ver en el mapa'} className={cx(action, 'md:col-start-1')}><MapPin size={17} aria-hidden /></Link>}
+        {link && <Link to={link} aria-label={a.kind === 'INFORME' ? 'Ver reportes' : 'Ver en el mapa'} data-tip={a.kind === 'INFORME' ? 'Ver reportes' : a.lat !== null ? 'Ver dónde fue' : 'Ver en el mapa'} className={cx(action, 'md:col-start-1')}>{a.kind === 'INFORME' ? <FileText size={17} aria-hidden /> : <MapPin size={17} aria-hidden />}</Link>}
         {a.providerId && <button type="button" aria-label="Escribir al proveedor" data-tip={`Escribir a ${a.providerName ?? 'el proveedor'}`} onClick={() => openChat(a.providerId)} className={cx(action, 'md:col-start-2', a.kind !== 'REPORTE' && 'max-md:hidden')}><MessageCircle size={17} aria-hidden /></button>}
         {a.tripId && <Link to={`/viajes/${a.tripId}`} aria-label="Ver viaje" data-tip="Ver el viaje" className={cx(action, 'max-md:hidden md:col-start-3')}><Route size={17} aria-hidden /></Link>}
       </div>

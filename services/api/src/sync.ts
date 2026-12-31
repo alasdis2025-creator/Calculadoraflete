@@ -20,7 +20,7 @@ export async function releaseConflicts(q: Q, tripId: string, finishedAt: Date, n
     await q.query(`update alerts set resolved_at = $2, resolution = $3 where dedupe_key = $1 and resolved_at is null`, [`conflicto:${c.id}`, now, why]);
   }
 }
-async function activeOther(q: Q, id: string, truckId: string, driverId: string): Promise<Row | undefined> {
+export async function activeOther(q: Q, id: string, truckId: string, driverId: string): Promise<Row | undefined> {
   return (await q.query(`select id, code from trips where status = 'EN_CURSO' and conflict_with is null and id <> $1 and (truck_id = $2 or driver_id = $3) limit 1`, [id, truckId, driverId]))[0];
 }
 

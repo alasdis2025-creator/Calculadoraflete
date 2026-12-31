@@ -12,14 +12,16 @@ import { isPrecise } from '../../platform/phone.ts';
 import { prepareZone, useJob } from '../../platform/prepare.ts';
 import { resolveNeed } from '../../platform/setup.ts';
 import { availableUpdate, INSTALLED, openUpdate } from '../../platform/update.ts';
+import { play, setSound, soundOn } from '../../platform/sound.ts';
 import type { IconName } from '../art.ts';
+import { LinkDot, useLink } from '../link.tsx';
 import { Badge, Button, Card, confirm, Icon, Item, messageOf, Notice, Page, T, useAction, useApp, useTheme } from '../kit.tsx';
 import { Bar, Pop } from '../motion.tsx';
 
 interface Checks { gps: boolean; fg: boolean; precise: boolean; bg: boolean; notif: boolean; saver: boolean | null; auto: boolean | null }
 export function Settings() {
   const { rt, go, home, refresh } = useApp(), c = useTheme(), user = rt.session?.user, update = availableUpdate();
-  const [st, setSt] = useState<Checks | null>(null);
+  const [st, setSt] = useState<Checks | null>(null), [sound, setOn] = useState(soundOn), up = useLink();
   const [busy, run] = useAction();
   const read = useCallback(async () => {
     const [gps, fg, bg, n, saver] = await Promise.all([Location.hasServicesEnabledAsync(), Location.getForegroundPermissionsAsync(), Location.getBackgroundPermissionsAsync(), Notifications.getPermissionsAsync(), Platform.OS === 'android' ? Battery.isBatteryOptimizationEnabledAsync().catch(() => null) : null]);
@@ -47,12 +49,14 @@ export function Settings() {
           end={on === undefined ? <ActivityIndicator color={c.link} /> : on ? <Pop delay={n * 60}><View accessible accessibilityLabel="Activo" style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: '#1D8FD1', alignItems: 'center', justifyContent: 'center' }}><Icon name="check" size={17} color="#FFFFFF" /></View></Pop> : <Text style={{ color: c.warn, fontSize: 16, fontWeight: '600' }}>Activar</Text>} />)}
       </Card>
       <Card style={{ paddingVertical: 6 }}>
+        <Item icon="siempre" label="Servidor" note={up === false ? 'Todo queda guardado' : null} end={up === null ? <ActivityIndicator color={c.link} /> : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}><LinkDot /><T soft>{up ? 'En línea' : 'Apagado'}</T></View>} />
+        <Item icon="avisos" label="Sonidos" onPress={() => { if (sound) play('apagar'); setSound(!sound); setOn(!sound); }} end={<T bold tone={sound ? 'ok' : undefined}>{sound ? 'Sí' : 'No'}</T>} />
         <Item icon="mapa" label="Mapas sin internet" onPress={() => go({ name: 'mapas' })} />
         <Item icon="enviar" label="Envíos rechazados" onPress={() => go({ name: 'problemas' })} last />
       </Card>
       <Button kind="plain" icon="salir" label="Cerrar sesión" busy={busy} onPress={() => run(async () => {
         const n = rt.store.pendingCount();
-        if (!(await confirm('¿Cerrar sesión?', n ? `${n} sin enviar. Quedan guardados.` : 'Para volver a entrar necesitás internet.', 'Cerrar sesión'))) return;
+        if (!(await confirm('¿Cerrar sesión?', n ? 'Tus repartos quedan guardados.' : 'Volvés a entrar con tu contraseña.', 'Cerrar sesión'))) return;
         await rt.logout(); home(); refresh();
       })} />
       <View style={{ alignItems: 'center' }}><T soft>Versión {INSTALLED.name} · Equipo {rt.engine.deviceId().slice(0, 8)}</T></View>

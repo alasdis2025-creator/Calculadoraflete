@@ -4,7 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from './lib/api.ts';
 import { can, homeFor, type Action } from './lib/perms.ts';
 import { previewing } from './lib/preview.ts';
-import { MeProvider, logout, refreshMe, useMe, useSession } from './lib/session.tsx';
+import { keepSeeing, restore } from './lib/last-seen.ts';
+import { currentUser, MeProvider, logout, refreshMe, useMe, useSession } from './lib/session.tsx';
 import type { Me } from './lib/types.ts';
 import { DOWNLOAD, INSTALL_PATH } from './lib/release.ts';
 import { Install } from './screens/Install.tsx';
@@ -73,7 +74,8 @@ function useTurn() {
 const newClient = () => new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 15_000, refetchOnWindowFocus: true,
+      // Aunque el equipo diga que no hay red se intenta: si falla, se sabe y se muestra lo último.
+      staleTime: 15_000, refetchOnWindowFocus: true, networkMode: 'always',
       // Solo se repite lo que puede arreglarse solo: la red o el servidor, no un permiso ni un dato mal puesto.
       retry: (n, e) => n < 2 && e instanceof ApiError && (e.status === 0 || e.status >= 500),
     },
@@ -81,10 +83,13 @@ const newClient = () => new QueryClient({
   },
 });
 let client = newClient();
-let owner: string | null = null;
+let owner: string | null = null, unwatch: (() => void) | null = null;
 /** Cada persona arranca con la memoria vacía: lo que vio otro usuario en la misma computadora no queda. */
 function clientFor(user: Me): QueryClient {
-  if (owner !== user.id) { client.clear(); client = newClient(); owner = user.id; }
+  if (owner !== user.id) {
+    unwatch?.(); client.clear(); client = newClient(); owner = user.id;
+    if (!previewing) { restore(client, user); unwatch = keepSeeing(client, user, () => currentUser() === user.id); }
+  }
   return client;
 }
 

@@ -8,6 +8,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -17,6 +20,14 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
 
 class Aviso : Record {
   @Field val title: String = ""
@@ -42,6 +53,12 @@ class AvisoViajeModule : Module() {
     /** false: la notificación del viaje todavía no está puesta. */
     Function("mostrar") { a: Aviso -> mostrar(a) }
 
+    /** Notas seguidas: frecuencia, inicio, duración y volumen de cada una. */
+    Function("sonar") { notas: List<Double> -> sonar(notas) }
+
+    /** Huella de la contraseña, para reconocerla sin servidor. Fuera del hilo de la pantalla: tarda a propósito. */
+    AsyncFunction("derivar") { clave: String, sal: String, vueltas: Int -> derivar(clave, sal, vueltas) }
+
     /** El cartel de Android para dejar a la app sin límite de batería. */
     Function("pedirBateria") {
       abrir(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
@@ -57,6 +74,46 @@ class AvisoViajeModule : Module() {
       if (ok) notas().edit().putBoolean(VISTO, true).apply()
       ok
     }
+  }
+
+  private fun sonar(notas: List<Double>) {
+    SONIDO.execute {
+      try {
+        val total = notas.chunked(4).filter { it.size == 4 }
+        val muestras = ShortArray(((total.maxOfOrNull { it[1] + it[2] } ?: return@execute).coerceAtMost(2.0) * HZ).toInt() + HZ / 50)
+        val suma = DoubleArray(muestras.size)
+        for ((hz, inicio, largo, volumen) in total) {
+          val desde = (inicio * HZ).toInt()
+          val cuantas = (largo * HZ).toInt()
+          for (i in 0 until cuantas) {
+            if (desde + i >= suma.size) break
+            val s = i.toDouble() / HZ
+            // Entra en 6 ms y se apaga sola: sin golpes al empezar ni al terminar.
+            val forma = if (s < 0.006) s / 0.006 else exp(-6.0 * (s - 0.006) / largo) * (1.0 - i.toDouble() / cuantas)
+            suma[desde + i] += sin(2.0 * PI * hz * s) * volumen * forma
+          }
+        }
+        for (i in suma.indices) muestras[i] = (suma[i].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        val pista = AudioTrack.Builder()
+          // Sonido de la interfaz: con el teléfono en silencio o vibración, Android no lo deja sonar.
+          .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+          .setAudioFormat(AudioFormat.Builder().setSampleRate(HZ).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+          .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(muestras.size * 2).build()
+        pista.write(muestras, 0, muestras.size)
+        pista.play()
+        SONIDO.schedule({ pista.release() }, muestras.size * 1000L / HZ + 300, TimeUnit.MILLISECONDS)
+      } catch (e: Exception) {
+        // Sin sonido se trabaja igual.
+      }
+    }
+  }
+
+  /** null: este teléfono no puede calcularla, y sin servidor no se entra. */
+  private fun derivar(clave: String, sal: String, vueltas: Int): String? = try {
+    val bytes = ByteArray(sal.length / 2) { sal.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+    SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(clave.toCharArray(), bytes, vueltas, 256)).encoded.joinToString("") { "%02x".format(it) }
+  } catch (e: Exception) {
+    null
   }
 
   private fun notas() = context.getSharedPreferences("alas_aviso", Context.MODE_PRIVATE)
@@ -138,5 +195,8 @@ class AvisoViajeModule : Module() {
   private companion object {
     const val CANAL = "viaje"
     const val VISTO = "inicio_automatico_visto"
+    const val HZ = 44_100
+    /** Un solo hilo: los toques seguidos no se pisan con la pantalla. */
+    val SONIDO: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
   }
 }

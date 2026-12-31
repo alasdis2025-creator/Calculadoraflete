@@ -183,12 +183,10 @@ const Chip = ({ icon, label, tone, onPress }: { icon: IconName; label: string; t
 };
 /** GPS listo para viajar: check azul. Lo que falta lleva a resolverlo. */
 function PhoneChips() {
-  const { rt, refresh, go } = useApp(), [, run] = useAction(), p = rt.recorder.phone, need = nextNeed(p), job = useJob(), mine = rt.session?.user.driverId ?? '', pending = rt.store.pendingCount(mine), rejected = rt.store.rejected(1).length > 0;
+  const { rt, refresh, go } = useApp(), [, run] = useAction(), p = rt.recorder.phone, need = nextNeed(p), job = useJob(), rejected = rt.store.rejected(1).length > 0;
   return (
     <View pointerEvents="box-none" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       {need ? <Chip icon="alerta" label={need.action} tone={need.tone} onPress={() => run(async () => { await resolveNeed(need.id); await rt.refreshPhone(true); await ensureTracking(rt); refresh(); })} /> : p.servicesOn && p.permission ? <Chip icon="check" label="GPS activo" tone="ok" /> : null}
-      {p.online === false ? <Chip icon="sinred" label="Sin internet" tone="warn" /> : null}
-      {pending ? <Chip icon="enviar" label={`${pending} sin enviar`} tone="warn" onPress={() => run(async () => { await rt.sync({ force: true }); refresh(); })} /> : null}
       {rejected ? <Chip icon="alerta" label="Envíos rechazados" tone="bad" onPress={() => go({ name: 'problemas' })} /> : null}
       {job?.state === 'BAJANDO' ? <Chip icon="mapa" label={`Mapa ${Math.floor(job.pct)}%`} tone="ok" /> : null}
     </View>
@@ -212,16 +210,14 @@ function Where({ goal, onPress, onClear }: { goal: string | null; onPress: () =>
 const LIGHT = { ok: ['#1F9D55', 'rgba(31,157,85,.2)'], warn: ['#F59E0B', 'rgba(245,158,11,.24)'], bad: ['#D92D20', 'rgba(217,45,32,.2)'] } as const;
 /** Debajo del buscador y del mismo ancho: sus camiones, el GPS y la conexión. Siempre una línea, nunca más de tres. Lo que falta se toca y se resuelve. */
 function Strip({ trucks, onTrucks }: { trucks: number; onTrucks: () => void }) {
-  const { rt, refresh, go } = useApp(), c = useTheme(), [, run] = useAction(), p = rt.recorder.phone, need = nextNeed(p), job = useJob(), pending = rt.store.pendingCount(rt.session?.user.driverId ?? ''), rejected = rt.store.rejected(1).length > 0, { width, fontScale } = useWindowDimensions();
+  const { rt, refresh, go } = useApp(), c = useTheme(), [, run] = useAction(), p = rt.recorder.phone, need = nextNeed(p), job = useJob(), rejected = rt.store.rejected(1).length > 0, { width, fontScale } = useWindowDimensions();
   type Item = { key: string; label: string; tone: Exclude<Tone, 'none'>; onPress?: () => void };
   const gps: Item | null = need ? { key: 'falta', label: need.action, tone: need.tone, onPress: () => run(async () => { await resolveNeed(need.id); await rt.refreshPhone(true); await ensureTracking(rt); refresh(); }) }
     : p.servicesOn && p.permission ? { key: 'gps', label: width < 390 || fontScale > 1.05 ? 'GPS' : 'GPS activo', tone: 'ok' } : null;
   const link: Item | null = rejected ? { key: 'rechazo', label: 'Rechazados', tone: 'bad', onPress: () => go({ name: 'problemas' }) }
-    : p.online === false ? { key: 'red', label: 'Sin internet', tone: 'warn' }
-    : pending ? { key: 'enviar', label: `${pending} sin enviar`, tone: 'warn', onPress: () => run(async () => { await rt.sync({ force: true }); refresh(); }) }
     : job?.state === 'BAJANDO' ? { key: 'mapa', label: `Mapa ${Math.floor(job.pct)}%`, tone: 'ok' }
     // Con algo por resolver, el lugar es para eso.
-    : p.online && !need ? { key: 'red', label: 'En línea', tone: 'ok' } : null;
+    : null;
   return (
     <Rise at={1} by={-14} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 5, backgroundColor: c.card, borderRadius: 20, boxShadow: c.shadow }}>
       <Touch onPress={onTrucks} depth={0.94} accessibilityRole="button" accessibilityLabel={`${trucks} ${trucks === 1 ? 'camión' : 'camiones'}. Ver la lista`} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, height: 42, borderRadius: 15, paddingHorizontal: 12, ...fill(c) }}>
@@ -283,7 +279,7 @@ function StartSheet({ trucks, truck, onTruck, onAll, to, onTo, onClear, onMove, 
 
 const GPS: Record<string, [string, Tone]> = { OK: ['Con señal', 'ok'], IMPRECISO: ['Señal débil', 'warn'], SIN_SENAL: ['Sin señal', 'bad'], DESCONOCIDO: ['Buscando', 'warn'] };
 function TripTop({ trip, now }: { trip: TripRow; now: number }) {
-  const { rt, go } = useApp(), c = useTheme(), name = nameById(rt.bootstrap()?.trucks, trip.truck_id, trip.plate), phone = rt.recorder.phone, state = rt.recorder.gpsState(), gps = GPS[state]!, pending = rt.store.pendingCount(trip.driver_id), at = rt.recorder.lastFixAt;
+  const { rt, go } = useApp(), c = useTheme(), name = nameById(rt.bootstrap()?.trucks, trip.truck_id, trip.plate), phone = rt.recorder.phone, state = rt.recorder.gpsState(), gps = GPS[state]!, at = rt.recorder.lastFixAt;
   return <>
     <Rise by={-20} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: c.card, borderRadius: 26, paddingVertical: 10, paddingLeft: 18, paddingRight: 18, boxShadow: c.shadow }}>
       <View style={{ width: 14, height: 14, alignItems: 'center', justifyContent: 'center' }}><Waves on={state === 'OK'} size={26} color={c.link} /><View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: gps[1] === 'ok' ? c.link : c[gps[1] as 'warn'] }} /></View>
@@ -293,9 +289,7 @@ function TripTop({ trip, now }: { trip: TripRow; now: number }) {
     {lastStorageError ? <Notice tone="bad">{/full/i.test(lastStorageError) ? 'Viaje sin guardar. Liberá espacio.' : 'Viaje sin guardar. Avisá a la oficina.'}</Notice> : null}
     {phoneGate(phone) ? <Ready /> : <View pointerEvents="box-none" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       <Chip key={state} icon={gps[1] === 'ok' ? 'check' : 'gps'} label={state === 'SIN_SENAL' ? `Sin señal GPS${at === null ? '' : `, ${fmtAgo(at, now)}`}` : `GPS ${gps[0].toLowerCase()}`} tone={gps[1]} />
-      {phone.online === false ? <Chip icon="sinred" label="Sin internet, se guarda igual" tone="warn" /> : null}
-      {pending && phone.online !== false ? <Chip icon="enviar" label={`${pending} sin enviar`} tone="warn" /> : null}
-      {!rt.session?.token ? <Chip icon="alerta" label="Sesión vencida. Entrar" tone="bad" onPress={() => go({ name: 'sesion' })} /> : null}
+      {!rt.session?.token && !rt.session?.offline ? <Chip icon="alerta" label="Sesión vencida. Entrar" tone="bad" onPress={() => go({ name: 'sesion' })} /> : null}
     </View>}
   </>;
 }

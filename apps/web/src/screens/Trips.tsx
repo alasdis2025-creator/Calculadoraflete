@@ -27,8 +27,9 @@ function Column({ title, color, count, error, retry, loading, empty, children }:
   useAppear(box, { from: { y: 16, scale: 0.98 }, each: 0.04 });
   return (
     <section aria-label={title} className="flex min-h-0 min-w-[288px] max-md:min-w-[86vw] flex-1 flex-col rounded-[20px] bg-white/45">
-      <header className="flex shrink-0 items-center gap-2.5 px-4 pb-2 pt-3.5"><h2 className="inline-flex h-8 items-center gap-2 rounded-full pl-3.5 pr-1.5 text-body font-semibold text-white" style={{ background: color }}>{title}<span className="min-w-5 rounded-full bg-white/25 px-1.5 text-center text-meta leading-5 tabular-nums">{count}</span></h2></header>
-      <ul ref={box} className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-2.5 pb-2.5">
+      {/* Escrito sobre el fondo de la columna, con la letra de «Fleet». */}
+      <header className="shrink-0 px-5 pb-1.5 pt-4"><h2 className="flex items-baseline justify-between gap-3 text-[26px] font-light leading-none tracking-[-.01em]" style={{ color }}>{title}<span className="tabular-nums">{count}</span></h2></header>
+      <ul ref={box} className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-2.5 pb-2.5 pt-2 [mask-image:linear-gradient(transparent,#000_10px)]">
         {error ? <li><ErrorState compact error={error} retry={retry} /></li> : loading ? <li><Loading rows={4} flush /></li> : children.length ? children : <li className="py-10 text-center text-meta text-ink-500">{empty}</li>}
       </ul>
     </section>

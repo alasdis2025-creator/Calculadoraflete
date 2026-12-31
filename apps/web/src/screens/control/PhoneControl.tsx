@@ -134,6 +134,14 @@ function TripBody({ t, trip, now, more, onGuide, take }: { t: LiveTruck; trip: T
   </>;
 }
 
+/** Terminó sin servidor: los km los confirma la oficina cuando llega. */
+function StoredBody({ name, m }: { name: string | null; m: number }) {
+  return <>
+    <Appear from={{ scale: 0.4 }} origin="50% 50%" className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-(--m-primary) text-white"><Check size={32} strokeWidth={2.6} aria-hidden /></Appear>
+    <div className="text-center"><h2 className="text-[21px] font-light text-(--m-text)">Viaje guardado</h2><p className="text-[46px] font-light leading-[56px] tracking-[-.02em] text-(--m-text)"><Num intro value={m} format={km} /></p><p className="text-[15px] text-(--m-soft)">{name && `${name} · `}Se envía solo</p></div>
+    <Big onClick={tracker.dismiss}>Listo</Big>
+  </>;
+}
 function DoneBody({ trip }: { trip: TripDetail }) {
   return <>
     <Appear from={{ scale: 0.4 }} origin="50% 50%" className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-(--m-primary) text-white"><Check size={32} strokeWidth={2.6} aria-hidden /></Appear>
@@ -212,33 +220,32 @@ export function PhoneControl(p: PhoneControlProps) {
     st.pick(k); setTouched(true);
   };
   const leave = useCallback(() => { setPanel(null); }, []);
-  const mode = s.done ? 'listo' : pin ? 'punto' : p.place ? 'lugar' : seen ? `viaje ${seen.truckId}` : st.gate ? 'gps' : starting ? 'salir' : 'flota';
+  const over = !!s.done || !!s.stored, mode = over ? 'listo' : pin ? 'punto' : p.place ? 'lugar' : seen ? `viaje ${seen.truckId}` : st.gate ? 'gps' : starting ? 'salir' : 'flota';
   const picked = trucks.find((t) => t.truckId === f.truckId && !t.tripId), launching = !!s.trip && !mine;
   return (
     <div className="contents">
       <div className="pointer-events-none absolute inset-x-4 top-[max(10px,env(safe-area-inset-top))] z-20 flex flex-col gap-2.5 [&>*]:pointer-events-auto">
         {!pin && (seen && !p.searching ? <TripTop t={seen} onClose={seen === mine ? null : () => { p.onSelect(null); p.onFollow(false); }} /> : mode === 'flota' || mode === 'lugar' || p.searching ? p.top : null)}
-        <div className="!pointer-events-none flex flex-wrap gap-2 [&>*]:pointer-events-auto">
+        <div className="!pointer-events-none flex flex-wrap items-center gap-2 [&>*]:pointer-events-auto">
           {pin || p.searching ? null : <>
             {!s.trip && starting && <GpsChip now={st.gps} onActivate={() => { void st.activate(); }} />}
             {s.trip && !s.ending && s.gps === 'OK' && seen === mine && <Chip icon={Check}>GPS con señal</Chip>}
-            {s.ending ? <Chip icon={CloudUpload} tone="warn">Se envía al volver la señal</Chip> : s.pending > 12 && <Chip icon={CloudUpload} tone="warn">{int(s.pending)} sin enviar</Chip>}
             {p.status}
           </>}
         </div>
       </div>
       {pin && <div aria-hidden className="pointer-events-none absolute inset-x-0 z-10 grid place-items-center" style={{ top: TOP, bottom: p.sheet + BAR + 16 }}><div className="relative h-0 w-0"><svg viewBox="0 0 24 30" width="46" height="58" className="m-pin absolute -left-[23px] -top-[56px] overflow-visible drop-shadow-[0_6px_8px_rgba(19,36,55,.35)]"><path fill="var(--m-primary)" stroke="#fff" strokeWidth="1.4" d="M12 1.500a9.500 9.500 0 0 0-9.500 9.500c0 6.300 6.300 13.300 8.700 15.700a1.100 1.100 0 0 0 1.600 0c2.400-2.400 8.700-9.400 8.700-15.700A9.500 9.500 0 0 0 12 1.500Z" /><circle cx="12" cy="11" r="3.600" fill="#fff" /></svg><i className="absolute -left-1 -top-1 h-2 w-2 rounded-full bg-(--m-primary) ring-2 ring-white" /></div></div>}
 
-      {!pin && !s.done && !p.place && <div inert={more && !!seen} className={cx('sobre-hoja pointer-events-none absolute left-4 right-[84px] z-10 flex flex-col items-start gap-2.5 [&>*]:pointer-events-auto', more && seen && 'opacity-0')}>
+      {!pin && !over && !p.place && <div inert={more && !!seen} className={cx('sobre-hoja pointer-events-none absolute left-4 right-[84px] z-10 flex flex-col items-start gap-2.5 [&>*]:pointer-events-auto', more && seen && 'opacity-0')}>
         {s.lost && <Appear from={{ y: 16 }} role="alert" className="flex items-center gap-2 rounded-[20px] bg-(--m-card) py-1.5 pl-4 pr-1.5 text-sm text-(--m-text) shadow-(--m-sombra)">{s.lost}<Round quiet label="Cerrar aviso" icon={X} size={40} onClick={tracker.dismiss} /></Appear>}
         {s.trip && !s.ending && s.gps !== 'OK' && <GpsNotice phase={s.gps} />}
         {arrived && !s.ending ? <Chip icon={Flag}>Llegó a {target.destinationName}</Chip> : p.guide && seen && <GuidePill g={p.guide} onClick={p.onGuide} />}
         {mode === 'flota' && !s.trip && <NextDeparture onStart={(id) => p.onSelect(id)} />}
       </div>}
-      <MapButtons hidden={!!pin || !!s.done || p.searching || (more && !!seen)} follow={seen ? p.follow : null} onFollow={() => p.onFollow(!p.follow)} onHome={p.onHome} onMe={here0 && !seen ? () => map.current?.flyTo(here0.lat, here0.lon, 15) : null} />
+      <MapButtons hidden={!!pin || over || p.searching || (more && !!seen)} follow={seen ? p.follow : null} onFollow={() => p.onFollow(!p.follow)} onHome={p.onHome} onMe={here0 && !seen ? () => map.current?.flyTo(here0.lat, here0.lon, 15) : null} />
 
       <Card id={mode} label={seen ? `Viaje de ${nameOf(seen)}` : starting ? 'Iniciar viaje' : 'Flota'} hidden={p.searching} onHeight={p.onSheet} onSwipe={mode.startsWith('viaje') ? () => setMore((x) => !x) : mode === 'flota' ? () => setPanel('buscar') : undefined}>
-        {s.done ? <DoneBody trip={s.done} />
+        {s.done ? <DoneBody trip={s.done} /> : s.stored ? <StoredBody {...s.stored} />
           : pin ? <><div className="text-center">{pin.name && <b className="block truncate text-[17px] font-semibold text-(--m-text)">{pin.name}</b>}<p className="text-[15px] text-(--m-soft)">Mové el mapa hasta el lugar exacto</p></div><div className="space-y-2.5"><Big icon={Check} onClick={isHere}>Es acá</Big><Big kind="plain" onClick={() => setPin(null)}>Volver</Big></div></>
           : p.place ?? (seen ? <TripBody t={seen} trip={p.trip} now={p.now} more={more} onGuide={p.guide ? p.onGuide : null} take={other ? () => st.take(other.id, other.tripId!) : null} />
           : st.gate ? <div className="relative"><GpsGate need={st.gate.need} onRetry={() => st.gate!.go(false)} onAnyway={st.gate.skip ? () => st.gate!.go(true) : null} /></div>

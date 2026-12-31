@@ -11,7 +11,7 @@ export function nextIntervalS(s: { speedKmh: number | null; accuracyM: number | 
 }
 
 /** `attempt` desde 0. Entre la mitad y el total del retraso exponencial, para que los teléfonos no reintenten a la vez. */
-export function retryDelayS(attempt: number, cfg: TrackingConfig, rand: number): number {
+export function retryDelayS(attempt: number, cfg: Pick<TrackingConfig, 'syncRetryBaseS' | 'syncRetryMaxS'>, rand: number): number {
   const full = Math.min(cfg.syncRetryMaxS, cfg.syncRetryBaseS * 2 ** Math.min(30, Math.max(0, Math.floor(attempt))));
   return full * (0.5 + 0.5 * rand);
 }

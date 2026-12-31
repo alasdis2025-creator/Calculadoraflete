@@ -10,7 +10,7 @@ export type Numeric = number | string;
 
 export interface Page<T> { items: T[]; nextCursor: string | null }
 export interface Me { id: Uuid; username: string; fullName: string; role: Role; driverId?: Uuid | null; providerId?: Uuid | null; privacyAcceptedAt: IsoTime | null; /** Se trabaja con odómetro. Sin este dato, solo GPS. */ odometer?: boolean }
-export interface Session { token: string; expiresAt: IsoTime; user: Me }
+export interface Session { /** Entró sin servidor: no tiene permiso para enviar hasta que el servidor lo confirme. */ offline?: true; token: string; expiresAt: IsoTime; user: Me }
 
 /** GET /trips/start-options. `tripId` = en viaje, no se puede elegir. */
 export interface StartTruck { id: Uuid; plate: string; truckName?: string | null; size: TruckSize; providerId: Uuid; providerName: string; driverId: Uuid | null; tripId: Uuid | null; tripCode: string | null; tripDriver: string | null; tripStartedAt: IsoTime | null; mine: boolean; /** Iniciado desde el mapa: otro teléfono lo puede seguir. */ fromMap: boolean; odometerKm: number | null; lastDestinationId: Uuid | null }
@@ -82,7 +82,7 @@ export interface Message { id: Uuid; seq: number; providerId: Uuid; fromOffice: 
 export interface AutoMessage { id: string; kind: 'INICIO' | 'PARADA' | 'LLEGADA' | 'FIN' | 'RECIBIDO' | 'RESUELTO'; at: IsoTime; sub: ReportKind | null; truckName?: string | null; plate: string | null; destination: string | null; distanceM: number | null }
 /** `seenSeq`: hasta dónde leyó el otro lado. */
 export interface Thread { items: Message[]; auto: AutoMessage[]; nextCursor: string | null; seenSeq: number }
-export type ActivityKind = 'INICIO' | 'PARADA' | 'LLEGADA' | 'FIN' | 'REPORTE' | 'ALERTA';
+export type ActivityKind = 'INICIO' | 'PARADA' | 'LLEGADA' | 'FIN' | 'REPORTE' | 'ALERTA' | /** Un PDF de viajes que se sacó o se volvió a bajar. */ 'INFORME';
 export interface ActivityRow {
   id: string; kind: ActivityKind; at: IsoTime; endedAt: IsoTime | null; tripId: Uuid | null; tripCode: string | null; tripStatus: TripStatus | null; truckId: Uuid | null; plate: string | null; truckName?: string | null; providerId: Uuid | null; providerName: string | null; driverName: string | null;
   detail: string | null; /** Clase de parada, de aviso o de alerta. */ sub: string | null; lat: number | null; lon: number | null; resolvedAt: IsoTime | null; originName: string | null; destinationName: string | null; startedAt: IsoTime | null; finishedAt: IsoTime | null; distanceM: number | null;
@@ -104,7 +104,14 @@ export type Settings = Record<string, Record<string, unknown>>;
 export interface TripReportRow {
   id: Uuid; code: string; status: TripStatus; providerId: Uuid; providerName: string; truckId: Uuid; plate: string; truckName?: string | null; driverName: string; originName: string | null; destinationName: string | null;
   startedAt: IsoTime | null; finishedAt: IsoTime | null; durationS: number | null; stopCount: number; gpsM: number; recognizedM: number | null;
-  price: { currency: Currency; pricePerKm: string | null; fixedMinor: string | null; baseMinor: string; extrasMinor: string; totalMinor: string; final: boolean } | null; note: string | null;
+  price: { currency: Currency; pricePerKm: string | null; fixedMinor: string | null; baseMinor: string; extrasMinor: string; totalMinor: string; final: boolean } | null; note: string | null; /** El último reporte que lo incluye. */ report: { id: Uuid; code: string; at: IsoTime; byOffice: boolean; byName: string } | null;
+}
+export type ReportFormat = 'LISTA' | 'HOJAS' | 'COMPLETO';
+/** Un reporte ya sacado. `amountMinor` null = no tiene importes, o el rol no los ve. */
+export interface MadeReport { id: Uuid; code: string; providerId: Uuid | null; providerName: string | null; byOffice: boolean; format: ReportFormat; dateFrom: string; dateTo: string; trips: number; distanceM: number; amountMinor: Record<Currency, string> | null; repeated: number; createdAt: IsoTime; createdByName: string; downloads: number; lastDownloadAt: IsoTime | null; canOpen: boolean }
+export interface MadeReportDetail extends MadeReport {
+  items: { id: Uuid; repeated: boolean; code: string; plate: string; truckName: string | null; driverName: string; providerName: string; originName: string | null; destinationName: string | null; startedAt: IsoTime | null; distanceM: number; price: TripReportRow['price']; /** El que ya lo tenía. */ before: string | null }[];
+  history: { id: Uuid; at: IsoTime; byOffice: boolean; byName: string }[];
 }
 export interface DailyItem { id: string; kind: AlertKind | 'REVISAR' | 'SIN_CERRAR'; detail: string | null; reasons: string[]; at: IsoTime; tripId: Uuid | null; tripCode: string | null; truckId: Uuid | null; plate: string | null; truckName: string | null; providerName: string | null }
 /** Un día de trabajo. `amountMinor` null = el rol no ve importes. */

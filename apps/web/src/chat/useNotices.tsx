@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, CircleCheck, CirclePause, Flag, MessageCircle, Play, SatelliteDish, type LucideIcon } from 'lucide-react';
+import { BellRing, CircleCheck, CirclePause, FileText, Flag, MessageCircle, Play, SatelliteDish, type LucideIcon } from 'lucide-react';
 import { nameOf } from '../lib/fleet.ts';
 import { mapLink, noticeKey, tell, worthTelling } from '../lib/activity.ts';
 import { openChat, useChats, useChatView } from '../lib/chat.ts';
@@ -13,7 +13,7 @@ import { clearNotices, dismiss, notify, toast } from '../ui/toast.tsx';
 import { REPORT_ICON } from './Chat.tsx';
 
 /** Todos los tipos, así el compilador avisa si falta uno: un aviso sin ícono tumbaría la pantalla entera. */
-export const ICON: Record<Exclude<ActivityKind, 'REPORTE'>, LucideIcon> = { INICIO: Play, PARADA: CirclePause, LLEGADA: Flag, FIN: CircleCheck, ALERTA: SatelliteDish };
+export const ICON: Record<Exclude<ActivityKind, 'REPORTE'>, LucideIcon> = { INICIO: Play, PARADA: CirclePause, LLEGADA: Flag, FIN: CircleCheck, ALERTA: SatelliteDish, INFORME: FileText };
 export const noticeIcon = (a: Pick<ActivityRow, 'kind' | 'sub'>): LucideIcon => (a.kind === 'REPORTE' ? REPORT_ICON[a.sub as ReportKind] : ICON[a.kind]) ?? BellRing;
 const ASKED = 'alas-fleet-push-ofrecido', offered = { get: () => { try { return localStorage.getItem(ASKED) === '1'; } catch { return true; } }, set: () => { try { localStorage.setItem(ASKED, '1'); } catch { /* sin almacenamiento */ } } };
 /** Avisa en el momento lo que va pasando. Lo que ya estaba al entrar no se avisa. */
@@ -28,6 +28,7 @@ export function useNotices() {
     if (first || !fresh.length) return;
     void qc.invalidateQueries({ queryKey: ['/activity'] });
     if (fresh.some((a) => a.kind === 'REPORTE' || a.kind === 'ALERTA')) { void qc.invalidateQueries({ queryKey: ['dashboard'] }); void qc.invalidateQueries({ queryKey: ['/alerts'] }); }
+    if (fresh.some((a) => a.kind === 'INFORME')) { void qc.invalidateQueries({ queryKey: ['/reports/made'] }); void qc.invalidateQueries({ queryKey: ['/trips'] }); }
     for (const a of fresh.filter(worthTelling).toReversed()) {
       const s = tell(a, api.now()), Icon = noticeIcon(a), link = mapLink(a, s.title);
       notify({ id: noticeKey(a), icon: <Icon size={18} />, title: [nameOf(a) || a.providerName, s.title].filter(Boolean).join(' · '), text: s.detail || (a.driverName ?? a.providerName ?? ''), urgent: s.urgent,
@@ -54,7 +55,7 @@ export function useNotices() {
   const push = usePush().state, there = useLocation().pathname.startsWith('/ajustes');
   useEffect(() => {
     if (push !== 'apagadas' || there || offered.get()) return;
-    notify({ id: 'push', stay: true, icon: <BellRing size={18} />, title: 'Activar notificaciones', text: 'También con el teléfono bloqueado', onClose: offered.set, go: () => { offered.set(); enablePush().catch((e: unknown) => toast(errorText(e))); } });
+    notify({ id: 'push', stay: true, icon: <BellRing size={18} />, title: 'Activar notificaciones', text: 'También con el teléfono bloqueado', onClose: offered.set, go: () => { offered.set(); enablePush().catch((e: unknown) => toast(errorText(e), true)); } });
     return () => dismiss('push');
   }, [push, there]);
   useEffect(() => clearNotices, []);

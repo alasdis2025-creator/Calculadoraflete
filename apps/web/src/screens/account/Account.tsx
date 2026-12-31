@@ -1,7 +1,7 @@
 // Ajustes del proveedor: sus camiones, sus conductores, avisos, mapa y cuenta.
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, ChevronRight, IdCard, Lock, LogOut, Map as MapIcon, MessageCircle, Pencil, Phone, Truck as TruckIcon, type LucideIcon } from 'lucide-react';
+import { Bell, ChevronRight, IdCard, Lock, LogOut, Map as MapIcon, MessageCircle, Pencil, Phone, Truck as TruckIcon, Volume2, type LucideIcon } from 'lucide-react';
 import { nameOf, fullName, under, named } from '../../lib/fleet.ts';
 import { openChat } from '../../lib/chat.ts';
 import { buildBody, toValues, validate, type FieldDef } from '../../lib/form.ts';
@@ -17,6 +17,7 @@ import { PushSettings } from '../../shell/PushSettings.tsx';
 import { FormDialog } from '../../ui/dialog.tsx';
 import { Badge, Button, cx, Empty, ErrorState, Fact, Field, IconButton, Input, Loading, Page, Select, Switch } from '../../ui/kit.tsx';
 import { MapOptions } from '../../ui/MapOptions.tsx';
+import { SoundSwitch } from '../../ui/SoundSwitch.tsx';
 import { SizePicker } from '../../ui/SizePicker.tsx';
 import { keep, KEPT } from '../../lib/pending.ts';
 import { toast } from '../../ui/toast.tsx';
@@ -107,6 +108,7 @@ export function Account() {
         </div>
         <div className="space-y-4">
           <Section icon={Bell} title="Notificaciones"><div className="border-t border-ink-100 px-4 py-1"><PushSettings fallback={<p className="py-3 text-body text-ink-600">No disponibles en este navegador.</p>} /></div></Section>
+          <Section icon={Volume2} title="Sonidos"><div className="border-t border-ink-100 px-4 py-1"><SoundSwitch /></div></Section>
           <Section icon={MapIcon} title="Mapa"><div className="px-4 pb-2"><MapOptions /></div></Section>
           <Button className="w-full !min-h-12" icon={<LogOut size={16} aria-hidden />} onClick={signOut}>Salir</Button>
         </div>

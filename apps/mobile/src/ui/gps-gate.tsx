@@ -3,6 +3,7 @@ import { AppState, BackHandler, Platform, StyleSheet, Text, Vibration, View } fr
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { gateText } from '../domain/start-gate.ts';
 import type { Gate } from '../domain/start-gate.ts';
+import { play } from '../platform/sound.ts';
 import { Button, Icon, useTheme } from './kit.tsx';
 import { Pop, Rise, Waves } from './motion.tsx';
 
@@ -15,7 +16,7 @@ export function GpsGate({ gate, busy, onFix, onCheck, onAnyway, onCancel }: { ga
     const b = BackHandler.addEventListener('hardwareBackPress', () => { now.current.onCancel(); return true; });
     return () => { a.remove(); b.remove(); };
   }, []);
-  useEffect(() => { Vibration.vibrate([0, 200, 120, 200]); }, [gate]);
+  useEffect(() => { Vibration.vibrate([0, 200, 120, 200]); play('aviso'); }, [gate]);
   return (
     <View accessibilityViewIsModal style={[StyleSheet.absoluteFill, { backgroundColor: c.bg, paddingTop: i.top, paddingBottom: i.bottom + 16, paddingHorizontal: 20 }]}>
       <View accessibilityRole="alert" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>

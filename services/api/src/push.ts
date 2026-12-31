@@ -94,6 +94,14 @@ export function createPush(ctx: Ctx, opts: { send?: PushSend | undefined; onErro
         title: m.from_office ? 'Administración' : report ? `${report} · ${m.plate ?? m.provider_name}` : m.provider_name, body: cut(m.body || who), tag: report ? `m:${m.id}` : `chat:${m.provider_id}`, urgent: m.kind === 'ACCIDENTE',
         url: link({ chat: m.provider_id, punto: report && m.lat !== null ? `${m.lat},${m.lon},${words(report, m.plate).replaceAll(',', ' ')}` : null }) } });
     }
+    // Lo que saca un proveedor lo sabe la oficina; sin importes, que el Supervisor no ve.
+    for (const r of await db.query(`select x.key, x.at, x.what, r.code, r.trips, r.date_from::text, r.date_to::text, p.legal_name as provider_name, u.full_name from (
+        select 'rp:' || id as key, id as report_id, created_at as at, created_by as user_id, case when repeated > 0 then 'Volvió a sacar un reporte' else 'Sacó un reporte' end as what from trip_reports where not by_office and created_at > $1
+        union all select 'rd:' || id, report_id, at, user_id, 'Volvió a descargar un reporte' from trip_report_downloads where not by_office and at > $1) x
+      join trip_reports r on r.id = x.report_id join users u on u.id = x.user_id left join providers p on p.id = r.provider_id order by x.at`, [recent])) {
+      const day = (d: string) => d.split('-').reverse().slice(0, 2).join('/');
+      out.push({ key: r.key, at: r.at, trip: false, providerId: null, note: { title: words(r.provider_name, r.what), body: cut(words(r.code, `${r.trips} ${r.trips === 1 ? 'viaje' : 'viajes'}`, r.date_from === r.date_to ? day(r.date_from) : `${day(r.date_from)} al ${day(r.date_to)}`, r.full_name)), tag: `reporte:${r.code}`, url: '/reportes?ver=hechos' } });
+    }
     const rows = await db.query(`with e as (
         select 'i:' || id as key, 'INICIO' as kind, started_at as at, id as trip_id, null::text as place from trips where not demo and started_at > $1 and status <> 'ANULADO'
         union all select 'f:' || id, 'FIN', finished_at, id, null from trips where not demo and finished_at > $1 and status <> 'ANULADO'

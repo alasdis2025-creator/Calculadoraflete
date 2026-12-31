@@ -4,6 +4,8 @@ import type { TextInputProps } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loginLayout } from '../../domain/login-layout.ts';
+import { play } from '../../platform/sound.ts';
+import { LinkDot, useLink } from '../link.tsx';
 import { messageOf, Notice, useAction, useApp } from '../kit.tsx';
 
 /** El mismo ingreso que la web: lavanda, el mapa arriba y dos líneas. No sigue el modo oscuro. */
@@ -35,7 +37,7 @@ export function Login({ again = false }: { again?: boolean }) {
   const [username, setUsername] = useState(rt.session?.user.username ?? ''), [password, setPassword] = useState(''), [shown, setShown] = useState(false), [error, setError] = useState('');
   const [busy, run] = useAction(), [typing, setTyping] = useState(false), second = useRef<Input>(null);
   const enter = useRef(new Animated.Value(0)).current, pulse = useRef(new Animated.Value(0)).current;
-  const pending = rt.store.pendingCount(), ready = !!username.trim() && !!password, map = loginLayout({ width, height, top: i.top, bottom: i.bottom, typing });
+  const up = useLink() === true, pending = rt.store.pendingCount(), ready = !!username.trim() && !!password, map = loginLayout({ width, height, top: i.top, bottom: i.bottom, typing });
 
   useEffect(() => {
     const ios = Platform.OS === 'ios', a = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', () => setTyping(true)), b = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setTyping(false));
@@ -57,7 +59,8 @@ export function Login({ again = false }: { again?: boolean }) {
     if (!ready || busy) return;
     Keyboard.dismiss(); setError('');
     run(async () => {
-      try { await rt.login(username, password); } catch (e) { setPassword(''); setError(messageOf(e)); return; }
+      try { await rt.login(username, password); } catch (e) { setPassword(''); setError(messageOf(e)); play('error'); return; }
+      play('guardado');
       setPassword(''); refresh(); if (again) back();
     });
   };
@@ -78,6 +81,7 @@ export function Login({ again = false }: { again?: boolean }) {
               <Image source={require('../../../assets/logo.png')} style={{ width: 107, height: 34 }} resizeMode="contain" fadeDuration={0} />
               <View style={{ width: 1, height: 28, backgroundColor: C.brand, opacity: 0.25 }} />
               <Text maxFontSizeMultiplier={1.1} style={{ color: C.brand, fontSize: 30, fontWeight: '300' }}>Fleet</Text>
+              <LinkDot style={{ marginLeft: -6, marginTop: 9 }} />
             </View>
           </Rise>
           <Rise v={enter} from={0.2}>
@@ -85,7 +89,7 @@ export function Login({ again = false }: { again?: boolean }) {
               <Text style={{ color: C.ink, fontSize: 24, fontWeight: '300' }}>{greeting()}</Text>
               {again ? <Pressable onPress={back} hitSlop={8} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: C.brand, fontSize: 17, fontWeight: '600' }}>Volver</Text></Pressable> : null}
             </View>}
-            {pending > 0 && !typing ? <View style={{ marginBottom: 16 }}><Notice tone="warn">{pending} sin enviar. Entrá para enviarlos.</Notice></View> : null}
+            {pending > 0 && up && !typing ? <View style={{ marginBottom: 16 }}><Notice tone="ok">Entrá para enviar tus repartos guardados.</Notice></View> : null}
           </Rise>
           <Rise v={enter} from={0.3}>
             <View style={{ gap: map ? 20 : 14 }}>

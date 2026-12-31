@@ -1,8 +1,9 @@
 import { createContext, use, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { CircleAlert, Inbox, Info, LoaderCircle, RefreshCw, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import { Appear, useAppear, useMarker } from './motion.tsx';
+import { fail } from './sound.ts';
 import { api } from '../lib/session.tsx';
-import { errorText } from '../lib/api.ts';
+import { errorText, noAnswer } from '../lib/api.ts';
 import { NO_DATA } from '../lib/format.ts';
 import type { Tone } from '../lib/labels.ts';
 
@@ -98,7 +99,7 @@ export function Views<T extends string>({ label, value, options, onChange }: { l
     <div ref={box} role="group" aria-label={label} className="panel relative grid auto-cols-fr grid-flow-col gap-1 rounded-2xl p-1.5 max-md:w-full">
       <span ref={mark} aria-hidden className="pointer-events-none invisible absolute left-0 top-0 rounded-xl bg-linear-to-b from-brand-500 to-brand-700 shadow-pill" />
       {options.map(({ value: v, label: text, icon: Icon }) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}
-        className={cx('relative flex h-11 min-w-36 items-center justify-center gap-2.5 whitespace-nowrap rounded-xl px-6 text-sm font-semibold transition-[color,background-color,scale] duration-200 active:scale-95', v === value ? 'text-white' : 'text-ink-600 hover:bg-tint hover:text-brand-700')}><Icon size={18} aria-hidden />{text}</button>)}
+        className={cx('relative flex h-11 min-w-36 max-md:min-w-0 max-md:gap-2 max-md:!px-2 items-center justify-center gap-2.5 whitespace-nowrap rounded-xl px-6 text-sm font-semibold transition-[color,background-color,scale] duration-200 active:scale-95', v === value ? 'text-white' : 'text-ink-600 hover:bg-tint hover:text-brand-700')}><Icon size={18} aria-hidden />{text}</button>)}
     </div>
   );
 }
@@ -111,6 +112,7 @@ export function Empty({ title, children, icon }: { title: string; children?: Rea
   return <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center"><span className="grid h-11 w-11 place-items-center rounded-xl bg-brand-50 text-brand-600" aria-hidden>{icon ?? <Inbox size={20} />}</span><p className="text-sm font-semibold text-ink-800">{title}</p>{children && <div className="max-w-sm text-body text-ink-500">{children}</div>}</div>;
 }
 export function ErrorState({ error, retry, compact }: { error: unknown; retry?: (() => unknown) | undefined; compact?: boolean }) {
+  useEffect(() => { if (compact && !noAnswer(error)) fail(); }, [compact, error]);
   return (
     <div role="alert" className={cx('flex items-center gap-3 text-body', compact ? 'rounded-xl bg-red-50 px-3 py-2 text-red-800' : 'flex-col justify-center px-6 py-10 text-center')}>
       <CircleAlert size={compact ? 16 : 26} className="shrink-0 text-red-600" aria-hidden /><p className={compact ? 'min-w-0 flex-1' : 'max-w-sm font-semibold text-ink-800'}>{errorText(error)}</p>

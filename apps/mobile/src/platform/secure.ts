@@ -7,7 +7,11 @@ const KEY = 'alas.db.key', NAME = 'alas.db.name', SESSION = 'alas.session';
 
 export interface User { id: string; username: string; fullName: string; role: string; driverId: string | null; privacyAcceptedAt: string | null }
 /** `token` null: la sesión venció; el usuario sigue identificado y el viaje en curso continúa. */
-export interface Session { token: string | null; expiresAt: string; user: User }
+export interface Session { /** Entró sin servidor: puede trabajar, y se confirma solo cuando vuelva. */ offline?: true; token: string | null; expiresAt: string; user: User }
+
+/** Para la puerta sin servidor. */
+export const vault = { get: (k: string) => SecureStore.getItemAsync(k, OPTS), set: (k: string, v: string) => SecureStore.setItemAsync(k, v, OPTS), del: (k: string) => SecureStore.deleteItemAsync(k, OPTS) };
+export const newSalt = (): string => Array.from(Crypto.getRandomBytes(16), (b) => b.toString(16).padStart(2, '0')).join('');
 
 export async function dbCredentials(): Promise<{ key: string; name: string }> {
   let key = await SecureStore.getItemAsync(KEY, OPTS);

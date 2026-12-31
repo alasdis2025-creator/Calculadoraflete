@@ -120,6 +120,18 @@ dialog.modal::backdrop { background: rgba(6, 47, 68, .42); animation: late .25s 
 .alas-dots i { width: 3.5px; height: 3.5px; border-radius: 50%; background: currentColor; animation: dots 1.2s ease-in-out infinite both; }
 .alas-dots i:nth-child(2) { animation-delay: .16s; }
 .alas-dots i:nth-child(3) { animation-delay: .32s; }
+.envio-luz::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent); animation: envio-luz 1.5s ease-in-out infinite; }
+/* El puntito del servidor: late despacio. Al cambiar se funde de un color al otro. */
+.enlace { position: relative; display: inline-grid; place-items: center; width: 9px; height: 9px; animation: enlace-entra .6s cubic-bezier(.34, 1.7, .5, 1) both; }
+.enlace i { grid-area: 1 / 1; width: 9px; height: 9px; border-radius: 50%; background: #1F8FD6; transition: background-color .7s ease; }
+.enlace i:first-child { animation: enlace-onda 3.2s cubic-bezier(.2, .6, .3, 1) infinite; }
+.enlace[data-on=false] i { background: #E5484D; }
+.enlace[data-on=false] i:first-child { animation-duration: 2.2s; }
+@keyframes enlace-onda { 0% { transform: scale(1); opacity: .5; } 60%, 100% { transform: scale(2.7); opacity: 0; } }
+@keyframes enlace-entra { from { transform: scale(0); } }
+@media (prefers-reduced-motion: reduce) { .enlace, .enlace i:first-child { animation: none; } }
+@keyframes envio-luz { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .envio-luz::after { animation: none; opacity: 0; } }
 @keyframes dots { 0%, 65%, 100% { transform: none; opacity: .35; } 30% { transform: translateY(-3px); opacity: 1; } }
 
 /* De noche, la pantalla del mapa entera: los mismos componentes con otros tonos. Va fuera de las capas para ganarles a las utilidades. */

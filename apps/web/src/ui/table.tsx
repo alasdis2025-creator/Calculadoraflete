@@ -3,13 +3,13 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { cx, Empty, ErrorState, Loading } from './kit.tsx';
 import { useAppear, useLeave } from './motion.tsx';
 
-export interface Column<T> { key: string; head: string; cell: (row: T) => ReactNode; /** Ancho de la columna en CSS grid. */ w: string; right?: boolean }
+export interface Column<T> { key: string; head: ReactNode; cell: (row: T) => ReactNode; /** Ancho de la columna en CSS grid. */ w: string; right?: boolean }
 interface Props<T> {
   label: string; rows: T[] | undefined; columns: Column<T>[]; rowKey: (r: T) => string; error?: unknown; retry?: () => unknown;
-  empty: ReactNode; onRow?: ((r: T) => void) | undefined; hasMore?: boolean; loadMore?: () => unknown; loadingMore?: boolean; rowHeight?: number; className?: string; foot?: ReactNode; /** Alto mínimo en píxeles. */ minHeight?: number; dim?: (r: T) => boolean;
+  empty: ReactNode; onRow?: ((r: T) => void) | undefined; hasMore?: boolean; loadMore?: () => unknown; loadingMore?: boolean; rowHeight?: number; className?: string; foot?: ReactNode; /** Alto mínimo en píxeles. */ minHeight?: number; dim?: (r: T) => boolean; /** Fila elegida. */ on?: (r: T) => boolean;
 }
 /** Tabla virtualizada: solo existen en la página las filas visibles, haya diez viajes o diez mil. */
-export function DataTable<T>({ label, rows, columns, rowKey, error, retry, empty, onRow, hasMore = false, loadMore, loadingMore = false, rowHeight = 52, className, foot, minHeight = 0, dim }: Props<T>) {
+export function DataTable<T>({ label, rows, columns, rowKey, error, retry, empty, onRow, hasMore = false, loadMore, loadingMore = false, rowHeight = 52, className, foot, minHeight = 0, dim, on }: Props<T>) {
   const scroller = useRef<HTMLDivElement>(null), frame = useRef<HTMLDivElement>(null);
   useLeave(frame);
   // Las filas entran en cascada al llegar los datos; al desplazarse, no.
@@ -21,7 +21,7 @@ export function DataTable<T>({ label, rows, columns, rowKey, error, retry, empty
   // Lo que ocupan los anchos mínimos, las separaciones (16) y los márgenes (24 y 24): recién por debajo de eso se desplaza de costado.
   const minWidth = columns.reduce((a, c) => a + Number(/\d+/.exec(c.w)?.[0] ?? 0), 0) + (columns.length - 1) * 16 + 48;
   const grid = { gridTemplateColumns: columns.map((c) => c.w).join(' '), minWidth };
-  const click = (r: T) => (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('a,button,input,select') && !getSelection()?.toString()) onRow?.(r); };
+  const click = (r: T) => (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('a,button,input,select,label') && !getSelection()?.toString()) onRow?.(r); };
   return (
     <div ref={frame} className={cx('card flex flex-1 flex-col overflow-hidden', className)} style={{ minHeight }}>
       {rows === undefined ? (error ? <ErrorState error={error} retry={retry} /> : <Loading rows={9} />) : (
@@ -31,7 +31,7 @@ export function DataTable<T>({ label, rows, columns, rowKey, error, retry, empty
             <div role="rowgroup" className="relative" style={{ height: v.getTotalSize(), minWidth }}>
               {items.map((it) => { const r = rows[it.index]!; return (
                 <div key={it.key} role="row" aria-rowindex={it.index + 2} onClick={onRow && click(r)} style={{ ...grid, height: it.size, transform: `translateY(${it.start}px)` }}
-                  className={cx('group/row absolute left-0 top-0 grid w-full items-center gap-4 border-b border-ink-100 px-6 text-body transition-colors before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:origin-center before:scale-y-0 before:rounded-r-full before:bg-brand-500 before:transition-transform before:duration-200', onRow && 'cursor-pointer hover:bg-tint hover:before:scale-y-100', dim?.(r) && 'text-ink-500')}>
+                  className={cx('group/row absolute left-0 top-0 grid w-full items-center gap-4 border-b border-ink-100 px-6 text-body transition-colors before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:origin-center before:scale-y-0 before:rounded-r-full before:bg-brand-500 before:transition-transform before:duration-200', onRow && 'cursor-pointer hover:bg-tint hover:before:scale-y-100', dim?.(r) && 'text-ink-500', on?.(r) && 'bg-brand-50/60 before:scale-y-100')}>
                   {columns.map((c) => <div key={c.key} role="cell" className={cx('min-w-0 truncate', c.right && 'text-right tabular-nums')}>{c.cell(r)}</div>)}
                 </div>); })}
             </div>

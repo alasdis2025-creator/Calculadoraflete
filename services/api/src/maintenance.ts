@@ -11,7 +11,7 @@ import { ApiError, conflict } from './errors.ts';
 
 export type DataState = 'VACIA' | 'CARGANDO' | 'CON_DATOS';
 export const DEMO_PREFIX = 'demo.';
-const HISTORY = ['trips', 'gps_points', 'truck_live', 'stops', 'trip_events', 'alerts', 'km_adjustments', 'settlements', 'settlement_items', 'settlement_extras', 'payments', 'sync_batches', 'messages', 'message_reads', 'push_log', 'audit_log', 'login_failures'];
+const HISTORY = ['trips', 'gps_points', 'truck_live', 'stops', 'trip_events', 'trip_reports', 'trip_report_items', 'trip_report_downloads', 'alerts', 'km_adjustments', 'settlements', 'settlement_items', 'settlement_extras', 'payments', 'sync_batches', 'messages', 'message_reads', 'push_log', 'audit_log', 'login_failures'];
 /** Quedan los administradores; se van las demás cuentas y las que cargaron la demo. */
 const GONE = `(select id from users where role <> 'ADMIN' or username in ('${DEMO_PREFIX}admin', '${DEMO_PREFIX}gerencia'))`;
 

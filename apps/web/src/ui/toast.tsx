@@ -2,12 +2,14 @@ import { useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { Check, X } from 'lucide-react';
 import { cx } from './kit.tsx';
 import { gsap, reduced, useGSAP } from './motion.tsx';
+import { fail, play } from './sound.ts';
 
 let items: { id: number; text: string }[] = [], next = 1;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((f) => f());
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
-export function toast(text: string) {
+export function toast(text: string, bad = false) {
+  if (bad) fail(); else play('guardado');
   items = [...items, { id: next++, text }].slice(-3);
   emit();
 }
@@ -18,6 +20,7 @@ let notices: Notice[] = [];
 export const dismiss = (id: string) => { if (!notices.some((n) => n.id === id)) return; notices = notices.filter((n) => n.id !== id); emit(); };
 /** Los urgentes esperan a que alguien los toque. Del resto quedan los tres últimos. */
 export function notify(n: Notice) {
+  if (!notices.some((x) => x.id === n.id)) play(n.urgent ? 'urgente' : n.id.startsWith('chat:') ? 'mensaje' : 'aviso');
   const all = [...notices.filter((x) => x.id !== n.id), n], calm = all.filter((x) => !x.urgent && !x.stay).slice(-3);
   notices = all.filter((x) => x.urgent || x.stay || calm.includes(x));
   emit();

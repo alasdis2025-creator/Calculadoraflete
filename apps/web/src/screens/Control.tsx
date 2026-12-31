@@ -48,7 +48,7 @@ function Summary({ trucks, error, retry, open, onToggle, onFilter }: { trucks: L
     <>
       <header className="flex items-start justify-between gap-2"><h2 className="text-sm font-semibold text-ink-900">{d ? 'Resumen' : 'Camiones'}</h2><Fold open={open} onToggle={onToggle} /></header>
       <div className={cx(!open && 'angosto:hidden')}>
-        {!trucks && !!error ? <div className="mt-3"><ErrorState compact error={error} retry={retry} /></div> : !trucks ? <div className="mt-4"><Loading rows={4} flush /></div> : !me.can('users.view') && groups.length > 0 && (
+        {!trucks && !!error ? <div className="mt-3"><ErrorState compact error={error} retry={retry} /></div> : !trucks ? <div className="mt-4"><Loading rows={4} flush /></div> : (!me.can('users.view') || (!!q.error && !d)) && groups.length > 0 && (
           <ul className="-mx-2 mt-3 max-h-[232px] overflow-y-auto">{groups.map((g) => (
             <li key={g.id}><button type="button" onClick={() => onFilter('TODOS', g)} aria-label={`${g.name}: ${g.active} de ${g.total} en viaje. Ver sus camiones`} className="block w-full rounded-lg px-2 py-2 text-left hover:bg-tint">
               <span className="flex items-baseline justify-between gap-3 text-body"><span className="truncate text-ink-800">{g.name}</span><span className="shrink-0 tabular-nums text-ink-500"><b className="font-semibold text-ink-900">{g.active}</b>/{g.total}</span></span>
@@ -56,7 +56,7 @@ function Summary({ trucks, error, retry, open, onToggle, onFilter }: { trucks: L
             </button></li>
           ))}</ul>
         )}
-        {!!q.error && !d && <div className="mt-3"><ErrorState compact error={q.error} retry={q.refetch} /></div>}
+        {!!q.error && !d && !trucks && <div className="mt-3"><ErrorState compact error={q.error} retry={q.refetch} /></div>}
         {d && <div className="mt-3 space-y-2">
           <div data-a className="relative overflow-hidden rounded-2xl bg-linear-to-br from-brand-500 to-brand-800 px-4 pb-4 pt-3.5 text-white">
             <img src="/marca-alas.png" alt="" width={256} height={201} className="pointer-events-none absolute right-3 top-1/2 h-[86%] w-auto max-w-none -translate-y-1/2 select-none opacity-[.18]" />
@@ -115,11 +115,11 @@ function DataStatus({ connected, failed, lastData, updatedAt, inTrip }: { connec
   // Al entrar al mapa siempre se conecta de nuevo: solo se avisa si tarda.
   const [slow, setSlow] = useState(false), off = !connected && !!updatedAt;
   useEffect(() => { if (!off) { setSlow(false); return; } const t = setTimeout(() => setSlow(true), 3_000); return () => clearTimeout(t); }, [off]);
-  const problem = failed ? 'Sin conexión' : late ? 'Sin datos nuevos' : off && slow ? 'Reconectando' : null;
+  const problem = !failed && late ? 'Sin datos nuevos' : null, old = failed || (off && slow);
   // Si todo anda, no hace falta decirlo.
-  if (!problem) return <span role="status" />;
-  return <p className={cx('rounded-lg px-2 py-1 text-caption font-semibold tabular-nums', failed ? 'bg-red-700 text-white' : 'bg-amber-100 text-amber-900')}>
-    <span role="status">{problem}</span>{' · '}{lastData ? <span title={`Último dato: ${timeS(lastData)}`}>Último dato {ago(lastData, now)}</span> : updatedAt ? 'Sin datos de camiones' : 'Esperando datos'}</p>;
+  if (!problem && !old) return <span role="status" />;
+  return <p className={cx('rounded-lg px-2 py-1 text-caption font-semibold tabular-nums', problem ? 'bg-amber-100 text-amber-900' : 'panel text-ink-600')}>
+    {problem && <><span role="status">{problem}</span>{' · '}</>}{lastData ? <span title={`Último dato: ${timeS(lastData)}`}>Último dato {ago(lastData, now)}</span> : updatedAt ? 'Sin datos de camiones' : 'Esperando datos'}</p>;
 }
 const typing = (e: KeyboardEvent) => (e.target as HTMLElement).closest?.('input,textarea,select,[contenteditable]') !== null;
 type Panel = 'proveedores' | 'camiones' | null;

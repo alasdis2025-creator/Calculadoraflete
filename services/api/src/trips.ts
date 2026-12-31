@@ -28,11 +28,12 @@ const shape = (r: Row, now: Date, offlineMin: number, full = false) => {
   return { ...toApi(rest), linkState: r.status === 'EN_CURSO' ? linkState(r, now, offlineMin) : null, ...(full ? { validation } : {}) };
 };
 
-export interface TripFilter { /** Sin los viajes de prueba. */ real?: boolean; status?: string; providerId?: string; truckId?: string; driverId?: string; from?: string; to?: string; q?: string; limit: number; offset: number; }
+export interface TripFilter { ids?: string[] | undefined; /** Sin los viajes de prueba. */ real?: boolean; status?: string; providerId?: string; truckId?: string; driverId?: string; from?: string; to?: string; q?: string; limit: number; offset: number; }
 export async function listTrips(ctx: Ctx, f: TripFilter) {
   const w: string[] = [], v: unknown[] = [];
   const add = (sql: string, x: unknown) => { v.push(x); w.push(sql.replaceAll('?', `$${v.length}`)); };
   if (f.real) w.push('not t.demo');
+  if (f.ids) add('t.id = any(?::uuid[])', f.ids);
   if (f.status) add('t.status = any(?::text[])', f.status.split(','));
   if (f.providerId) add('t.provider_id = ?', f.providerId);
   if (f.truckId) add('t.truck_id = ?', f.truckId);

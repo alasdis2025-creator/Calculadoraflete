@@ -1,16 +1,11 @@
-import { requireOptionalNativeModule } from 'expo';
-import { Platform } from 'react-native';
 import type { RoutePath } from '@alas/core/guide';
 import { destinationOf } from '../domain/destination.ts';
 import { GUIDE_AT, GUIDE_KEY, guideTarget } from '../domain/follower.ts';
 import { leftOn, tripNotice } from '../domain/notice.ts';
 import type { TripNotice } from '../domain/notice.ts';
 import { nameById, sizeOf } from '../domain/truck.ts';
+import { native } from './native.ts';
 import type { Runtime } from './runtime.ts';
-
-/** Módulo propio, en `modules/aviso-viaje`. En iPhone no existe: ahí el sistema muestra su propio indicador. */
-interface Native { mostrar(n: TripNotice): boolean; pedirBateria(): boolean; inicioAutomatico(): boolean | null; abrirInicioAutomatico(): boolean }
-const native = Platform.OS === 'android' ? requireOptionalNativeModule<Native>('AvisoViaje') : null;
 
 export function currentNotice(rt: Runtime): TripNotice | null {
   const trip = rt.store.activeTrip();
@@ -24,7 +19,7 @@ export function currentNotice(rt: Runtime): TripNotice | null {
 }
 /** Pone al día la notificación del viaje. Un error acá no puede frenar el registro. */
 export function showTrip(rt: Runtime): boolean {
-  try { const n = native && currentNotice(rt); return n ? native.mostrar(n) : false; } catch (e) { console.warn('aviso del viaje', e); return false; }
+  try { const n = native && currentNotice(rt); return n ? native!.mostrar(n) : false; } catch (e) { console.warn('aviso del viaje', e); return false; }
 }
 /** Recién encendido el seguimiento, Android tarda un momento en ponerla. */
 export function showTripSoon(rt: Runtime, tries = 6): void {

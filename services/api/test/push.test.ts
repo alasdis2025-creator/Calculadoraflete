@@ -110,6 +110,18 @@ test('camión sin GPS: avisa a la oficina y a su proveedor, con el motivo y una 
   e.advance(15 * 60); await e.evaluateAlerts(); await flush(); assert.equal(lost().length, 3);
 });
 
+test('cuando un proveedor saca, repite o vuelve a descargar un reporte, se entera la oficina y sin importes', async () => {
+  const { id } = await fullTrip(e, { km: 15, who: 'b' }); await e.relogin(); await login('dos'); await flush(); got.length = 0;
+  assert.equal((await as('dos', 'POST', '/reports/made', { tripIds: [id] })).status, 200); await flush(); e.advance(5);
+  assert.equal((await as('dos', 'POST', '/reports/made', { tripIds: [id], again: true })).status, 200); await flush(); e.advance(5);
+  const [m] = (await as('dos', 'GET', '/reports/made')).body.items; assert.equal((await as('dos', 'POST', `/reports/made/${m.id}/pdf`, {})).status, 200); await flush(); await flush();
+  const want = ['Sacó un reporte', 'Volvió a sacar un reporte', 'Volvió a descargar un reporte'].map((t) => `${e.prov2.legalName} · ${t}`);
+  for (const o of ['admin', 'oper']) assert.deepEqual(titles(o), want);
+  assert.deepEqual([titles('uno'), titles('dos')], [[], []]);
+  assert.equal(got[0]!.url, '/reportes?ver=hechos'); assert.match(got[0]!.body, /^RP-\d{6} · 1 viaje · /); assert.ok(!/Gs|₲|USD/.test(got.map((g) => g.body).join()));
+  got.length = 0; assert.equal((await as('admin', 'POST', '/reports/made', { tripIds: [id], again: true })).status, 200); await flush(); assert.deepEqual(got, [], 'lo que saca la oficina no se avisa a sí misma');
+});
+
 test('al salir, al desactivar o al bloquear el usuario deja de recibir', async () => {
   await as('oper', 'POST', '/push/unsubscribe', { endpoint: ep('admin') }); // la de otro no se toca
   await say('uno', e.prov.id, { body: '1' }); await flush(); assert.equal(titles('admin').length, 1);

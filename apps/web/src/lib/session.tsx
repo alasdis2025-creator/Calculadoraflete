@@ -1,6 +1,9 @@
 import { createContext, use, useMemo, useSyncExternalStore, type ReactNode } from 'react';
-import { createApi } from './api.ts';
+import { ApiError, createApi, noAnswer } from './api.ts';
 import { can, type Action } from './perms.ts';
+import { forget, recall } from './last-seen.ts';
+import { link } from './link.ts';
+import { closeVault, enroll, enterOffline, revoke } from './offline-login.ts';
 import { previewEnded, previewing, previewSession, READ_ONLY } from './preview.ts';
 import type { Me, Session } from './types.ts';
 
@@ -19,6 +22,7 @@ const listeners = new Set<() => void>();
 function set(s: Session | null, wasExpired = false) {
   current = s;
   expired = wasExpired;
+  if (!s) { forget(); closeVault(); secret = null; }
   try { sessionStorage.removeItem(KEY); localStorage.removeItem(KEY); if (s) (s.user.role === 'PROVEEDOR' ? localStorage : sessionStorage).setItem(KEY, JSON.stringify(s)); } catch { /* sin almacenamiento: la sesión vive en memoria */ }
   listeners.forEach((f) => f());
 }
@@ -26,27 +30,63 @@ const subscribe = (f: () => void) => { listeners.add(f); return () => { listener
 
 const CLOCK = 'alas-fleet-reloj';
 const clock = { get: () => { try { return Number(localStorage.getItem(CLOCK)) || 0; } catch { return 0; } }, set: (ms: number) => { try { if (ms) localStorage.setItem(CLOCK, String(Math.round(ms))); else localStorage.removeItem(CLOCK); } catch { /* sin almacenamiento */ } } };
-export const api = createApi({ clock, getToken: () => current?.token ?? null, onUnauthorized: () => { if (!current) return; set(null, true); if (previewing) previewEnded(); }, readOnly: previewing ? READ_ONLY : undefined });
+export const api = createApi({ clock, onAnswer: link.heard, awaiting: () => !!current?.offline, getToken: () => current?.token || null, onUnauthorized: () => { if (!current) return; set(null, true); if (previewing) previewEnded(); }, readOnly: previewing ? READ_ONLY : undefined });
 /** `ready`: lo que la pantalla de ingreso hace con la sesión ya aceptada, antes de dar paso al panel. */
 export async function login(username: string, password: string, ready?: (s: Session) => Promise<void>) {
-  const s = await api.post<Session>('/auth/login', { username: username.trim(), password });
+  let s: Session;
+  try { s = await api.post<Session>('/auth/login', { username: username.trim(), password }, { timeoutMs: 10_000 }); } catch (e) {
+    if (e instanceof ApiError && e.code === 'CREDENCIALES') { if (await opens(username, password)) revoke(username); }
+    if (previewing || !noAnswer(e)) throw e;
+    const had = await enterOffline(username, password);
+    if (!had.ok) throw had.why === 'CLAVE' ? new ApiError(401, 'CREDENCIALES', 'Usuario o contraseña incorrectos.') : new ApiError(0, 'SIN_RED', 'La primera vez en este equipo hace falta conexión.');
+    recall(had.user, had.seen);
+    s = { token: '', offline: true, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(), user: had.user };
+    await ready?.(s);
+    secret = { username, password }; set(s);
+    return;
+  }
+  if (!previewing) void enroll(username, password, s.user);
   await ready?.(s);
   set(s);
+}
+/** Para confirmarse con el servidor cuando vuelva. Solo en memoria: al recargar se pide de nuevo. */
+let secret: { username: string; password: string } | null = null, confirming: Promise<boolean> | null = null;
+/** La misma contraseña abría la copia de este equipo, y el servidor ya no la acepta. */
+const opens = (u: string, p: string) => enterOffline(u, p).then((r) => r.ok, () => false);
+/** Volvió el servidor: quien entró sin él se confirma sin tener que hacer nada. false = todavía no puede enviar. */
+export const offlineSession = () => !!current?.offline;
+export function confirmSession(): Promise<boolean> {
+  if (!current?.offline) return Promise.resolve(!!current);
+  confirming ??= (async () => {
+    const was = current!;
+    if (!secret) { set(null, true); return false; }
+    try {
+      const s = await api.post<Session>('/auth/login', { username: secret.username.trim(), password: secret.password }, { timeoutMs: 10_000 });
+      if (current !== was) return false;
+      await enroll(secret.username, secret.password, s.user); secret = null; set(s); return true;
+    } catch (e) {
+      // Cambió la contraseña o le quitaron el acceso. Sus viajes quedan guardados.
+      if (secret && !noAnswer(e) && e instanceof ApiError && [401, 403].includes(e.status) && current === was) { revoke(secret.username); set(null, true); }
+      return false;
+    }
+  })().finally(() => { confirming = null; });
+  return confirming;
 }
 export async function logout() {
   if (previewing) return;
   // Primero se avisa al servidor (usa el token); si no hay red, igual se cierra acá.
-  try { await api.post('/auth/logout'); } catch { /* sin red */ }
+  if (!current?.offline) try { await api.post('/auth/logout', {}, { timeoutMs: 6_000 }); } catch { /* sin red */ }
   set(null);
 }
 /** Lo que cambió del usuario o de los parámetros desde que entró. Sin red queda lo que había. */
 export async function refreshMe() {
-  if (previewing || !current) return;
+  if (previewing || !current || current.offline) return;
   const was = current;
   try { const user = await api.get<Me>('/auth/me'); if (current === was && JSON.stringify({ ...was.user, ...user }) !== JSON.stringify(was.user)) set({ ...was, user: { ...was.user, ...user } }); } catch { /* sin red */ }
 }
 export const useSession = () => useSyncExternalStore(subscribe, () => current);
 export const sessionExpired = () => expired;
+export const currentUser = () => current?.user.id ?? null;
 
 const MeContext = createContext<Me | null>(null);
 export const MeProvider = ({ user, children }: { user: Me; children: ReactNode }) => <MeContext value={user}>{children}</MeContext>;

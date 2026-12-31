@@ -7,9 +7,10 @@ import type { Currency } from '@alas/core/types';
 import type { Me } from './auth.ts';
 import { loadSettings } from './context.ts';
 import type { Ctx } from './context.ts';
-import { date } from './crud.ts';
+import { date, page } from './crud.ts';
+import { toApi } from './db.ts';
 import type { Q, Row } from './db.ts';
-import { bad, conflict } from './errors.ts';
+import { ApiError, bad, conflict, notFound } from './errors.ts';
 import { assertVisible, scopeOf } from './field.ts';
 import type { GeoIndex } from './geo.ts';
 import { uuid } from './schemas.ts';
@@ -20,9 +21,7 @@ const DONE = 'FINALIZADO,EN_REVISION,APROBADO,LIQUIDADO';
 const LISTED = 'FINALIZADO,APROBADO,LIQUIDADO';
 /** Más viajes que estos no entran en un reporte: hay que acortar las fechas. */
 const MAX = 1000;
-export const ReportQuery = z.object({ from: date.optional(), to: date.optional(), providerId: uuid.optional(), truckId: uuid.optional(), q: z.string().trim().max(100).optional() });
-/** `map`: foto del recorrido sobre el mapa, en JPEG y base64. La arma el navegador, que es quien tiene el mapa. */
-export const SheetBody = z.object({ map: z.string().max(3_000_000).regex(/^[A-Za-z0-9+/]+=*$/).nullish() });
+export const ReportQuery = z.object({ from: date.optional(), to: date.optional(), providerId: uuid.optional(), truckId: uuid.optional(), q: z.string().trim().max(100).optional(), /** Si ya está en un reporte de los que ve quien pregunta. */ reported: z.enum(['no', 'si']).optional() });
 
 export interface Price { currency: Currency; pricePerKm: string | null; fixedMinor: string | null; baseMinor: string; extrasMinor: string; totalMinor: string; /** Ya quedó fijado; si no, es una estimación con la tarifa vigente. */ final: boolean }
 /** Lo que vale cada viaje: el importe fijado si ya tiene uno, o la misma cuenta con la tarifa de su fecha. Sin precio, dice por qué. */
@@ -52,15 +51,23 @@ export async function priceTrips(q: Q, ids: string[]): Promise<Map<string, { pri
 
 /** El supervisor (OPERADOR) no ve importes, igual que en el resto del sistema. El proveedor ve los de sus propios viajes. */
 const seesPrices = (me: Me) => me.role !== 'OPERADOR';
-export async function tripReport(ctx: Ctx, me: Me, f: z.infer<typeof ReportQuery>) {
-  const scope = scopeOf(me), all = { ...f, real: true, ...(scope ? { providerId: scope } : {}), limit: MAX, offset: 0 };
-  const { items, nextCursor } = await listTrips(ctx, { ...all, status: LISTED }), review = (await listTrips(ctx, { ...all, status: 'EN_REVISION' })).items.length;
+/** El reporte más nuevo de cada viaje. El proveedor cuenta solo los suyos; la oficina ve todos. */
+export interface InReport { id: string; code: string; at: string; byOffice: boolean; byName: string }
+export async function reportsOf(q: Q, me: Me, ids: string[]): Promise<Map<string, InReport>> {
+  const rows = ids.length ? await q.query(`select distinct on (i.trip_id) i.trip_id, r.id, r.code, r.created_at, r.by_office, u.full_name from trip_report_items i join trip_reports r on r.id = i.report_id join users u on u.id = r.created_by
+    where i.trip_id = any($1::uuid[]) and ($2::uuid is null or (r.provider_id = $2 and not r.by_office)) order by i.trip_id, r.created_at desc, r.code desc`, [ids, scopeOf(me) ?? null]) : [];
+  return new Map(rows.map((r) => [r.trip_id as string, { id: r.id, code: r.code, at: new Date(r.created_at).toISOString(), byOffice: r.by_office, byName: r.full_name }]));
+}
+export async function tripReport(ctx: Ctx, me: Me, f: z.infer<typeof ReportQuery>, ids?: string[]) {
+  const scope = scopeOf(me), { reported, ...plain } = f, all = { ...plain, ids, real: true, ...(scope ? { providerId: scope } : {}), limit: MAX, offset: 0 };
+  const { items: found, nextCursor } = await listTrips(ctx, { ...all, status: LISTED }), was = await reportsOf(ctx.db, me, found.map((t: any) => t.id)), review = (await listTrips(ctx, { ...all, status: 'EN_REVISION' })).items.length;
+  const items = reported ? found.filter((t: any) => was.has(t.id) === (reported === 'si')) : found;
   const prices = seesPrices(me) ? await priceTrips(ctx.db, items.map((t: any) => t.id)) : null;
   const total = { PYG: 0n, USD: 0n };
   const rows = items.map((t: any) => {
     const p = prices?.get(t.id) ?? { price: null, note: null };
     if (p.price) total[p.price.currency] += BigInt(p.price.totalMinor);
-    return { id: t.id, code: t.code, status: t.status, providerId: t.providerId, providerName: t.providerName, truckId: t.truckId, plate: t.plate, truckName: t.truckName, driverName: t.driverName, originName: t.originName, destinationName: t.destinationName, startedAt: t.startedAt, finishedAt: t.finishedAt, durationS: t.durationS, stopCount: t.stopCount, gpsM: t.gpsM, recognizedM: t.recognizedM, ...p };
+    return { id: t.id, code: t.code, status: t.status, providerId: t.providerId, providerName: t.providerName, truckId: t.truckId, plate: t.plate, truckName: t.truckName, driverName: t.driverName, originName: t.originName, destinationName: t.destinationName, startedAt: t.startedAt, finishedAt: t.finishedAt, durationS: t.durationS, stopCount: t.stopCount, gpsM: t.gpsM, recognizedM: t.recognizedM, ...p, report: was.get(t.id) ?? null };
   });
   return { items: rows, prices: !!prices, /** Hay más viajes de los que entran. */ more: nextCursor !== null, review, totals: { trips: rows.length, distanceM: rows.reduce((n, t) => n + (t.recognizedM ?? t.gpsM ?? 0), 0), unpriced: prices ? rows.filter((t) => !t.price).length : 0, amountMinor: { PYG: total.PYG.toString(), USD: total.USD.toString() } } };
 }
@@ -77,8 +84,9 @@ const cash = (v: string, c: Currency) => formatMinor(BigInt(v), c);
 const rate = (p: Price) => (p.fixedMinor ? 'Por viaje' : `${p.currency === 'PYG' ? 'Gs.' : 'USD'} ${Number(p.pricePerKm).toLocaleString('es-PY', { maximumFractionDigits: 4 })}`);
 
 type Doc = InstanceType<typeof PDFDocument>;
-async function render(layout: 'portrait' | 'landscape', title: string, foot: string, draw: (doc: Doc) => void): Promise<Buffer> {
-  const doc = new PDFDocument({ size: 'A4', layout, margin: 36, bufferPages: true, info: { Title: title } });
+const TALL = { size: 'A4', layout: 'portrait', margin: 36 } as const, WIDE = { ...TALL, layout: 'landscape' } as const;
+async function render(page: typeof TALL | typeof WIDE, title: string, foot: string, draw: (doc: Doc) => void): Promise<Buffer> {
+  const doc = new PDFDocument({ ...page, bufferPages: true, info: { Title: title } });
   const chunks: Buffer[] = [];
   const end = new Promise<void>((ok, no) => { doc.on('data', (c: Buffer) => chunks.push(c)); doc.on('end', () => ok()); doc.on('error', no); });
   draw(doc);
@@ -187,8 +195,8 @@ function journey(doc: Doc, y: number, list: Pass[], next: () => number): number 
   return y;
 }
 
-/** Hoja de un viaje: ciudades, km, precio y recorrido. */
-export async function tripSheet(ctx: Ctx, me: Me, id: string, body: z.infer<typeof SheetBody>, geo: GeoIndex | null): Promise<{ name: string; data: Buffer }> {
+/** Hoja de un viaje: ciudades, km, precio y recorrido. Junta los datos y devuelve cómo dibujarla en la página abierta. */
+async function tripSheet(ctx: Ctx, me: Me, id: string, map: string | undefined, geo: GeoIndex | null): Promise<(doc: Doc) => void> {
   await assertVisible(ctx, me, id);
   const t: any = await getTrip(ctx, id);
   if (!DONE.split(',').includes(t.status)) throw conflict('ESTADO', 'El reporte sale cuando el viaje termina.');
@@ -197,7 +205,7 @@ export async function tripSheet(ctx: Ctx, me: Me, id: string, body: z.infer<type
   const priced = seesPrices(me) ? (await priceTrips(ctx.db, [id])).get(id)! : null, price = priced?.price ?? null;
   // Finanzas ve importes y km, no por dónde anduvo el conductor.
   const located = me.role !== 'FINANZAS';
-  const image = located && body.map ? Buffer.from(body.map, 'base64') : null;
+  const image = located && map ? Buffer.from(map, 'base64') : null;
   if (image && !(image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff)) throw bad('MAPA', 'La imagen del mapa no es válida.');
   const lines: [number, number][][] = [[]];
   const track = located ? await getTrack(ctx, id) : null;
@@ -208,9 +216,9 @@ export async function tripSheet(ctx: Ctx, me: Me, id: string, body: z.infer<type
   }
   const { useOdometer } = (await loadSettings(ctx.db)).validation;
   const odometer = t.odometerStartKm != null && t.odometerEndKm != null ? (t.odometerEndKm - t.odometerStartKm) * 1000 : null;
-  const data = await render('portrait', `Reporte ${t.code}`, `ALAS Fleet · ${at(ctx.now())} · ${me.fullName}`, (doc) => {
+  return (doc) => {
     let y = heading(doc, 'Reporte de viaje', t.code);
-    const page = () => { doc.addPage(); return heading(doc, 'Reporte de viaje', t.code) + 6; };
+    const page = () => { doc.addPage(TALL); return heading(doc, 'Reporte de viaje', t.code) + 6; };
     // Con demasiadas ciudades para la primera hoja quedan las puntas, y la lista entera va en la suya.
     y = journey(doc, y + 4, apart ? [passes[0]!, passes.at(-1)!] : passes, page) + 4;
     y = figures(doc, y, [[t.recognizedM == null ? 'Km por GPS, sin confirmar' : 'Km recorridos', km(t.recognizedM ?? t.gpsM)], ['Duración', span(t.durationS)],
@@ -244,42 +252,40 @@ export async function tripSheet(ctx: Ctx, me: Me, id: string, body: z.infer<type
       const title = () => { doc.font('Helvetica-Bold').fontSize(10).fillColor(BRAND).text(`Paradas (${stops.length})`, 36, y, { lineBreak: false }); y += 16; };
       title();
       stops.forEach((s: any, i: number) => {
-        if (y > doc.page.height - 58) { doc.addPage(); y = 40; title(); }
+        if (y > doc.page.height - 58) { doc.addPage(TALL); y = 40; title(); }
         doc.font('Helvetica').fontSize(8.5).fillColor(INK).text(`${i + 1}. ${s.placeName ?? 'En ruta'}`, 36, y, { width: 270, height: 11, ellipsis: true }).text(at(s.startedAt), 310, y, { width: 130, lineBreak: false }).text(span(s.durationS), 459, y, { width: 100, align: 'right', lineBreak: false });
         doc.moveTo(36, y + 12.5).lineTo(559, y + 12.5).lineWidth(0.4).strokeColor(LINE).stroke();
         y += 16;
       });
     }
-  });
-  return { name: `Reporte-${t.code}.pdf`, data };
+  };
 }
 
-/** Todos los viajes del filtro en una planilla, con totales. */
-export async function fleetSheet(ctx: Ctx, me: Me, f: z.infer<typeof ReportQuery>): Promise<{ name: string; data: Buffer }> {
-  const r = await tripReport(ctx, me, f), scope = scopeOf(me) ?? f.providerId;
+/** Los viajes elegidos en una planilla, con totales. */
+async function tripTable(ctx: Ctx, r: Awaited<ReturnType<typeof tripReport>>, f: { code: string; from: string; to: string; providerId: string | null }): Promise<(doc: Doc) => void> {
+  const scope = f.providerId;
   const [p] = scope ? await ctx.db.query('select legal_name, ruc from providers where id = $1', [scope]) : [];
-  const [k] = f.truckId ? await ctx.db.query('select plate from trucks where id = $1', [f.truckId]) : [];
-  const period = f.from && f.to ? `${dmy(f.from)} al ${dmy(f.to)}` : f.from ? `Desde ${dmy(f.from)}` : f.to ? `Hasta ${dmy(f.to)}` : 'Todas las fechas';
+  const period = f.from === f.to ? dmy(f.from) : `${dmy(f.from)} al ${dmy(f.to)}`;
   const amounts = (['PYG', 'USD'] as const).filter((c) => c === 'PYG' ? r.totals.amountMinor.PYG !== '0' || r.totals.amountMinor.USD === '0' : r.totals.amountMinor.USD !== '0').map((c) => cash(r.totals.amountMinor[c], c)).join(' + ');
   const cols: [string, number, 'left' | 'right', (t: any) => string][] = [
-    ['Viaje', 58, 'left', (t) => t.code], ['Salida', 82, 'left', (t) => at(t.startedAt)], ['Chapa', 52, 'left', (t) => t.plate], ['Conductor', 96, 'left', (t) => t.driverName],
+    ['Viaje', 62, 'left', (t) => (t.report ? `${t.code} (R)` : t.code)], ['Salida', 82, 'left', (t) => at(t.startedAt)], ['Chapa', 52, 'left', (t) => t.plate], ['Conductor', 96, 'left', (t) => t.driverName],
     ...(scope ? [] : [['Proveedor', 104, 'left', (t: any) => t.providerName]] as [string, number, 'left', (t: any) => string][]),
     ['Recorrido', 0, 'left', (t) => `${t.originName ?? NONE} - ${t.destinationName ?? NONE}`], ['Duración', 58, 'right', (t) => span(t.durationS)], ['Km', 62, 'right', (t) => (t.recognizedM == null ? `${km(t.gpsM)}*` : km(t.recognizedM))],
     ...(r.prices ? [['Por km', 60, 'right', (t: any) => (t.price ? rate(t.price) : NONE)], ['Total', 80, 'right', (t: any) => (t.price ? cash(t.price.totalMinor, t.price.currency) : t.note ?? NONE)]] as [string, number, 'right', (t: any) => string][] : []),
   ];
-  const data = await render('landscape', 'Reporte de viajes', `ALAS Fleet · ${at(ctx.now())} · ${me.fullName}`, (doc) => {
+  return (doc) => {
     const wide = doc.page.width - 72, rest = wide - cols.reduce((n, c) => n + c[1], 0);
     cols.forEach((c) => { if (!c[1]) c[1] = rest; });
-    let y = heading(doc, 'Reporte de viajes', period);
+    let y = heading(doc, `Reporte de viajes · ${f.code}`, period);
     band(doc, y, 26);
-    doc.font('Helvetica-Bold').fontSize(10.5).fillColor('#FFFFFF').text([p ? `${p.legal_name}${p.ruc ? ` · RUC ${p.ruc}` : ''}` : 'Toda la flota', k?.plate].filter(Boolean).join(' · '), 48, y + 8.5, { width: wide - 24, height: 13, ellipsis: true });
+    doc.font('Helvetica-Bold').fontSize(10.5).fillColor('#FFFFFF').text(p ? `${p.legal_name}${p.ruc ? ` · RUC ${p.ruc}` : ''}` : 'Varios proveedores', 48, y + 8.5, { width: wide - 24, height: 13, ellipsis: true });
     y += 34;
     y = figures(doc, y, [['Viajes', String(r.totals.trips)], ['Km recorridos', km(r.totals.distanceM)], ...(r.prices ? [['Total', amounts]] as [string, string][] : [])]);
     let odd = false;
     const row = (cells: string[], bold: boolean) => {
       doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8);
       const h = Math.max(...cells.map((c, i) => doc.heightOfString(c, { width: cols[i]![1] - 8 }))) + 8;
-      if (y + h > doc.page.height - 44) { doc.addPage(); y = 36; if (!bold) row(cols.map((c) => c[0]), true); doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8); }
+      if (y + h > doc.page.height - 44) { doc.addPage(WIDE); y = 36; if (!bold) row(cols.map((c) => c[0]), true); doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8); }
       if (bold) doc.roundedRect(36, y, wide, h, 5).fillColor(BRAND).fill(); else if ((odd = !odd)) doc.rect(36, y, wide, h).fillColor('#F5F9FB').fill();
       let x = 36;
       cells.forEach((c, i) => { doc.fillColor(bold ? '#FFFFFF' : INK).text(c, x + 4, y + 4, { width: cols[i]![1] - 8, align: cols[i]![2] }); x += cols[i]![1]; });
@@ -288,9 +294,88 @@ export async function fleetSheet(ctx: Ctx, me: Me, f: z.infer<typeof ReportQuery
     };
     row(cols.map((c) => c[0]), true);
     for (const t of r.items) row(cols.map((c) => c[3](t)), false);
-    const notes = [r.items.some((t) => t.recognizedM == null) && '* Km por GPS, sin confirmar.', r.totals.unpriced > 0 && `${r.totals.unpriced} sin precio: no suman al total.`, r.prices && r.items.some((t) => t.price && !t.price.final) && 'Los importes todavía no fijados son estimados.', r.review > 0 && `${r.review} ${r.review === 1 ? 'viaje' : 'viajes'} a revisar: no ${r.review === 1 ? 'figura' : 'figuran'} en la lista.`, r.more && `Solo los últimos ${MAX} viajes: acortá las fechas.`].filter(Boolean).join(' ');
-    if (y > doc.page.height - 60) { doc.addPage(); y = 36; }
+    const notes = [r.items.some((t) => t.recognizedM == null) && '* Km por GPS, sin confirmar.', r.totals.unpriced > 0 && `${r.totals.unpriced} sin precio: no suman al total.`, r.prices && r.items.some((t) => t.price && !t.price.final) && 'Los importes todavía no fijados son estimados.', r.items.some((t) => t.report) && `(R) Ya estaba en otro reporte: ${[...new Set(r.items.flatMap((t) => t.report?.code ?? []))].slice(0, 12).join(', ')}.`].filter(Boolean).join(' ');
+    if (y > doc.page.height - 60) { doc.addPage(WIDE); y = 36; }
     doc.font('Helvetica').fontSize(8).fillColor(SOFT).text(notes, 36, y + 8, { width: wide });
+  };
+}
+
+// ───────── Reportes hechos ─────────
+/** Con la hoja de cada viaje el archivo crece: hasta acá se baja bien también en el teléfono. */
+export const MAX_SHEETS = 30;
+export const MakeBody = z.object({
+  tripIds: z.array(uuid).min(1).max(MAX), /** LISTA: la planilla. HOJAS: una por viaje, con su mapa. COMPLETO: las dos. */ format: z.enum(['LISTA', 'HOJAS', 'COMPLETO']).default('LISTA'),
+  /** Las fechas que se eligieron; sin ellas, las de los viajes. */ from: date.optional(), to: date.optional(), /** Confirma que se repiten viajes que ya tenían reporte. */ again: z.boolean().default(false),
+  /** Foto del recorrido de cada viaje, en JPEG y base64. La arma el navegador, que es quien tiene el mapa. */ maps: z.record(uuid, z.string().max(3_000_000).regex(/^[A-Za-z0-9+/]+=*$/)).optional(),
+});
+const pyDay = (t: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Asuncion' }).format(new Date(t));
+const again = (n: number) => conflict('YA_REPORTADO', n === 1 ? 'Un viaje ya tiene reporte. Confirmá para volver a sacarlo.' : `${n} viajes ya tienen reporte. Confirmá para volver a sacarlos.`);
+
+/** Saca un reporte y lo deja guardado. Si repite viajes que ya tenían uno, solo sale con la confirmación. */
+export async function makeReport(ctx: Ctx, me: Me, b: z.infer<typeof MakeBody>, geo: GeoIndex | null): Promise<{ id: string; code: string; repeated: number; name: string; data: Buffer }> {
+  const ids = [...new Set(b.tripIds)], scope = scopeOf(me), sheets = b.format !== 'LISTA';
+  if (sheets && ids.length > MAX_SHEETS) throw bad('MUCHOS_VIAJES', `Con el mapa de cada viaje entran hasta ${MAX_SHEETS}.`);
+  if (b.from && b.to && b.from > b.to) throw bad('FECHAS', 'La fecha final es anterior a la inicial.');
+  const r = await tripReport(ctx, me, {}, ids);
+  if (r.items.length < ids.length) {
+    const seen = await ctx.db.query('select 1 from trips where id = any($1::uuid[]) and ($2::uuid is null or provider_id = $2)', [ids, scope ?? null]);
+    throw seen.length < ids.length ? notFound('el viaje') : conflict('ESTADO', 'El reporte lleva viajes finalizados y con sus km confirmados.');
+  }
+  const old = r.items.filter((t) => t.report).length;
+  if (old && !b.again) throw again(old);
+  // Se leen del más viejo al más nuevo.
+  r.items.reverse();
+  const days = r.items.flatMap((t) => (t.startedAt ? [pyDay(t.startedAt)] : [])).sort(), owners = new Set(r.items.map((t) => t.providerId));
+  const from = b.from ?? days[0] ?? b.to ?? pyDay(ctx.now().toISOString()), to = b.to ?? days.at(-1) ?? from, providerId = scope ?? (owners.size === 1 ? [...owners][0]! : null);
+  const code = `RP-${String((await ctx.db.query(`select nextval('trip_report_seq')::int as n`))[0]!.n).padStart(6, '0')}`;
+  const table = b.format === 'HOJAS' ? null : await tripTable(ctx, r, { code, from, to, providerId }), draws: ((doc: Doc) => void)[] = [];
+  // De a una: cada hoja lee todos los puntos de su viaje.
+  if (sheets) for (const t of r.items) draws.push(await tripSheet(ctx, me, t.id, b.maps?.[t.id], geo));
+  const data = await render(table ? WIDE : TALL, `Reporte ${code}`, `ALAS Fleet · ${code} · ${at(ctx.now())} · ${me.fullName}`, (doc) => { table?.(doc); draws.forEach((draw, i) => { if (table || i) doc.addPage(TALL); draw(doc); }); });
+  return ctx.db.tx(async (q) => {
+    // Dos a la vez sobre los mismos viajes: el segundo espera, y se entera de que ya salieron.
+    await q.query('select id from trips where id = any($1::uuid[]) order by id for update', [ids]);
+    const had = await reportsOf(q, me, ids);
+    if (had.size && !b.again) throw again(had.size);
+    const [made] = await q.query(`insert into trip_reports(code, provider_id, by_office, format, date_from, date_to, trips, distance_m, amount_pyg, amount_usd, prices, located, repeated, created_by, created_at, pdf) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning id`,
+      [code, providerId, !scope, b.format, from, to, r.items.length, Math.round(r.totals.distanceM), r.totals.amountMinor.PYG, r.totals.amountMinor.USD, r.prices, sheets && me.role !== 'FINANZAS', had.size, me.id, ctx.now(), data]);
+    await q.query(`insert into trip_report_items(report_id, trip_id, position, repeated, row) select $1, x.id, x.n, x.again, x.row from jsonb_to_recordset($2::jsonb) as x(id uuid, n int, again boolean, row jsonb)`, [made!.id, JSON.stringify(r.items.map((t, n) => ({
+      id: t.id, n, again: had.has(t.id), row: { code: t.code, plate: t.plate, truckName: t.truckName, driverName: t.driverName, providerName: t.providerName, originName: t.originName, destinationName: t.destinationName, startedAt: t.startedAt, distanceM: t.recognizedM ?? t.gpsM, price: t.price, before: had.get(t.id)?.code ?? null } })))]);
+    return { id: made!.id as string, code, repeated: had.size, name: `Reporte-${code}.pdf`, data };
   });
-  return { name: `Reporte-${f.from ?? 'inicio'}-a-${f.to ?? 'hoy'}.pdf`, data };
+}
+
+export const MadeQuery = page.extend({ from: date.optional(), to: date.optional(), providerId: uuid.optional(), q: z.string().trim().max(100).optional() });
+const MADE = `select r.id, r.code, r.provider_id, p.legal_name as provider_name, r.by_office, r.format, r.date_from::text, r.date_to::text, r.trips, r.distance_m::float8, r.amount_pyg::text, r.amount_usd::text, r.prices, r.located, r.repeated, r.created_at, u.full_name as created_by_name, coalesce(d.n, 0)::int as downloads, d.last as last_download_at
+  from trip_reports r join users u on u.id = r.created_by left join providers p on p.id = r.provider_id left join lateral (select count(*) as n, max(at) as last from trip_report_downloads where report_id = r.id) d on true`;
+/** El Supervisor no ve importes, y Finanzas no ve por dónde anduvo cada uno: tampoco dentro de un archivo ajeno. */
+const opens = (me: Me, r: Row) => !(r.prices && !seesPrices(me)) && !(r.located && me.role === 'FINANZAS');
+const madeRow = (me: Me, r: Row) => { const { amount_pyg, amount_usd, located, ...x } = r; return { ...toApi(x), canOpen: opens(me, r), amountMinor: r.prices && seesPrices(me) ? { PYG: amount_pyg as string, USD: amount_usd as string } : null }; };
+export async function listMade(ctx: Ctx, me: Me, f: z.infer<typeof MadeQuery>) {
+  const rows = await ctx.db.query(`${MADE} where ($1::uuid is null or (r.provider_id = $1 and not r.by_office)) and ($2::uuid is null or r.provider_id = $2) and ($3::date is null or (r.created_at at time zone 'America/Asuncion')::date >= $3) and ($4::date is null or (r.created_at at time zone 'America/Asuncion')::date <= $4)
+      and ($5::text is null or concat_ws(' ', r.code, p.legal_name, u.full_name) ilike '%' || $5 || '%' or exists (select 1 from trip_report_items i where i.report_id = r.id and concat_ws(' ', i.row->>'code', i.row->>'plate', i.row->>'truckName', i.row->>'driverName') ilike '%' || $5 || '%'))
+    order by r.created_at desc, r.code desc limit $6 offset $7`, [scopeOf(me) ?? null, f.providerId ?? null, f.from ?? null, f.to ?? null, f.q ? f.q.replace(/[\\%_]/g, '\\$&') : null, f.limit + 1, f.cursor]);
+  return { items: rows.slice(0, f.limit).map((r) => madeRow(me, r)), nextCursor: rows.length > f.limit ? String(f.cursor + f.limit) : null };
+}
+async function findMade(q: Q, me: Me, id: string): Promise<Row> {
+  const [r] = await q.query(`${MADE} where r.id = $1 and ($2::uuid is null or (r.provider_id = $2 and not r.by_office))`, [id, scopeOf(me) ?? null]);
+  if (!r) throw notFound('el reporte');
+  return r;
+}
+/** Un reporte con sus viajes, tal como salieron, y cada vez que se descargó. */
+export async function getMade(ctx: Ctx, me: Me, id: string) {
+  const r = await findMade(ctx.db, me, id), money = seesPrices(me);
+  const items = await ctx.db.query('select trip_id, repeated, row from trip_report_items where report_id = $1 order by position', [id]);
+  const downloads = await ctx.db.query('select d.id, d.at, d.by_office, u.full_name as by_name from trip_report_downloads d join users u on u.id = d.user_id where d.report_id = $1 order by d.at desc limit 100', [id]);
+  return { ...madeRow(me, r), items: items.map((i) => ({ id: i.trip_id, repeated: i.repeated, ...i.row, price: money ? i.row.price : null })), history: downloads.map((d) => (scopeOf(me) && d.by_office ? { ...toApi(d), byName: 'ALAS' } : toApi(d))) };
+}
+/** Vuelve a bajar el mismo archivo, y queda anotado quién y cuándo. */
+export async function openMade(ctx: Ctx, me: Me, id: string): Promise<{ code: string; name: string; data: Buffer }> {
+  return ctx.db.tx(async (q) => {
+    const r = await findMade(q, me, id);
+    if (!opens(me, r)) throw new ApiError(403, 'SIN_PERMISO', r.prices && !seesPrices(me) ? 'Ese reporte tiene importes.' : 'Ese reporte tiene recorridos.');
+    const [file] = await q.query('select pdf from trip_reports where id = $1', [id]);
+    await q.query('insert into trip_report_downloads(report_id, user_id, by_office, at) values ($1,$2,$3,$4)', [id, me.id, !scopeOf(me), ctx.now()]);
+    return { code: r.code, name: `Reporte-${r.code}.pdf`, data: Buffer.from(file!.pdf) };
+  });
 }

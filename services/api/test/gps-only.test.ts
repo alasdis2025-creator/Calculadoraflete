@@ -60,6 +60,6 @@ test('lo que esperaba por el odómetro se resuelve solo al pasar a GPS, y su avi
 });
 test('el pago y su reporte salen sin odómetro', async () => {
   const { id } = await trip();
-  const pdf = await e.call('admin', 'POST', `/reports/trips/${id}/pdf`, {}); assert.equal(pdf.status, 200); assert.equal(pdf.raw.subarray(0, 4).toString(), '%PDF');
+  const pdf = await e.call('admin', 'POST', '/reports/made', { tripIds: [id], format: 'HOJAS' }); assert.equal(pdf.status, 200); assert.equal(pdf.raw.subarray(0, 4).toString(), '%PDF');
   const m = await e.ok('admin', 'GET', '/reports/monthly?month=2026-06'); assert.ok(m.items.length && m.items.every((x: any) => x.odometerM === null));
 });

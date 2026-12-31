@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppError } from '../data/error.ts';
 import type { ServerTrip } from '../platform/api.ts';
 import type { Runtime } from '../platform/runtime.ts';
+import { play } from '../platform/sound.ts';
 import { ICONS } from './art.ts';
 import type { IconName } from './art.ts';
 import type { Destination } from './destination.tsx';
@@ -60,7 +61,7 @@ export function useAction(): [busy: boolean, run: (fn: () => Promise<void> | voi
   const run = useCallback((fn: () => Promise<void> | void) => {
     if (lock.current) return;
     lock.current = true; setBusy(true);
-    void (async () => { try { await fn(); } catch (e) { Alert.alert('No se pudo', messageOf(e)); } finally { lock.current = false; if (alive.current) setBusy(false); } })();
+    void (async () => { try { await fn(); } catch (e) { play('error'); Alert.alert('No se pudo', messageOf(e)); } finally { lock.current = false; if (alive.current) setBusy(false); } })();
   }, []);
   return [busy, run];
 }

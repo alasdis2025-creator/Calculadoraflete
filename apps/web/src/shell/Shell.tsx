@@ -10,6 +10,7 @@ import { useFresh } from './useFresh.tsx';
 import { useServer } from './useServer.tsx';
 import { MENU, signOut } from './menu.ts';
 import { PendingButton } from './PendingButton.tsx';
+import { SendingGate } from './SendingGate.tsx';
 import { TabBar } from './TabBar.tsx';
 import { initials } from '../lib/format.ts';
 import { ROLE } from '../lib/labels.ts';
@@ -17,10 +18,12 @@ import { useMapPref } from '../lib/mapview.ts';
 import { useDashboard } from '../lib/queries.ts';
 import { previewing } from '../lib/preview.ts';
 import { sessionExpired, useMe } from '../lib/session.tsx';
-import { tracker } from '../lib/tracker.ts';
+import { tracker, useTracker } from '../lib/tracker.ts';
+import { LinkDot } from '../ui/LinkDot.tsx';
 import { usePhone } from '../ui/phone.ts';
 import { Button, buttonClass, cx, Popover } from '../ui/kit.tsx';
 import { slide, useIntro } from '../ui/motion.tsx';
+import { play, soundDriving } from '../ui/sound.ts';
 
 function Nav() {
   const me = useMe(), { pathname } = useLocation(), alerts = useDashboard(me.can('alerts.view')).data?.openAlerts;
@@ -50,19 +53,25 @@ function Nav() {
 function UserMenu() {
   const me = useMe();
   return (
-    <Popover label="Tu cuenta" align="right" className="w-60 p-4" button={({ props }) => <button type="button" {...props} aria-label={`Tu cuenta: ${me.fullName}`} title={me.fullName} className="panel glass vidrio grid h-12 w-12 angosto:h-10 angosto:w-10 place-items-center rounded-full max-[480px]:h-9 max-[480px]:w-9 text-meta font-semibold text-brand-700 hover:bg-brand-50">{initials(me.fullName)}</button>}>
+    <Popover label="Tu cuenta" align="right" className="w-60 p-4" button={({ props }) => <button type="button" {...props} aria-label={`Tu cuenta: ${me.fullName}`} title={me.fullName} className="panel glass vidrio grid h-12 w-12 angosto:h-10 angosto:w-10 place-items-center rounded-full max-[480px]:h-9 max-[480px]:w-9 text-meta font-semibold text-brand-700 hover:bg-brand-50">{initials(me.fullName)}<LinkDot className="!absolute right-[3px] top-[3px] angosto:right-px angosto:top-px" /></button>}>
       {(close) => <><p className="break-words text-sm font-semibold text-ink-900">{me.fullName}</p><p className="mb-3 text-meta text-ink-500">{ROLE[me.role]}</p>{me.can('preview.open') && !previewing && <Link to="/vista-movil" onClick={close} className={cx(buttonClass(), 'mb-2 w-full ancho:hidden')}><Smartphone size={15} aria-hidden />Vista móvil</Link>}<Button className="w-full" icon={<LogOut size={15} aria-hidden />} onClick={signOut}>Salir</Button></>}
     </Popover>
   );
 }
 
 /** Sigue el viaje en todas las pantallas: ir a Reportes o a Ajustes no apaga el GPS. */
+/** Salir y llegar suenan una vez; manejando, lo demás se calla. */
+function useTripSound() {
+  const { trip, done, stored } = useTracker(), id = trip?.id ?? null, had = useRef(id), over = !!done || !!stored;
+  useEffect(() => { soundDriving(!!id); if (id && !had.current) play('salir'); had.current = id; }, [id]);
+  useEffect(() => { if (over) play('llegar'); }, [over]);
+}
 function useDriving() { const me = useMe(), drives = me.can('trips.start'); useEffect(() => { if (!drives) return; tracker.resume(me.id); return () => tracker.pause(sessionExpired()); }, [drives, me.id]); }
 
 /** `onMap`: lo que se está viendo, que al cambiar de pantalla llega un instante después que la dirección. */
 export function Shell({ children, onMap }: { children: ReactNode; onMap: boolean }) {
   const { dark, styleId } = useMapPref(), overDark = onMap && (dark || styleId === 'satelital'), phone = usePhone(), head = useRef<HTMLElement>(null);
-  useIntro(head); useOutboxRunner(); useNotices(); useFresh(); useServer(); useDriving();
+  useIntro(head); useOutboxRunner(); useNotices(); useFresh(); useServer(); useDriving(); useTripSound();
   const navigate = useNavigate(), [params, setParams] = useSearchParams(), chat = params.get('chat');
   usePushSync(useCallback((url: string) => { void navigate(url); }, [navigate]));
   // Enlace de una notificación: abre la conversación una sola vez.
@@ -83,7 +92,7 @@ export function Shell({ children, onMap }: { children: ReactNode; onMap: boolean
       <main id="contenido" tabIndex={-1} className={cx('absolute inset-0 isolate outline-none', !onMap && 'overflow-y-auto pt-[92px] max-md:bottom-[var(--barra)] max-md:pt-[max(16px,env(safe-area-inset-top))]')}>{children}</main>
       {phone && <PendingButton className="!fixed right-4 bottom-[calc(var(--barra)+44px)] z-20" />}
       {phone && <TabBar onMap={onMap} />}
-      <Chat /><DepartureNotices />
+      <Chat /><DepartureNotices /><SendingGate />
     </div>
   );
 }

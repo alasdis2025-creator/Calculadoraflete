@@ -260,16 +260,21 @@ export async function buildApp(o: AppOptions) {
     // ── Reportes de viajes terminados
     r.get('/reports/daily', roles(AOFP), async (rq) => dailyFor(ctx, rq.me, DailyQuery.parse(rq.query).day));
     r.get('/reports/trips', roles(AOFP), async (rq) => R.tripReport(ctx, rq.me, R.ReportQuery.parse(rq.query)));
-    r.get('/reports/trips.pdf', roles(AOFP), async (rq, rp) => {
-      const q = R.ReportQuery.parse(rq.query), f = await R.fleetSheet(ctx, rq.me, q);
-      await audit(ctx.db, rq.me, 'EXPORTAR', 'trips', null, null, { formato: 'pdf', ...q }, rq.ip);
-      return rp.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="${f.name}"`).send(f.data);
+    const file = (rp: any, f: { name: string; data: Buffer }) => rp.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="${f.name}"`).send(f.data);
+    // Sacar uno lo deja guardado, con aviso a la oficina. Trae las fotos de los mapas.
+    r.post('/reports/made', { config: { roles: AOFP, rateLimit: { max: 60, timeWindow: '1 minute' } }, bodyLimit: 24 * 1024 * 1024 }, async (rq, rp) => {
+      const b = R.MakeBody.parse(rq.body), f = await R.makeReport(ctx, rq.me, b, await geo());
+      await audit(ctx.db, rq.me, 'EXPORTAR', 'trip_reports', f.id, null, { code: f.code, viajes: new Set(b.tripIds).size, repetidos: f.repeated, formato: b.format }, rq.ip);
+      push.dispatch().catch((e) => app.log.error(e));
+      return file(rp, f);
     });
-    // POST porque trae la foto del mapa; no cambia nada.
-    r.post('/reports/trips/:id/pdf', { ...roles(AOFP), bodyLimit: 4 * 1024 * 1024 }, async (rq, rp) => {
-      const f = await R.tripSheet(ctx, rq.me, id(rq.params), R.SheetBody.parse(rq.body ?? {}), await geo());
-      await audit(ctx.db, rq.me, 'EXPORTAR', 'trips', id(rq.params), null, { formato: 'pdf' }, rq.ip);
-      return rp.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="${f.name}"`).send(f.data);
+    r.get('/reports/made', roles(AOFP), async (rq) => R.listMade(ctx, rq.me, R.MadeQuery.parse(rq.query)));
+    r.get('/reports/made/:id', roles(AOFP), async (rq) => R.getMade(ctx, rq.me, id(rq.params)));
+    r.post('/reports/made/:id/pdf', roles(AOFP), async (rq, rp) => {
+      const f = await R.openMade(ctx, rq.me, id(rq.params));
+      await audit(ctx.db, rq.me, 'VOLVER_A_DESCARGAR', 'trip_reports', id(rq.params), null, { code: f.code }, rq.ip);
+      push.dispatch().catch((e) => app.log.error(e));
+      return file(rp, f);
     });
     r.get('/reports/monthly', roles(AF), async (rq) => S.monthlyReport(ctx.db, z.object({ month }).parse(rq.query).month));
 

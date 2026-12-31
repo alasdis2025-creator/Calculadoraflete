@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-Al 30/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado en esta PC, con datos de demostración. Nada se probó todavía en un camión, un teléfono ni un servidor de producción.
+Al 31/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado en esta PC, con datos de demostración. Nada se probó todavía en un camión, un teléfono ni un servidor de producción.
 
 ## Qué funciona y cómo se comprobó
 
@@ -12,7 +12,7 @@ Al 30/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado
 | Teléfono contra API | Hecho | Prueba de punta a punta de 120 km con cortes de red, respuestas perdidas y app cerrada: sin duplicados ni faltantes |
 | Panel web (`apps/web`) | Hecho | Tests y revisión en navegador con la demo: mapa con camiones 3D, viajes, reconocer km, crear liquidación, Excel y PDF |
 | Viajes desde el mapa con usuario de proveedor | Hecho | Navegador en tamaño teléfono y GPS simulado: iniciar, seguir y finalizar. **Sin probar en un teléfono real**; pide HTTPS y la pantalla prendida |
-| Reportes en PDF | Hecho | Tests de permisos y precios; PDF de lista y de viaje revisados |
+| Reportes en PDF: elegir viajes por fechas, historial de hechos, confirmación al repetir y aviso a la oficina | Hecho | Tests de permisos, precios, repetidos, pedidos simultáneos y avisos; recorrido en navegador como proveedor y administrador, computadora y tamaño teléfono, y PDF revisados |
 | Actividad y mensajes con proveedores | Hecho | Tests de permisos, repetición y envío sin señal; navegador: aviso de accidente del proveedor al administrador. Dentro del sistema se consulta cada pocos segundos |
 | Auditoría y conexiones | Hecho | Tests de permisos, entradas, salidas e intentos fallidos. "En línea" = hubo un pedido en los últimos 2 minutos. Las sesiones anteriores a este cambio no tienen equipo ni IP |
 | Casa central en el mapa | Hecho | Tipo de lugar `CENTRAL`, con la marca de ALAS; para las paradas cuenta como depósito |
@@ -29,6 +29,9 @@ Al 30/12/2026. **Verificado** quiere decir que se ejecutó y se vio el resultado
 | Trayecto por las calles hasta el destino | Hecho | Tests con una red de prueba; rutas conocidas medidas (Asunción–Ciudad del Este 332 km); navegador con GPS simulado: se dibuja, avanza y recalcula al desviarse. **Sin probar en un camión** |
 | Recorrido y camión en vivo sobre las calles (web) | Hecho | Tests; un viaje real repetido en un servidor de prueba; rutas simuladas con error de GPS. Los km siguen saliendo del GPS. Donde no hay calle en el mapa queda la línea del GPS, y un hueco sin señal no se completa. |
 | Recorrido y camión sobre las calles (app 0.4.3) | Compilado | Tests; vista previa con los puntos de un viaje real. **Falta probarlo en un teléfono.** Con la app a la vista e internet; sin internet se ve de punto a punto y se corrige al volver |
+| Todo sin servidor: ingresar, viajar, terminar y enviar al volver (web) | Hecho | Tests; recorrido en navegador, teléfono y computadora, cortando el servidor de prueba a mitad de uso: el viaje llegó entero y una sola vez. **Sin probar en un corte real en la calle** |
+| Lo mismo en la app 0.4.4, con sonidos y punto de estado | Compilado | Tests del ingreso y del envío; pantallas en vista previa. **El ingreso sin servidor, los sonidos y el envío no se probaron en un teléfono** |
+| Sonidos (web y app) | Hecho | Se comprobó cuándo suena cada uno en el navegador, no cómo se oyen. Se apagan en Ajustes; manejando solo suenan los importantes |
 | App 0.3.0: check de GPS, destino opcional, mapa que sigue al camión y trayecto | Código hecho | Tests de la lógica y del servidor; APK compilado. **Las pantallas nuevas no se vieron en un teléfono** |
 | Resumen del día (Reportes → Día) y su aviso de cada tarde | Hecho | Tests de cuentas, permisos por rol, día de Paraguay y aviso único; recorrido en navegador, computadora y tamaño teléfono, con viajes inventados en una copia. Reglas fijas, sin IA ni servicios externos. **El aviso no se recibió todavía en un teléfono** |
 | Borrar usuarios | Hecho | Tests de permisos, historial y viaje en curso; recorrido en navegador |

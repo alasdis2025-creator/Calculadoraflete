@@ -1,5 +1,5 @@
 // Recibe las notificaciones aunque el sistema esté cerrado, y abre el panel aunque el servidor no conteste. No guarda datos: solo la pantalla.
-const SHELL = 'alas-panel', PAGE = '/index.html', FILES = ['/logo-alas.png', '/marca-alas.png', '/favicon.png', '/icono-192.png', '/manifest.webmanifest'];
+const SHELL = 'alas-panel', PAGE = '/index.html', FILES = ['/logo-alas.png', '/marca-alas.png', '/favicon.png', '/icono-192.png', '/manifest.webmanifest', '/camiones/chico.png', '/camiones/grande.png', '/camiones/abierto.png'];
 async function keep() {
   const box = await caches.open(SHELL), get = (u) => fetch(u, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(u); return r; });
   const list = await get('/guardar.json').then((r) => r.json()), page = await get('/');

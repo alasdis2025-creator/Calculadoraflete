@@ -11,6 +11,7 @@ import { useTracker } from '../lib/tracker.ts';
 import { Dialog } from '../ui/dialog.tsx';
 import { buttonClass, cx } from '../ui/kit.tsx';
 import { EASE, gsap, reduced, useGSAP } from '../ui/motion.tsx';
+import { LinkDot } from '../ui/LinkDot.tsx';
 import { ACTION, tap } from '../ui/phone.ts';
 import { MENU, signOut, type Section } from './menu.ts';
 
@@ -20,8 +21,8 @@ const Badge = ({ n, tone = 'bg-red-600' }: { n: number; tone?: string }) => {
   return <span ref={ref} className={cx('absolute -right-1 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-bold tabular-nums text-white ring-2 ring-white', tone)}>{n > 99 ? '99+' : int(n)}</span>;
 };
 const face = (on: boolean) => cx('pestana relative flex h-full min-w-0 touch-manipulation select-none flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold -outline-offset-4 transition-colors duration-200', on ? 'text-brand-700' : 'text-ink-500');
-function Inside({ icon: Icon, label, n = 0, on }: { icon: LucideIcon; label: string; n?: number; on: boolean }) {
-  return <><span className="pestana-cara relative grid h-8 w-14 place-items-center"><span className={cx('relative', on && 'pestana-salta')}><Icon size={22} strokeWidth={on ? 2.3 : 1.9} aria-hidden />{n > 0 && <span className="absolute -right-1.5 -top-0.5"><Badge n={n} /></span>}</span></span><span className="max-w-full truncate leading-[14px]">{label}{n > 0 && <span className="sr-only">: {n} sin ver</span>}</span></>;
+function Inside({ icon: Icon, label, n = 0, on, dot }: { /** Lleva el puntito del servidor. */ dot?: boolean; icon: LucideIcon; label: string; n?: number; on: boolean }) {
+  return <><span className="pestana-cara relative grid h-8 w-14 place-items-center"><span className={cx('relative', on && 'pestana-salta')}><Icon size={22} strokeWidth={on ? 2.3 : 1.9} aria-hidden />{n > 0 && <span className="absolute -right-1.5 -top-0.5"><Badge n={n} /></span>}{dot && !n && <LinkDot className="!absolute -right-2 -top-0.5" />}</span></span><span className="max-w-full truncate leading-[14px]">{label}{n > 0 && <span className="sr-only">: {n} sin ver</span>}</span></>;
 }
 
 function More({ items, alerts, onClose }: { items: Section[]; alerts: number; onClose: () => void }) {
@@ -47,9 +48,9 @@ export function TabBar({ onMap }: { onMap: boolean }) {
   // El proveedor tiene su cuenta en Ajustes. Para la oficina, "Más" reúne el resto y la salida.
   const main = own ? all.slice(0, slots) : all.slice(0, slots - 1), rest = own ? [] : all.slice(main.length), section = `/${pathname.split('/')[1] ?? ''}`, inRest = rest.some((m) => m.to === section);
   const tabs = [
-    ...main.map((m) => { const on = !chat && !more && section === m.to; return <Link key={m.to} to={m.to} data-on={on || undefined} aria-current={section === m.to ? 'page' : undefined} onClick={() => { tap(); closeChat(); }} className={face(on)}><Inside icon={m.icon} label={m.short ?? m.label} on={on} n={m.to === '/alertas' ? alerts : 0} /></Link>; }),
+    ...main.map((m) => { const on = !chat && !more && section === m.to; return <Link key={m.to} to={m.to} data-on={on || undefined} aria-current={section === m.to ? 'page' : undefined} onClick={() => { tap(); closeChat(); }} className={face(on)}><Inside icon={m.icon} label={m.short ?? m.label} on={on} n={m.to === '/alertas' ? alerts : 0} dot={own && m === all.at(-1)} /></Link>; }),
     ...(talks ? [<button key="chat" type="button" data-chat data-on={chat || undefined} aria-expanded={chat} onClick={() => { tap(); openChat(); }} className={face(chat)}><Inside icon={MessageCircle} label="Mensajes" on={chat} n={unread} /></button>] : []),
-    ...(own ? [] : [<button key="mas" type="button" data-on={more || (inRest && !chat) || undefined} aria-expanded={more} onClick={() => { tap(); setMore(true); }} className={face(more || (inRest && !chat))}><Inside icon={LayoutGrid} label="Más" on={more || (inRest && !chat)} n={rest.some((m) => m.to === '/alertas') ? alerts : 0} /></button>]),
+    ...(own ? [] : [<button key="mas" type="button" data-on={more || (inRest && !chat) || undefined} aria-expanded={more} onClick={() => { tap(); setMore(true); }} className={face(more || (inRest && !chat))}><Inside icon={LayoutGrid} label="Más" on={more || (inRest && !chat)} n={rest.some((m) => m.to === '/alertas') ? alerts : 0} dot /></button>]),
   ];
   // El último elemento del proveedor es Ajustes: Mensajes va antes, en el mismo lugar que en la oficina.
   if (own && talks) tabs.splice(-2, 2, tabs.at(-1)!, tabs.at(-2)!);

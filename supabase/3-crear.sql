@@ -561,9 +561,55 @@ alter table users add column deleted_at timestamptz;
 -- Viaje de prueba borrado por el Administrador. Queda el número para que un teléfono que lo reenvíe no lo haga volver.
 create table deleted_trips (id uuid primary key, deleted_at timestamptz not null, deleted_by uuid references users(id));
 
+-- ── 018_trip_reports.sql
+-- Cada reporte que se saca queda guardado: qué viajes tenía, quién lo sacó y cada vez que se volvió a descargar.
+create sequence trip_report_seq;
+create table trip_reports (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  -- null: la oficina sacó uno con viajes de varios proveedores.
+  provider_id uuid references providers(id),
+  -- Lo que saca la oficina no cuenta como hecho por el proveedor, ni él lo ve.
+  by_office boolean not null,
+  format text not null check (format in ('LISTA','HOJAS','COMPLETO')),
+  date_from date not null, date_to date not null,
+  trips int not null check (trips > 0),
+  distance_m bigint not null,
+  amount_pyg bigint not null default 0, amount_usd bigint not null default 0,
+  -- Si muestra importes o por dónde anduvo cada viaje: no todos los roles ven las dos cosas.
+  prices boolean not null, located boolean not null,
+  -- Cuántos de sus viajes ya estaban en otro.
+  repeated int not null default 0,
+  created_by uuid not null references users(id),
+  created_at timestamptz not null default now(),
+  -- El mismo archivo que se entregó: volver a bajarlo no lo recalcula.
+  pdf bytea not null
+);
+create index on trip_reports(created_at desc, id);
+create index on trip_reports(provider_id, created_at desc);
+-- `trip_id` sin referencia: si se borra un viaje de prueba, el reporte sigue diciendo qué tenía.
+create table trip_report_items (
+  report_id uuid not null references trip_reports(id) on delete cascade,
+  trip_id uuid not null,
+  position int not null,
+  repeated boolean not null,
+  row jsonb not null,
+  primary key (report_id, trip_id)
+);
+create index on trip_report_items(trip_id);
+create table trip_report_downloads (
+  id uuid primary key default gen_random_uuid(),
+  report_id uuid not null references trip_reports(id) on delete cascade,
+  user_id uuid not null references users(id),
+  by_office boolean not null,
+  at timestamptz not null default now()
+);
+create index on trip_report_downloads(report_id, at desc);
+create index on trip_report_downloads(at desc);
+
 -- ── Qué migraciones ya están: la API no las repite.
 create table schema_migrations (name text primary key, applied_at timestamptz not null default now());
-insert into schema_migrations(name) values ('001_schema.sql'), ('002_fixed_price_and_office_close.sql'), ('003_provider_accounts.sql'), ('004_messages.sql'), ('005_push.sql'), ('006_access.sql'), ('007_home.sql'), ('008_open_truck.sql'), ('009_preview.sql'), ('010_app_releases.sql'), ('011_request_keys.sql'), ('012_gps_only.sql'), ('013_phones.sql'), ('014_destination_point.sql'), ('015_demo_and_ruc.sql'), ('016_delete_users.sql'), ('017_deleted_trips.sql');
+insert into schema_migrations(name) values ('001_schema.sql'), ('002_fixed_price_and_office_close.sql'), ('003_provider_accounts.sql'), ('004_messages.sql'), ('005_push.sql'), ('006_access.sql'), ('007_home.sql'), ('008_open_truck.sql'), ('009_preview.sql'), ('010_app_releases.sql'), ('011_request_keys.sql'), ('012_gps_only.sql'), ('013_phones.sql'), ('014_destination_point.sql'), ('015_demo_and_ruc.sql'), ('016_delete_users.sql'), ('017_deleted_trips.sql'), ('018_trip_reports.sql');
 
 -- ── Cierra las tablas a la clave pública de Supabase.
 do $$ declare t record; r text; begin

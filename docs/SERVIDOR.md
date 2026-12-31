@@ -62,6 +62,16 @@ Son reglas fijas, sin servicios de IA. Todo queda en **Ajustes → Servidor**, d
 
 **Sin conexión**, el panel abre igual en los equipos donde ya se usó. Proveedores, conductores, camiones, lugares, rutas, asignaciones, alertas, viajes programados y mensajes quedan en el equipo y salen solos al volver, una sola vez. Pagos, tarifas, usuarios y parámetros piden conexión.
 
+| Con el servidor apagado | Web y app |
+|---|---|
+| Ingresar | Con la contraseña de siempre, si esa persona ya entró con conexión en ese equipo en los últimos 30 días. La contraseña no se guarda. Si la oficina le quita el acceso, en ese equipo sigue entrando sin conexión hasta que el servidor vuelva a contestar, y solo ve lo que ya había quedado ahí |
+| Iniciar, andar y terminar viajes | Igual que siempre, varios seguidos. Quedan en el equipo con su hora real |
+| Al volver | Sale solo, del más viejo al más nuevo y una sola vez, con el cuadro «Enviando tus repartos». En pleno viaje va por detrás |
+| Uno que el servidor no acepta | Queda marcado para revisar y no frena a los demás |
+| Cómo se ve | Un punto azul (contesta) o rojo (no contesta). El detalle, solo en **Ajustes → Servidor** |
+
+En el navegador el envío necesita la página abierta; en la app, abrirla si el viaje ya terminó. Borrar los datos del navegador borra también lo que falte enviar.
+
 Los registros quedan en `services/api/.data/servidor`, 14 días.
 
 ## Actualizar

@@ -7,7 +7,7 @@ import type { AuditRow } from './types.ts';
 
 export type Names = Record<string, string>;
 export const ENTITY: Record<string, string> = {
-  trips: 'Viaje', stops: 'Parada', settlements: 'Pago', alerts: 'Alerta', settings: 'Parámetros', users: 'Usuario', providers: 'Proveedor', trucks: 'Camión', drivers: 'Conductor', places: 'Lugar', routes: 'Ruta', tariffs: 'Tarifa', devices: 'Rastreador', app_releases: 'App',
+  trips: 'Viaje', stops: 'Parada', settlements: 'Pago', alerts: 'Alerta', settings: 'Parámetros', users: 'Usuario', providers: 'Proveedor', trucks: 'Camión', drivers: 'Conductor', places: 'Lugar', routes: 'Ruta', tariffs: 'Tarifa', devices: 'Rastreador', app_releases: 'App', trip_reports: 'Reporte',
 };
 const PARAMS: Record<string, string> = { tracking: 'Seguimiento GPS', validation: 'Validación de km', alerts: 'Alertas', map: 'Mapa', retention: 'Conservación' };
 const NAMES = ['code', 'plate', 'legalName', 'fullName', 'name', 'username', 'imei', 'versionName'];
@@ -23,7 +23,7 @@ export function targetName(r: AuditRow, names: Names): string | null {
 /** Con "editó" o "agregó" falta decir qué; "aprobó el viaje" ya lo dice. */
 const BARE = new Set(['CREAR', 'EDITAR', 'BORRAR', 'ASIGNAR']);
 export function sentence(r: AuditRow): string {
-  if (r.action === 'EXPORTAR') return r.entity === 'trips' ? 'Descargó el reporte' : actionLabel(r.action);
+  if (r.action === 'EXPORTAR') return r.entity === 'trip_reports' ? 'Sacó un reporte' : r.entity === 'trips' ? 'Descargó el reporte' : actionLabel(r.action);
   return BARE.has(r.action) ? `${actionLabel(r.action)} ${(ENTITY[r.entity] ?? readable(r.entity)).toLowerCase()}` : actionLabel(r.action);
 }
 export interface Changed { key: string; label: string; from?: string; to: string }

@@ -67,7 +67,7 @@ export function ProviderCard({ provider, trucks, drivers, canEdit, edit, spot, o
     qc.setQueryData<Truck[]>(['catalog', 'trucks'], (old) => old?.map((t) => { const m = moves.find((x) => x.truckId === t.id); return m ? { ...t, driverId: m.driverId, driverName: m.driverId ? d.fullName : null } : t; }));
     try {
       for (const m of moves) { const t = before.get(m.truckId)!; await save({ method: 'post', path: `/trucks/${t.id}/assign`, body: { driverId: m.driverId, providerId: provider.id }, label: `Asignar ${nameOf(named(t))}`, was: { list: '/trucks', id: t.id, values: { driverId: t.driverId, providerId: t.providerId } } }, 'Guardado', ...(m === moves.at(-1) ? ['catalog', 'live'] : [])); }
-    } catch (e) { toast(errorText(e)); await refresh(qc, 'catalog'); } finally { setBusy(false); }
+    } catch (e) { toast(errorText(e), true); await refresh(qc, 'catalog'); } finally { setBusy(false); }
   };
 
   const facts = [['ruc', 'RUC', provider.ruc], ['phone', 'Teléfono', provider.phone], ['contact', 'Contacto', provider.contact], ['email', 'Correo', provider.email]] as const, long = ([['Condiciones de pago', provider.paymentTerms], ['Notas', provider.notes]] as const).filter(([, v]) => v);
