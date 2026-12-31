@@ -1,17 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Building2, Download, FileCheck, Repeat2 } from 'lucide-react';
+import { Building2, Download, FileCheck, Truck } from 'lucide-react';
 import { nameOf } from '../lib/fleet.ts';
 import { date, dateTime, int, km, NO_DATA } from '../lib/format.ts';
 import { useCatalog, useOptions, usePaged } from '../lib/queries.ts';
 import { amounts, FORMAT, span, useOpenMade } from '../lib/report.ts';
 import { api, useMe } from '../lib/session.tsx';
 import type { MadeReport, MadeReportDetail } from '../lib/types.ts';
-import { Changes, Confirm, Dialog, DialogActions, DialogBody } from '../ui/dialog.tsx';
+import { Confirm, Dialog, DialogActions, DialogBody } from '../ui/dialog.tsx';
 import { DateRange, FilterBar, Pick, PickPeriod, useFilters } from '../ui/FilterBar.tsx';
-import { Badge, Button, Empty, ErrorState, Loading, useMedia, Val } from '../ui/kit.tsx';
+import { Badge, Button, cx, Empty, ErrorState, Loading, useMedia, Val } from '../ui/kit.tsx';
+import { useCascade } from '../ui/motion.tsx';
 import { DataTable, type Column } from '../ui/table.tsx';
+import { ReportHead } from './ReportHead.tsx';
 
 const trips = (n: number) => `${int(n)} ${n === 1 ? 'viaje' : 'viajes'}`;
 const Repeated = ({ r }: { r: Pick<MadeReport, 'repeated' | 'trips'> }) => (r.repeated ? <span title={`${trips(r.repeated)} ya tenían reporte`}><Badge tone="amber">Repetido</Badge></span> : null);
@@ -51,7 +53,7 @@ export function ReportsMade() {
         </li>))}
       {hasMore && <li className="flex justify-center"><Button busy={loadingMore} onClick={() => { void loadMore(); }}>Ver más</Button></li>}
     </ul> : <DataTable label="Reportes hechos" rows={rows} columns={columns} rowKey={(r) => r.id} rowHeight={62} minHeight={240} error={error} retry={retry} empty={none} onRow={(r) => show(r.id)} hasMore={hasMore} loadMore={loadMore} loadingMore={loadingMore} />}
-    {open && <Made id={open} onClose={() => show('')} onGet={setAgain} />}
+    {open && <Made id={open} row={rows?.find((r) => r.id === open)} onClose={() => show('')} onGet={setAgain} />}
     {again && <GetAgain r={again} onClose={() => setAgain(null)} />}
   </>;
 }
@@ -60,19 +62,23 @@ function GetAgain({ r, onClose }: { r: MadeReport; onClose: () => void }) {
   const me = useMe(), get = useOpenMade();
   return <Confirm title="Volver a descargar" submit="Descargar" onClose={onClose} onConfirm={() => get(r)} changes={[{ label: 'Reporte', to: r.code }, { label: 'Sacado', to: `${dateTime(r.createdAt)} · ${r.createdByName}` }, { label: 'Descargas', from: int(r.downloads), to: int(r.downloads + 1) }]}>{me.role === 'PROVEEDOR' && <p className="text-meta text-ink-500">Se avisa al administrador</p>}</Confirm>;
 }
-/** Qué tenía y qué pasó con él. */
-export function Made({ id, onClose, onGet }: { id: string; onClose: () => void; onGet: (r: MadeReport) => void }) {
-  const { data: r, error, refetch } = useQuery({ queryKey: ['/reports/made', id], queryFn: ({ signal }) => api.get<MadeReportDetail>(`/reports/made/${id}`, undefined, signal) });
+/** Qué tenía y qué pasó con él. `row`: lo que ya mostraba la lista, para abrir sin esperar. */
+export function Made({ id, row, onClose, onGet }: { id: string; row?: MadeReport | undefined; onClose: () => void; onGet: (r: MadeReport) => void }) {
+  const { data: r, error, refetch } = useQuery({ queryKey: ['/reports/made', id], queryFn: ({ signal }) => api.get<MadeReportDetail>(`/reports/made/${id}`, undefined, signal) }), head = r ?? row, body = useRef<HTMLDivElement>(null);
+  useCascade(body, r?.id, { y: 10 });
   return (
-    <Dialog title={r?.code ?? 'Reporte'} size="md" icon={<FileCheck size={19} />} onClose={onClose}>
-      <DialogBody>{!r ? (error ? <ErrorState error={error} retry={refetch} /> : <Loading rows={5} />) : <>
-        <Changes items={[{ label: 'Proveedor', to: r.providerName ?? 'Varios' }, { label: 'Fechas', to: span(r.dateFrom, r.dateTo) }, { label: 'Recorrido', to: `${trips(r.trips)} · ${km(r.distanceM)}` }, ...(r.amountMinor ? [{ label: 'Total', to: total(r)!, strong: true }] : [])]} />
-        <section><h3 className="pb-1 text-meta font-semibold text-ink-600">Viajes</h3>
-          <ul className="max-h-56 divide-y divide-ink-100 overflow-y-auto">{r.items.map((t) => <li key={t.id} className="flex items-center gap-3 py-2 text-body"><span className="min-w-0 flex-1"><b className="block truncate font-semibold text-ink-900">{nameOf(t)}</b><span className="block truncate text-meta tabular-nums text-ink-500">{[t.startedAt && date(t.startedAt), t.destinationName ?? t.driverName].filter(Boolean).join(' · ')}</span></span>{t.before && <span title={`Ya estaba en ${t.before}`} className="inline-flex shrink-0 items-center gap-1 text-meta tabular-nums text-amber-900"><Repeat2 size={14} aria-hidden />{t.before}</span>}<span className="shrink-0 tabular-nums text-ink-800">{km(t.distanceM)}</span></li>)}</ul></section>
-        <section><h3 className="pb-1 text-meta font-semibold text-ink-600">Historial</h3>
-          <ol className="max-h-40 space-y-1 overflow-y-auto text-meta tabular-nums text-ink-700">{r.history.map((h) => <li key={h.id} className="flex justify-between gap-3"><span className="truncate">{h.byName} lo descargó</span><span className="shrink-0 text-ink-500">{dateTime(h.at)}</span></li>)}<li className="flex justify-between gap-3"><span className="truncate">{r.createdByName} lo sacó</span><span className="shrink-0 text-ink-500">{dateTime(r.createdAt)}</span></li></ol></section>
-      </>}</DialogBody>
-      <DialogActions><Button onClick={onClose}>Cerrar</Button>{r?.canOpen && <Button kind="primary" icon={<Download size={15} aria-hidden />} onClick={() => onGet(r)}>Descargar</Button>}</DialogActions>
+    <Dialog title={head?.code ?? 'Reporte'} onClose={onClose} banner={head && <ReportHead who={head.providerName ?? 'Varios proveedores'} dates={span(head.dateFrom, head.dateTo)} count={head.trips} distanceM={head.distanceM} amountMinor={head.amountMinor} />}>
+      <DialogBody>{!r ? (error ? <ErrorState error={error} retry={refetch} /> : <Loading rows={3} />) : <div ref={body} className="space-y-4">
+        <ul aria-label="Viajes" className="-mx-1 max-h-[204px] overflow-y-auto px-1">{r.items.map((t) => (
+          <li key={t.id} data-a className="flex items-center gap-3 border-b border-ink-100 py-2.5 last:border-0">
+            <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600"><Truck size={17} strokeWidth={1.8} /></span>
+            <span className="min-w-0 flex-1"><b className="block truncate text-body font-semibold text-ink-900">{nameOf(t)}</b><span className="block truncate text-meta tabular-nums text-ink-500">{[t.startedAt && date(t.startedAt).slice(0, 5), t.destinationName ?? t.driverName, t.before && `ya en ${t.before}`].filter(Boolean).join(' · ')}</span></span>
+            <span className="shrink-0 text-body tabular-nums text-ink-700">{km(t.distanceM)}</span>
+          </li>))}</ul>
+        <ol aria-label="Historial" className="reporte-hilo max-h-[104px] overflow-y-auto rounded-xl bg-ink-50 px-3.5 py-2 text-meta">{[...r.history.map((h) => ({ id: h.id, at: h.at, who: h.byName, did: 'Descargado' })), { id: r.id, at: r.createdAt, who: r.createdByName, did: 'Sacado' }].map((h, i) => (
+          <li key={h.id} data-a className="relative flex items-center gap-2.5 py-1"><i aria-hidden className={cx('relative h-2 w-2 shrink-0 rounded-full', i ? 'bg-ink-300' : 'bg-brand-500')} /><span className="min-w-0 flex-1 truncate text-ink-600">{h.did} · <b className="font-medium text-ink-900">{h.who}</b></span><time className="shrink-0 tabular-nums text-ink-500">{dateTime(h.at)}</time></li>))}</ol>
+      </div>}</DialogBody>
+      {head && <DialogActions><Button kind="primary" className="reporte-baja flex-1" disabled={!head.canOpen} title={head.canOpen ? undefined : 'Sin permiso'} icon={<Download size={16} aria-hidden />} onClick={() => onGet(head)}>Descargar</Button></DialogActions>}
     </Dialog>
   );
 }

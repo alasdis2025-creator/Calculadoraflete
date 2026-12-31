@@ -74,6 +74,8 @@ test('el proveedor saca un reporte de varios viajes: queda guardado y la oficina
   const list = async (x = '') => (await mine('GET', `/reports/trips?${x}`)).body.items as any[];
   assert.deepEqual((await list('reported=no')).map((t) => t.id).sort(), [one.id, three.id].sort());
   const r = await mine('POST', '/reports/made', { tripIds: [one.id, three.id], format: 'COMPLETO', from: '2026-06-01', to: '2026-06-30' }); isPdf(r);
+  // Una hoja parada por viaje, sin la planilla adelante.
+  const text = r.raw.toString('latin1'); assert.equal(text.match(/\/Type \/Page\b/g)!.length, 2); assert.ok([...text.matchAll(/\/MediaBox \[0 0 (\d+)/g)].every((x) => Number(x[1]) < 600));
   assert.equal((await list('reported=no')).length, 0); const done = await list('reported=si'); assert.equal(done.length, 2); assert.match(done[0].report.code, /^RP-\d{6}$/);
   const [m] = (await mine('GET', '/reports/made')).body.items; assert.deepEqual([m.trips, m.dateFrom, m.dateTo, m.byOffice, m.repeated, m.downloads, m.canOpen, m.createdByName], [2, '2026-06-01', '2026-06-30', false, 0, 0, true, 'Transporte Uno']); assert.equal(m.amountMinor.PYG, '160000');
   const a = (await e.ok('oper', 'GET', '/activity?kind=INFORME')).items[0]; assert.deepEqual([a.sub, a.providerName, a.detail], ['NUEVO', 'Transporte Uno SA', `${m.code} · 2 viajes · Transporte Uno`]);

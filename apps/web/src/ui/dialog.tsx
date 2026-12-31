@@ -59,7 +59,7 @@ export const DialogBody = ({ children }: { children: ReactNode }) => <div classN
 export const DialogActions = ({ children }: { children: ReactNode }) => <footer className="flex shrink-0 flex-wrap justify-end gap-2.5 border-t border-ink-100 bg-ink-50 px-7 py-4 [&>*]:min-h-11 [&>*]:px-6 max-md:px-5 max-md:pt-3 max-md:pb-[max(16px,env(safe-area-inset-bottom))] max-md:[&>*]:min-h-12 max-md:[&>*]:flex-1 max-md:[&>*]:text-sm">{children}</footer>;
 
 /** Formulario en un diálogo: maneja envío, espera y error. `onSubmit` devuelve false si hay algo que corregir. */
-export function FormDialog({ title, submit, size, onClose, onSubmit, children, danger, disabled, icon }: { icon?: ReactNode; title: string; submit: string; size?: 'sm' | 'md' | 'lg'; onClose: () => void; onSubmit: () => Promise<void | false>; children: ReactNode; danger?: boolean; disabled?: boolean }) {
+export function FormDialog({ title, submit, size, onClose, onSubmit, children, danger, disabled, icon, banner }: { banner?: ReactNode; icon?: ReactNode; title: string; submit: string; size?: 'sm' | 'md' | 'lg'; onClose: () => void; onSubmit: () => Promise<void | false>; children: ReactNode; danger?: boolean; disabled?: boolean }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>(null);
   const run = async (e: FormEvent) => {
     e.preventDefault(); e.stopPropagation();
@@ -69,7 +69,7 @@ export function FormDialog({ title, submit, size, onClose, onSubmit, children, d
     setBusy(false);
   };
   return (
-    <Dialog title={title} onClose={onClose} busy={busy} danger={danger} icon={icon ?? (danger ? <TriangleAlert size={19} /> : <PencilLine size={19} />)} {...(size ? { size } : {})}>
+    <Dialog title={title} onClose={onClose} busy={busy} danger={danger} banner={banner} icon={icon ?? (danger ? <TriangleAlert size={19} /> : <PencilLine size={19} />)} {...(size ? { size } : {})}>
       <form noValidate onSubmit={(e) => { void run(e); }} className="flex min-h-0 flex-1 flex-col">
         <DialogBody>{children}{error !== null && <ErrorState compact error={error} />}</DialogBody>
         <DialogActions><Button onClick={onClose} disabled={busy}>Cancelar</Button><Button type="submit" kind={danger ? 'danger' : 'primary'} busy={busy} disabled={disabled}>{submit}</Button></DialogActions>

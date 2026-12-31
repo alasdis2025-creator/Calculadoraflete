@@ -304,7 +304,7 @@ async function tripTable(ctx: Ctx, r: Awaited<ReturnType<typeof tripReport>>, f:
 /** Con la hoja de cada viaje el archivo crece: hasta acá se baja bien también en el teléfono. */
 export const MAX_SHEETS = 30;
 export const MakeBody = z.object({
-  tripIds: z.array(uuid).min(1).max(MAX), /** LISTA: la planilla. HOJAS: una por viaje, con su mapa. COMPLETO: las dos. */ format: z.enum(['LISTA', 'HOJAS', 'COMPLETO']).default('LISTA'),
+  tripIds: z.array(uuid).min(1).max(MAX), /** HOJAS: una por viaje, con su mapa. LISTA: la planilla, para cuando son demasiados. COMPLETO era las dos: ya no se saca, y vale como HOJAS. */ format: z.enum(['LISTA', 'HOJAS', 'COMPLETO']).default('LISTA'),
   /** Las fechas que se eligieron; sin ellas, las de los viajes. */ from: date.optional(), to: date.optional(), /** Confirma que se repiten viajes que ya tenían reporte. */ again: z.boolean().default(false),
   /** Foto del recorrido de cada viaje, en JPEG y base64. La arma el navegador, que es quien tiene el mapa. */ maps: z.record(uuid, z.string().max(3_000_000).regex(/^[A-Za-z0-9+/]+=*$/)).optional(),
 });
@@ -313,7 +313,7 @@ const again = (n: number) => conflict('YA_REPORTADO', n === 1 ? 'Un viaje ya tie
 
 /** Saca un reporte y lo deja guardado. Si repite viajes que ya tenían uno, solo sale con la confirmación. */
 export async function makeReport(ctx: Ctx, me: Me, b: z.infer<typeof MakeBody>, geo: GeoIndex | null): Promise<{ id: string; code: string; repeated: number; name: string; data: Buffer }> {
-  const ids = [...new Set(b.tripIds)], scope = scopeOf(me), sheets = b.format !== 'LISTA';
+  const ids = [...new Set(b.tripIds)], scope = scopeOf(me), format = b.format === 'COMPLETO' ? 'HOJAS' as const : b.format, sheets = format !== 'LISTA';
   if (sheets && ids.length > MAX_SHEETS) throw bad('MUCHOS_VIAJES', `Con el mapa de cada viaje entran hasta ${MAX_SHEETS}.`);
   if (b.from && b.to && b.from > b.to) throw bad('FECHAS', 'La fecha final es anterior a la inicial.');
   const r = await tripReport(ctx, me, {}, ids);
@@ -328,17 +328,17 @@ export async function makeReport(ctx: Ctx, me: Me, b: z.infer<typeof MakeBody>, 
   const days = r.items.flatMap((t) => (t.startedAt ? [pyDay(t.startedAt)] : [])).sort(), owners = new Set(r.items.map((t) => t.providerId));
   const from = b.from ?? days[0] ?? b.to ?? pyDay(ctx.now().toISOString()), to = b.to ?? days.at(-1) ?? from, providerId = scope ?? (owners.size === 1 ? [...owners][0]! : null);
   const code = `RP-${String((await ctx.db.query(`select nextval('trip_report_seq')::int as n`))[0]!.n).padStart(6, '0')}`;
-  const table = b.format === 'HOJAS' ? null : await tripTable(ctx, r, { code, from, to, providerId }), draws: ((doc: Doc) => void)[] = [];
+  const table = sheets ? null : await tripTable(ctx, r, { code, from, to, providerId }), draws: ((doc: Doc) => void)[] = [];
   // De a una: cada hoja lee todos los puntos de su viaje.
   if (sheets) for (const t of r.items) draws.push(await tripSheet(ctx, me, t.id, b.maps?.[t.id], geo));
-  const data = await render(table ? WIDE : TALL, `Reporte ${code}`, `ALAS Fleet · ${code} · ${at(ctx.now())} · ${me.fullName}`, (doc) => { table?.(doc); draws.forEach((draw, i) => { if (table || i) doc.addPage(TALL); draw(doc); }); });
+  const data = await render(table ? WIDE : TALL, `Reporte ${code}`, `ALAS Fleet · ${code} · ${at(ctx.now())} · ${me.fullName}`, (doc) => { table?.(doc); draws.forEach((draw, i) => { if (i) doc.addPage(TALL); draw(doc); }); });
   return ctx.db.tx(async (q) => {
     // Dos a la vez sobre los mismos viajes: el segundo espera, y se entera de que ya salieron.
     await q.query('select id from trips where id = any($1::uuid[]) order by id for update', [ids]);
     const had = await reportsOf(q, me, ids);
     if (had.size && !b.again) throw again(had.size);
     const [made] = await q.query(`insert into trip_reports(code, provider_id, by_office, format, date_from, date_to, trips, distance_m, amount_pyg, amount_usd, prices, located, repeated, created_by, created_at, pdf) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning id`,
-      [code, providerId, !scope, b.format, from, to, r.items.length, Math.round(r.totals.distanceM), r.totals.amountMinor.PYG, r.totals.amountMinor.USD, r.prices, sheets && me.role !== 'FINANZAS', had.size, me.id, ctx.now(), data]);
+      [code, providerId, !scope, format, from, to, r.items.length, Math.round(r.totals.distanceM), r.totals.amountMinor.PYG, r.totals.amountMinor.USD, r.prices, sheets && me.role !== 'FINANZAS', had.size, me.id, ctx.now(), data]);
     await q.query(`insert into trip_report_items(report_id, trip_id, position, repeated, row) select $1, x.id, x.n, x.again, x.row from jsonb_to_recordset($2::jsonb) as x(id uuid, n int, again boolean, row jsonb)`, [made!.id, JSON.stringify(r.items.map((t, n) => ({
       id: t.id, n, again: had.has(t.id), row: { code: t.code, plate: t.plate, truckName: t.truckName, driverName: t.driverName, providerName: t.providerName, originName: t.originName, destinationName: t.destinationName, startedAt: t.startedAt, distanceM: t.recognizedM ?? t.gpsM, price: t.price, before: had.get(t.id)?.code ?? null } })))]);
     return { id: made!.id as string, code, repeated: had.size, name: `Reporte-${code}.pdf`, data };
