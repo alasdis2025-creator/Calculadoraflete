@@ -99,7 +99,8 @@ export async function buildApp(o: AppOptions) {
   });
   app.setNotFoundHandler((_rq, rp) => rp.code(404).send({ error: { code: 'NO_ENCONTRADO', message: 'No existe.' } }));
   app.get('/alive', { config: { public: true } }, async () => ({ ok: true }));
-  app.get('/health', { config: { public: true } }, async () => { await o.db.query('select 1'); return { ok: true }; });
+  // Con /v1 la consultan la web y la app para su puntito; sin él, el vigilante. Sin base no hay servidor.
+  for (const url of ['/health', '/v1/health']) app.get(url, { config: { public: true } }, async (_rq, rp) => { try { await o.db.query('select 1'); return { ok: true }; } catch { return rp.code(503).send({ error: { code: 'SIN_SERVIDOR', message: 'No disponible por el momento.' } }); } });
 
   if (o.webDir) webRoutes(app, o.webDir);
   let upkeep!: ReturnType<typeof upkeepRoutes>;
